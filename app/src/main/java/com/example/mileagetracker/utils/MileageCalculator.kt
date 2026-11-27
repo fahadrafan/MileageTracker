@@ -22,6 +22,9 @@ object MileageCalculator {
         previousEntry: FuelEntry,
         currentEntry: FuelEntry
     ): Double {
+        if (!currentEntry.fullTank) {
+            return 0.0
+        }
         val distance = currentEntry.odometerKm - previousEntry.odometerKm
         if (distance <= 0) {
             return 0.0
@@ -139,19 +142,6 @@ object MileageCalculator {
                 0.0
             }
 
-        val estimatedMileage =
-            if (sortedEntries.size >= 2) {
-                calculateEstimatedMileage(
-                    sortedEntries[
-                        sortedEntries.lastIndex - 1
-                    ],
-                    sortedEntries.last()
-                )
-
-            } else {
-                0.0
-            }
-
         val verifiedRecords =
             getVerifiedMileageRecords(entries)
 
@@ -160,6 +150,8 @@ object MileageCalculator {
                 .lastOrNull()
                 ?.mileageKmPerLitre
                 ?: 0.0
+
+        val estimatedMileage = lastVerifiedMileage
 
         val averageVerifiedMileage =
             calculateAverageVerifiedMileage(entries)
@@ -181,6 +173,7 @@ object MileageCalculator {
             costPerKm = costPerKm,
 
             fuelEntryCount = entries.size,
+            fullTankCount = entries.count { it.fullTank },
             lastRefuelDate = latestEntry?.dateMillis ?: 0L,
             lastRefuelCost = latestEntry?.amountPaid ?: 0.0,
             lastRefuelLitres = latestEntry?.fuelQuantity ?: 0.0,

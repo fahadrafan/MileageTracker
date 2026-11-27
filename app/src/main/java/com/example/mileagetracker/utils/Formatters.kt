@@ -40,6 +40,9 @@ fun formatMileage(
     value: Double,
     distanceUnit: DistanceUnit
 ): String {
+    if (value <= 0.0) {
+        return "—"
+    }
 
     return if (distanceUnit == DistanceUnit.MILES) {
         "${String.format("%.1f", value)} mpg"

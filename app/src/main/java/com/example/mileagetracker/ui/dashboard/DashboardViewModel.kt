@@ -40,10 +40,12 @@ class DashboardViewModel(
                 val mileageMap = mutableMapOf<Long, Double>()
                 vehicles.forEach { vehicle ->
                     val entries = fuelRepository.getFuelEntriesForVehicle(vehicle.id).first()
-                    mileageMap[vehicle.id] =
-                        MileageCalculator
-                            .calculateStatistics(entries)
-                            .estimatedMileage
+                    if (entries.isNotEmpty()) {
+                        mileageMap[vehicle.id] =
+                            MileageCalculator
+                                .calculateStatistics(entries)
+                                .lastVerifiedMileage
+                    }
                 }
                 _uiState.value =
                     _uiState.value.copy(

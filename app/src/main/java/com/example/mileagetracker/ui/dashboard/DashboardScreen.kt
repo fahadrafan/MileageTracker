@@ -1,5 +1,8 @@
 package com.example.mileagetracker.ui.dashboard
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -410,6 +413,20 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.displayMedium
                         )
 
+                        if (stats.fuelEntryCount > 0 && stats.estimatedMileage <= 0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val helperText = when (stats.fullTankCount) {
+                                0 -> "Add 2 Full Tank entries to calculate mileage"
+                                1 -> "Add 1 more Full Tank entry to calculate mileage"
+                                else -> "Add Full Tank entries to calculate mileage"
+                            }
+                            Text(
+                                text = helperText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
@@ -533,9 +550,13 @@ fun DashboardScreen(
                             }
                         } else {
                             uiState.recentEntries.forEach { entry ->
-                                Row(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
                                         text = formatDate(entry.dateMillis),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
@@ -543,13 +564,36 @@ fun DashboardScreen(
                                             entry.amountPaid,
                                             currency
                                         ),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Box(
+                                        modifier = Modifier.width(32.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (entry.fullTank) {
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "F",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = formatFuel(
                                             entry.fuelQuantity,
                                             fuelUnit
-                                        )
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.width(72.dp)
                                     )
                                 }
                                 if (entry != uiState.recentEntries.last()) {
@@ -559,6 +603,10 @@ fun DashboardScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(80.dp))
             }
         }
     }

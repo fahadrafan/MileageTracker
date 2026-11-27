@@ -101,7 +101,7 @@ fun VehicleCard(
                         horizontalAlignment = Alignment.End
                     ) {
 
-                        if (mileage != null && mileage > 0) {
+                        if (mileage != null) {
 
                             Text(
                                 text = formatMileage(mileage, distanceUnit),
@@ -109,7 +109,7 @@ fun VehicleCard(
                             )
 
                             Text(
-                                text = "Current Mileage",
+                                text = "Last Verified",
                                 style = FGTypography.Label,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
