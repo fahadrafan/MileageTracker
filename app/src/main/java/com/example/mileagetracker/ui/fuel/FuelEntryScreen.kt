@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import com.example.mileagetracker.ui.components.buttons.FGPrimaryButton
 import com.example.mileagetracker.ui.components.buttons.FGSecondaryButton
 import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
+import com.example.mileagetracker.ui.theme.FGSuccess
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +84,9 @@ fun FuelEntryScreen(
             viewModel.loadVehicleDefaults(vehicleId)
         }
     }
+    LaunchedEffect(currency) {
+        viewModel.setCurrency(currency)
+    }
     LaunchedEffect(uiState.saveSuccessful) {
         if (uiState.saveSuccessful) {
             onBack()
@@ -96,13 +101,11 @@ fun FuelEntryScreen(
             },
 
             title = {
-                Text("Save Entry?")
+                Text(uiState.softWarningTitle)
             },
 
             text = {
-                Text(
-                    "This entry will be inserted between existing records.\n\nSave anyway?"
-                )
+                Text(uiState.softWarningMessage)
             },
 
             confirmButton = {
@@ -121,7 +124,7 @@ fun FuelEntryScreen(
                         viewModel.dismissSoftWarningDialog()
                     }
                 ) {
-                    Text("Cancel")
+                    Text("Edit Entry")
                 }
             }
         )
@@ -228,6 +231,8 @@ fun FuelEntryScreen(
                 )
             }
 
+            var isOdometerFocused by remember { mutableStateOf(false) }
+
             FGOutlinedTextField(
                 value = uiState.odometer,
                 onValueChange = { viewModel.updateOdometer(it) },
@@ -244,6 +249,7 @@ fun FuelEntryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged {
+                        isOdometerFocused = it.isFocused
                         if (!it.isFocused) {
                             viewModel.onOdometerFocusLost()
                         }
@@ -257,6 +263,34 @@ fun FuelEntryScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+
+            if (uiState.odometerError == null && uiState.odometerWarning != null) {
+                Text(
+                    text = uiState.odometerWarning!!,
+                    color = Color(0xFFD97706),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            val currentOdometer = uiState.odometer.toDoubleOrNull()
+            val lastOdometer = uiState.lastOdometer.toDoubleOrNull()
+
+            if (uiState.odometerError == null &&
+                uiState.odometerWarning == null &&
+                !isOdometerFocused &&
+                currentOdometer != null &&
+                lastOdometer != null &&
+                currentOdometer > lastOdometer
+            ) {
+                val diff = (currentOdometer - lastOdometer).toInt()
+                val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "kms"
+                Text(
+                    text = "+$diff $unitStr drove since last refuel",
+                    color = FGSuccess,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
             if (uiState.lastOdometer.isNotBlank()) {
                 Text(
                     text =
@@ -294,6 +328,13 @@ fun FuelEntryScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            if (uiState.amountPaidError == null && uiState.amountPaidWarning != null) {
+                Text(
+                    text = uiState.amountPaidWarning!!,
+                    color = Color(0xFFD97706),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             FGOutlinedTextField(
                 value = uiState.fuelPrice,
@@ -321,10 +362,18 @@ fun FuelEntryScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            if (uiState.fuelPriceError == null && uiState.fuelPriceWarning != null) {
+                Text(
+                    text = uiState.fuelPriceWarning!!,
+                    color = Color(0xFFD97706),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             FGOutlinedTextField(
                 value = uiState.fuelQuantity,
                 onValueChange = { viewModel.updateLitres(it) },
+                isError = uiState.fuelQuantityError != null,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Decimal
                 ),
@@ -338,6 +387,20 @@ fun FuelEntryScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+            uiState.fuelQuantityError?.let {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (uiState.fuelQuantityError == null && uiState.fuelQuantityWarning != null) {
+                Text(
+                    text = uiState.fuelQuantityWarning!!,
+                    color = Color(0xFFD97706),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             Row(
                 modifier = Modifier.clickable {

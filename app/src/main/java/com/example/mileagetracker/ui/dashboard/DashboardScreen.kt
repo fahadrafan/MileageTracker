@@ -1,5 +1,7 @@
 package com.example.mileagetracker.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,6 +122,17 @@ fun DashboardScreen(
 
     var showExtendedFab by remember {
         mutableStateOf(false)
+    }
+
+    var activeTooltipEntryId by remember {
+        mutableStateOf<Long?>(null)
+    }
+
+    LaunchedEffect(activeTooltipEntryId) {
+        if (activeTooltipEntryId != null) {
+            delay(5000)
+            activeTooltipEntryId = null
+        }
     }
 
     VehicleValidationDialog(
@@ -574,15 +587,49 @@ fun DashboardScreen(
                                         if (entry.fullTank) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.clickable {
+                                                    activeTooltipEntryId = if (activeTooltipEntryId == entry.id) null else entry.id
+                                                }
                                             ) {
                                                 Text(
                                                     text = "F",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                 )
+                                            }
+
+                                            DropdownMenu(
+                                                expanded = (activeTooltipEntryId == entry.id),
+                                                onDismissRequest = { activeTooltipEntryId = null },
+                                                shape = RoundedCornerShape(12.dp),
+                                                containerColor = MaterialTheme.colorScheme.inverseSurface,
+                                                shadowElevation = 6.dp
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier
+                                                        .clickable { activeTooltipEntryId = null }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.LocalGasStation,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.inverseOnSurface
+                                                    )
+                                                    Text(
+                                                        text = "Full Tank fill",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.inverseOnSurface
+                                                    )
+                                                }
                                             }
                                         }
                                     }

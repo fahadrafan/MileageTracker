@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.repository.FuelRepository
 import com.example.mileagetracker.data.repository.VehicleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,9 +93,11 @@ class FuelEntryViewModel(
 
     fun onOdometerFocusLost() {
         val error = validateOdometer()
-        if (error != null) {
-            _uiState.value = _uiState.value.copy(odometerError = error)
-        }
+        val warning = if (error == null) checkOdometerWarning() else null
+        _uiState.value = _uiState.value.copy(
+            odometerError = error,
+            odometerWarning = warning
+        )
     }
 
     private fun formatDateIfNeeded() {
@@ -167,8 +170,92 @@ class FuelEntryViewModel(
 
     private fun validateOdometer(): String? {
         val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
-        return if (value < 0) "Odometer cannot be negative"
-        else null
+        if (value < 0) return "Odometer cannot be negative"
+        val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull()
+        if (lastOdo != null && value < lastOdo && !isEditMode) {
+            return "Odometer cannot be less than last reading (${lastOdo.toInt()} km)"
+        }
+        return null
+    }
+
+    private var activeCurrency: Currency = Currency.INR
+
+    fun setCurrency(currency: Currency) {
+        if (activeCurrency != currency) {
+            activeCurrency = currency
+            reevaluateWarnings()
+        }
+    }
+
+    private fun checkOdometerWarning(): String? {
+        val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
+        val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull() ?: return null
+        val diff = value - lastOdo
+        if (diff > 3000) {
+            return "⚠️ +${diff.toInt()} kms since last refuel — Please double check odometer."
+        }
+        return null
+    }
+
+    private fun checkAmountWarning(): String? {
+        val amount = _uiState.value.amountPaid.toDoubleOrNull() ?: return null
+
+        val (minAmount, maxAmount) = when (activeCurrency) {
+            Currency.INR -> Pair(50.0, 25000.0)
+            Currency.USD, Currency.EUR, Currency.GBP, Currency.AUD, Currency.CAD, Currency.SGD, Currency.CHF -> Pair(2.0, 300.0)
+            Currency.AED -> Pair(10.0, 1000.0)
+            Currency.JPY, Currency.CNY -> Pair(100.0, 50000.0)
+        }
+
+        if (amount < minAmount) {
+            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually low."
+        }
+        if (amount > maxAmount) {
+            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually high."
+        }
+        return null
+    }
+
+    private fun checkPriceWarning(): String? {
+        val price = _uiState.value.fuelPrice.toDoubleOrNull() ?: return null
+
+        val (minPrice, maxPrice) = when (activeCurrency) {
+            Currency.INR -> Pair(50.0, 300.0)
+            Currency.USD, Currency.EUR, Currency.GBP, Currency.AUD, Currency.CAD, Currency.SGD, Currency.CHF -> Pair(0.50, 15.0)
+            Currency.AED -> Pair(1.5, 10.0)
+            Currency.JPY, Currency.CNY -> Pair(50.0, 500.0)
+        }
+
+        if (price < minPrice) {
+            return "⚠️ Fuel price (${activeCurrency.symbol}${String.format(Locale.getDefault(), "%.2f", price)}/L) seems unusually low for ${activeCurrency.displayName}."
+        }
+        if (price > maxPrice) {
+            return "⚠️ Fuel price (${activeCurrency.symbol}${String.format(Locale.getDefault(), "%.2f", price)}/L) seems unusually high."
+        }
+        return null
+    }
+
+    private fun checkQuantityWarning(): String? {
+        val quantity = _uiState.value.fuelQuantity.toDoubleOrNull() ?: return null
+        val vehicleType = _uiState.value.vehicleType
+        if (vehicleType == com.example.mileagetracker.data.entity.VehicleType.BIKE && quantity > 25) {
+            return "⚠️ A motorcycle tank rarely exceeds 25 Litres."
+        }
+        if (vehicleType == com.example.mileagetracker.data.entity.VehicleType.CAR && quantity > 100) {
+            return "⚠️ A car tank rarely exceeds 100 Litres."
+        }
+        if (quantity > 200) {
+            return "⚠️ Fuel quantity (${quantity.toInt()} L) seems unusually high."
+        }
+        return null
+    }
+
+    private fun reevaluateWarnings() {
+        _uiState.value = _uiState.value.copy(
+            amountPaidWarning = checkAmountWarning(),
+            fuelPriceWarning = checkPriceWarning(),
+            fuelQuantityWarning = checkQuantityWarning()
+        )
     }
 
     fun updateOdometer(value: String) {
@@ -200,6 +287,7 @@ class FuelEntryViewModel(
             setOf(FuelField.AMOUNT, FuelField.PRICE) -> calculateQuantity()
             setOf(FuelField.AMOUNT, FuelField.QUANTITY) -> calculatePrice()
         }
+        reevaluateWarnings()
     }
 
     fun updateFuelPrice(value: String) {
@@ -225,6 +313,7 @@ class FuelEntryViewModel(
             setOf(FuelField.AMOUNT, FuelField.PRICE) -> calculateQuantity()
             setOf(FuelField.PRICE, FuelField.QUANTITY) -> calculateAmount()
         }
+        reevaluateWarnings()
     }
 
     fun updateLitres(value: String) {
@@ -249,6 +338,7 @@ class FuelEntryViewModel(
             setOf(FuelField.AMOUNT, FuelField.QUANTITY) -> calculatePrice()
             setOf(FuelField.PRICE, FuelField.QUANTITY) -> calculateAmount()
         }
+        reevaluateWarnings()
     }
 
     fun updateFullTank(value: Boolean) {
@@ -320,6 +410,11 @@ class FuelEntryViewModel(
             fuelQuantityError = "Fuel quantity is too large"
         }
 
+        val odoErr = validateOdometer()
+        if (odoErr != null) {
+            odometerError = odoErr
+        }
+
         _uiState.value = state.copy(
             dateError = dateError,
             odometerError = odometerError,
@@ -336,6 +431,38 @@ class FuelEntryViewModel(
             fuelQuantityError != null
         )
             return
+
+        val odometerWarn = checkOdometerWarning()
+        val amountWarn = checkAmountWarning()
+        val priceWarn = checkPriceWarning()
+        val quantityWarn = checkQuantityWarning()
+
+        var mileageWarn: String? = null
+        val lastOdo = state.lastOdometer.toDoubleOrNull()
+        if (state.fullTank && odometer != null && lastOdo != null && fuelQuantity != null && fuelQuantity > 0) {
+            val dist = odometer - lastOdo
+            if (dist > 0) {
+                val calcMileage = dist / fuelQuantity
+                if (calcMileage > 100.0) {
+                    mileageWarn = "Calculated trip mileage (${String.format(Locale.getDefault(), "%.1f", calcMileage)} km/l) seems unusually high."
+                } else if (calcMileage < 2.0) {
+                    mileageWarn = "Calculated trip mileage (${String.format(Locale.getDefault(), "%.1f", calcMileage)} km/l) seems unusually low."
+                }
+            }
+        }
+
+        val activeWarnings = listOfNotNull(odometerWarn, amountWarn, priceWarn, quantityWarn, mileageWarn)
+
+        if (activeWarnings.isNotEmpty() && !bypassSoftWarning) {
+            _uiState.value = _uiState.value.copy(
+                softWarningTitle = "Unusual Fuel Entry",
+                softWarningMessage = "Some values seem higher than usual:\n\n• " +
+                        activeWarnings.joinToString("\n• ") +
+                        "\n\nDo you want to save anyway?",
+                showSoftWarningDialog = true
+            )
+            return
+        }
 
 
         viewModelScope.launch {
@@ -428,6 +555,7 @@ class FuelEntryViewModel(
 
                 val hasHistory = lastEntry != null
                 _uiState.value = _uiState.value.copy(
+                    vehicleType = it.type,
                     amountPaid =
                         if (hasHistory && it.lastAmountPaid > 0)
                             it.lastAmountPaid.toInt().toString()
@@ -445,6 +573,7 @@ class FuelEntryViewModel(
                             ?: "",
                 )
                 calculateQuantity()
+                reevaluateWarnings()
             }
         }
     }
@@ -454,12 +583,14 @@ class FuelEntryViewModel(
         viewModelScope.launch {
 
             val entry = fuelRepository.getEntryById(entryId) ?: return@launch
+            val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             isEditMode = true
             editingEntryId = entry.id
             originalOdometerKm = entry.odometerKm
             originalDateMillis = entry.dateMillis
             _uiState.value =
                 _uiState.value.copy(
+                    vehicleType = vehicle?.type ?: com.example.mileagetracker.data.entity.VehicleType.CAR,
                     refillDateText = SimpleDateFormat(
                         "dd-MMM-yy", Locale.getDefault()
                     )
@@ -472,6 +603,7 @@ class FuelEntryViewModel(
                     fuelQuantity = String.format("%.2f", entry.fuelQuantity),
                     fullTank = entry.fullTank
                 )
+            reevaluateWarnings()
         }
     }
 
