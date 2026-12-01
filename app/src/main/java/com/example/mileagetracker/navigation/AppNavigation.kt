@@ -25,6 +25,9 @@ import com.example.mileagetracker.ui.settings.SettingsScreen
 import com.example.mileagetracker.ui.settings.SettingsViewModel
 import com.example.mileagetracker.ui.settings.SettingsViewModelFactory
 
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+
 object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
@@ -36,8 +39,12 @@ object Routes {
     fun vehicleDashboard(vehicleId: Long): String {
         return "vehicle_dashboard/$vehicleId"
     }
-    fun addFuel(vehicleId: Long): String {
-        return "add_fuel/$vehicleId"
+    fun addFuel(vehicleId: Long, initialOdometer: String? = null): String {
+        return if (initialOdometer != null) {
+            "add_fuel/$vehicleId?initialOdometer=$initialOdometer"
+        } else {
+            "add_fuel/$vehicleId"
+        }
     }
 
     fun history(vehicleId: Long): String {
@@ -170,9 +177,9 @@ fun AppNavigation() {
 
             DashboardScreen(
                 viewModel = viewModel,
-                onAddFuelClick = {
+                onAddFuelClick = { initialOdometer ->
                     navController.navigate(
-                        Routes.addFuel(vehicleId)
+                        Routes.addFuel(vehicleId, initialOdometer)
                     )
                 },
                 onHistoryClick = {
@@ -199,12 +206,25 @@ fun AppNavigation() {
             )
         }
 
-        composable("add_fuel/{vehicleId}") { backStackEntry ->
+        composable(
+            route = "add_fuel/{vehicleId}?initialOdometer={initialOdometer}",
+            arguments = listOf(
+                navArgument("initialOdometer") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
             val vehicleId =
                 backStackEntry.arguments
                     ?.getString("vehicleId")
                     ?.toLongOrNull()
                     ?: return@composable
+
+            val initialOdometer =
+                backStackEntry.arguments
+                    ?.getString("initialOdometer")
 
             val context = LocalContext.current
             val app = context.applicationContext as FuelGarageApplication
@@ -219,6 +239,7 @@ fun AppNavigation() {
             FuelEntryScreen(
                 viewModel = viewModel,
                 vehicleId = vehicleId,
+                initialOdometer = initialOdometer,
                 isEditMode = false,
                 onBack = {
                     navController.popBackStack()

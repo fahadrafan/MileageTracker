@@ -177,7 +177,8 @@ object MileageCalculator {
             lastRefuelDate = latestEntry?.dateMillis ?: 0L,
             lastRefuelCost = latestEntry?.amountPaid ?: 0.0,
             lastRefuelLitres = latestEntry?.fuelQuantity ?: 0.0,
-            lastRefuelFullTank = latestEntry?.fullTank ?: false
+            lastRefuelFullTank = latestEntry?.fullTank ?: false,
+            lastOdometerKm = latestEntry?.odometerKm ?: 0.0
         )
     }
 }

@@ -14,5 +14,6 @@ data class VehicleStatistics(
     val lastRefuelDate: Long = 0L,
     val lastRefuelCost: Double = 0.0,
     val lastRefuelLitres: Double = 0.0,
-    val lastRefuelFullTank: Boolean = false
+    val lastRefuelFullTank: Boolean = false,
+    val lastOdometerKm: Double = 0.0
 )

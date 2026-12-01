@@ -545,7 +545,7 @@ class FuelEntryViewModel(
         }
     }
 
-    fun loadVehicleDefaults(vehicleId: Long) {
+    fun loadVehicleDefaults(vehicleId: Long, initialOdometer: String? = null) {
 
         if (isEditMode) return
         viewModelScope.launch {
@@ -556,6 +556,7 @@ class FuelEntryViewModel(
                 val hasHistory = lastEntry != null
                 _uiState.value = _uiState.value.copy(
                     vehicleType = it.type,
+                    odometer = initialOdometer ?: _uiState.value.odometer,
                     amountPaid =
                         if (hasHistory && it.lastAmountPaid > 0)
                             it.lastAmountPaid.toInt().toString()
@@ -574,6 +575,9 @@ class FuelEntryViewModel(
                 )
                 calculateQuantity()
                 reevaluateWarnings()
+                if (_uiState.value.odometer.isNotBlank()) {
+                    onOdometerFocusLost()
+                }
             }
         }
     }

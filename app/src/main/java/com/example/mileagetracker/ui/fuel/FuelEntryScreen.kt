@@ -47,6 +47,7 @@ import com.example.mileagetracker.ui.theme.FGSuccess
 fun FuelEntryScreen(
     viewModel: FuelEntryViewModel,
     vehicleId: Long,
+    initialOdometer: String? = null,
     isEditMode: Boolean = false,
     onBack: () -> Unit
 ) {
@@ -79,9 +80,9 @@ fun FuelEntryScreen(
             initialValue = Currency.INR
         )
 
-    LaunchedEffect(vehicleId) {
+    LaunchedEffect(vehicleId, initialOdometer) {
         if (!isEditMode) {
-            viewModel.loadVehicleDefaults(vehicleId)
+            viewModel.loadVehicleDefaults(vehicleId, initialOdometer)
         }
     }
     LaunchedEffect(currency) {

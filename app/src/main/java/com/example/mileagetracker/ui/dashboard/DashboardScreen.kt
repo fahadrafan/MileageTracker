@@ -3,8 +3,11 @@ package com.example.mileagetracker.ui.dashboard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import com.example.mileagetracker.ui.theme.FGSuccess
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -24,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.delay
+import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
 import com.example.mileagetracker.data.entity.FuelType
 import com.example.mileagetracker.data.entity.VehicleType
@@ -47,7 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
-    onAddFuelClick: () -> Unit,
+    onAddFuelClick: (initialOdometer: String?) -> Unit,
     onHistoryClick: () -> Unit,
     onVehicleDeleted: () -> Unit,
     onBack: () -> Unit
@@ -133,6 +137,14 @@ fun DashboardScreen(
             delay(5000)
             activeTooltipEntryId = null
         }
+    }
+
+    var showDriveCalculatorDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var driveCalcOdometer by remember {
+        mutableStateOf("")
     }
 
     VehicleValidationDialog(
@@ -241,6 +253,181 @@ fun DashboardScreen(
         )
     }
 
+    if (showDriveCalculatorDialog) {
+        val lastOdo = stats.lastOdometerKm
+        val lastLitres = stats.lastRefuelLitres
+        val effectiveMileage = if (stats.averageVerifiedMileage > 0) {
+            stats.averageVerifiedMileage
+        } else if (stats.estimatedMileage > 0) {
+            stats.estimatedMileage
+        } else {
+            0.0
+        }
+
+        val currentOdoInput = driveCalcOdometer.toDoubleOrNull()
+        val distDriven = if (currentOdoInput != null && lastOdo > 0 && currentOdoInput >= lastOdo) {
+            currentOdoInput - lastOdo
+        } else {
+            0.0
+        }
+
+        val estMaxDistOnLastRefuel = if (effectiveMileage > 0 && lastLitres > 0) {
+            lastLitres * effectiveMileage
+        } else {
+            0.0
+        }
+
+        val estRangeRemaining = maxOf(0.0, estMaxDistOnLastRefuel - distDriven)
+        val estFuelConsumed = if (effectiveMileage > 0) distDriven / effectiveMileage else 0.0
+        val estFuelRemaining = maxOf(0.0, lastLitres - estFuelConsumed)
+        val unitLabel = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
+
+        AlertDialog(
+            onDismissRequest = { showDriveCalculatorDialog = false },
+            title = {
+                Text("How Much Did I Drive?")
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (lastOdo > 0) {
+                                Text(
+                                    text = "Last Reading: ${lastOdo.toInt()} $unitLabel (${formatDate(stats.lastRefuelDate)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (lastLitres > 0) {
+                                Text(
+                                    text = "Last Refill: ${formatFuel(lastLitres, fuelUnit)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (effectiveMileage > 0) {
+                                val typeLabel = if (stats.averageVerifiedMileage > 0) "Avg Mileage" else "Current Mileage"
+                                Text(
+                                    text = "Est. Efficiency: ${formatMileage(effectiveMileage, distanceUnit)} ($typeLabel)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    FGOutlinedTextField(
+                        value = driveCalcOdometer,
+                        onValueChange = { input ->
+                            if (input.matches(Regex("^\\d*$")) && input.length <= 6) {
+                                driveCalcOdometer = input
+                            }
+                        },
+                        label = { Text("Current Odometer Reading ($unitLabel)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (currentOdoInput != null && currentOdoInput >= lastOdo && lastOdo > 0) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Distance Driven: +${distDriven.toInt()} $unitLabel",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+
+                                if (effectiveMileage > 0 && lastLitres > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
+                                    )
+
+                                    Text(
+                                        text = "Estimated Remaining Range: ~${estRangeRemaining.toInt()} $unitLabel",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+
+                                    Text(
+                                        text = "Estimated Fuel Left: ~${formatFuel(estFuelRemaining, fuelUnit)} of ${formatFuel(lastLitres, fuelUnit)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+
+                                    Spacer(modifier = Modifier.height(2.dp))
+
+                                    if (estFuelRemaining <= (0.25 * lastLitres) || estRangeRemaining < 50) {
+                                        Text(
+                                            text = "⛽ Refuel recommended soon",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "🟢 Adequate fuel remaining",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FGSuccess
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (currentOdoInput != null && currentOdoInput < lastOdo) {
+                        Text(
+                            text = "Odometer reading must be at least ${lastOdo.toInt()} $unitLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showDriveCalculatorDialog = false }
+                ) {
+                    Text("Done")
+                }
+            },
+            dismissButton = {
+                if (currentOdoInput != null && currentOdoInput > lastOdo) {
+                    TextButton(
+                        onClick = {
+                            val initialOdo = currentOdoInput.toInt().toString()
+                            showDriveCalculatorDialog = false
+                            onAddFuelClick(initialOdo)
+                        }
+                    ) {
+                        Text("Log Fuel Fill")
+                    }
+                }
+            }
+        )
+    }
+
     LaunchedEffect(uiState.recentEntries.isEmpty()) {
 
         if (uiState.recentEntries.isEmpty()) {
@@ -310,7 +497,7 @@ fun DashboardScreen(
         floatingActionButton = {
 
             ExtendedFloatingActionButton(
-                onClick = onAddFuelClick,
+                onClick = { onAddFuelClick(null) },
 
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -423,7 +610,11 @@ fun DashboardScreen(
                                 stats.estimatedMileage,
                                 distanceUnit
                             ),
-                            style = MaterialTheme.typography.displayMedium
+                            style = MaterialTheme.typography.displayMedium,
+                            modifier = Modifier.clickable {
+                                driveCalcOdometer = ""
+                                showDriveCalculatorDialog = true
+                            }
                         )
 
                         if (stats.fuelEntryCount > 0 && stats.estimatedMileage <= 0) {
@@ -442,10 +633,16 @@ fun DashboardScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
+                        val odoSuffix = if (stats.lastOdometerKm > 0) " @ ${stats.lastOdometerKm.toInt()} $unitStr" else ""
                         Text(
-                            text = "Last refuel • ${formatDate(stats.lastRefuelDate)}",
+                            text = "Last refuel • ${formatDate(stats.lastRefuelDate)}$odoSuffix",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable {
+                                driveCalcOdometer = ""
+                                showDriveCalculatorDialog = true
+                            }
                         )
                     }
                 }
