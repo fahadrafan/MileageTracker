@@ -18,7 +18,6 @@ import androidx.room.PrimaryKey
     indices = [Index("vehicleId")]
 )
 data class FuelEntry(
-
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val vehicleId: Long,

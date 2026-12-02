@@ -10,14 +10,8 @@ data class VerifiedMileageResult(
     val mileageKmPerLitre: Double
 )
 
-
 object MileageCalculator {
 
-    /**
-     * Estimated mileage using previous entry.
-     *
-     * distance travelled ÷ current refill litres
-     */
     fun calculateEstimatedMileage(
         previousEntry: FuelEntry,
         currentEntry: FuelEntry
@@ -35,27 +29,11 @@ object MileageCalculator {
         return distance / currentEntry.fuelQuantity
     }
 
-    /**
-     * Verified mileage between two full tank entries.
-     *
-     * Example:
-     *
-     * Full Tank
-     *     ↓
-     * Partial
-     *     ↓
-     * Partial
-     *     ↓
-     * Full Tank
-     *
-     * distance travelled ÷ fuel consumed
-     */
     fun calculateVerifiedMileage(
         startFullTank: FuelEntry,
         endFullTank: FuelEntry,
         intermediateEntries: List<FuelEntry>
     ): Double {
-
         val distance = endFullTank.odometerKm - startFullTank.odometerKm
         if (distance <= 0) {
             return 0.0
@@ -70,7 +48,6 @@ object MileageCalculator {
     fun getVerifiedMileageRecords(
         entries: List<FuelEntry>
     ): List<VerifiedMileageResult> {
-
         if (entries.size < 2) {
             return emptyList()
         }
@@ -85,11 +62,8 @@ object MileageCalculator {
                 if (startFullTank == null) {
                     startFullTank = entry
                 } else {
-                    val mileage =
-                        calculateVerifiedMileage(startFullTank, entry, intermediateEntries)
-                    val fuelUsed = intermediateEntries.sumOf {
-                        it.fuelQuantity
-                    } + entry.fuelQuantity
+                    val mileage = calculateVerifiedMileage(startFullTank, entry, intermediateEntries)
+                    val fuelUsed = intermediateEntries.sumOf { it.fuelQuantity } + entry.fuelQuantity
 
                     results.add(
                         VerifiedMileageResult(
@@ -123,7 +97,6 @@ object MileageCalculator {
     }
 
     fun calculateStatistics(entries: List<FuelEntry>): VehicleStatistics {
-
         if (entries.isEmpty()) {
             return VehicleStatistics()
         }
@@ -142,8 +115,7 @@ object MileageCalculator {
                 0.0
             }
 
-        val verifiedRecords =
-            getVerifiedMileageRecords(entries)
+        val verifiedRecords = getVerifiedMileageRecords(entries)
 
         val lastVerifiedMileage =
             verifiedRecords
@@ -152,9 +124,7 @@ object MileageCalculator {
                 ?: 0.0
 
         val estimatedMileage = lastVerifiedMileage
-
-        val averageVerifiedMileage =
-            calculateAverageVerifiedMileage(entries)
+        val averageVerifiedMileage = calculateAverageVerifiedMileage(entries)
 
         val costPerKm =
             if (totalDistance > 0) {
@@ -171,7 +141,6 @@ object MileageCalculator {
             fuelConsumed = fuelConsumed,
             totalSpent = totalSpent,
             costPerKm = costPerKm,
-
             fuelEntryCount = entries.size,
             fullTankCount = entries.count { it.fullTank },
             lastRefuelDate = latestEntry?.dateMillis ?: 0L,

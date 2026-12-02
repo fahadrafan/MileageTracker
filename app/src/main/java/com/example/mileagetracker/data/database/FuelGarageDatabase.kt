@@ -14,7 +14,7 @@ import com.example.mileagetracker.data.entity.Vehicle
         FuelEntry::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(
     com.example.mileagetracker.data.database.TypeConverters::class
