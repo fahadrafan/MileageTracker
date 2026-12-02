@@ -5,6 +5,8 @@ plugins {
 }
 
 kotlin {
+    jvmToolchain(11)
+
     android {
         namespace = "com.example.mileagetracker.shared"
         compileSdk = 36
