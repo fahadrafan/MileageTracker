@@ -8,7 +8,6 @@ data class VehicleStatistics(
     val fuelConsumed: Double = 0.0,
     val totalSpent: Double = 0.0,
     val costPerKm: Double = 0.0,
-
     val fuelEntryCount: Int = 0,
     val fullTankCount: Int = 0,
     val lastRefuelDate: Long = 0L,

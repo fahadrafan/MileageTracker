@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "MileageTracker"
 include(":app")
+include(":shared")
