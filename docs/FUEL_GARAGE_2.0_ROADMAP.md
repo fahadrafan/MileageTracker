@@ -439,3 +439,164 @@ These are technical choices to validate against current platform APIs and the co
 ---
 
 **Planning note:** The earlier Android-oriented effort estimate should not be treated as a delivery estimate for this cross-platform scope. Re-estimate each workstream after the iOS migration is stable and the actual shared/platform-specific boundaries are known.
+
+---
+
+## 14. Risk review decisions and implementation safeguards
+
+This section resolves the cross-cutting risks identified during roadmap review. These requirements are normative for implementation; an implementation PR must not silently choose a different behaviour.
+
+### 14.1 Workstream ownership and sequencing
+
+The workstreams have the following non-overlapping ownership:
+
+| Capability | Workstream 1 — Backup foundation | Workstream 5 — Advanced Drive |
+|---|---|---|
+| ZIP format, manifest, checksums and validation | Owns the canonical format and validator | Reuses; does not create another format |
+| Local archive staging and pending-upload queue | Owns local staging and retryable upload foundation | Reuses and hardens lifecycle/account management |
+| Weekly scheduled Drive upload | Owns minimum viable weekly upload and retry | Owns final cross-platform operational maturity |
+| Manual Drive backup upload | Not in scope | Owns |
+| Browse/list/download/restore from Drive | Not in scope | Owns |
+| Drive connect/disconnect, account switching and full OAuth lifecycle UI | Only the minimum authorization needed for weekly upload | Owns complete lifecycle and management UX |
+| Combined three-successful-backup cloud retention | Defines the shared policy and safe deletion contract | Completes and operates the same policy for manual + scheduled backups |
+
+There must be one shared archive implementation, one upload queue/state model, and one retention policy. Workstream 5 must extend or complete Workstream 1 rather than reimplement it. Any new abstraction or replacement requires an architecture decision record and migration tests.
+
+### 14.2 Post-iOS implementation gate and project tracking
+
+The post-iOS gate is a hard project-level dependency, not merely a roadmap note.
+
+- Create and keep a GitHub tracking issue titled **"Fuel Garage 2.0 implementation gate — wait for iOS migration sign-off"** open until Gate 0 is accepted.
+- Link every Fuel Garage 2.0 implementation issue and PR to that tracking issue.
+- Label those issues/PRs as post-iOS / blocked-by-iOS-migration where repository labels are available.
+- No feature implementation branch, implementation PR, or release work for Workstreams 1–5 may begin before Gate 0 is explicitly checked off in the tracking issue.
+- Architecture research, compatibility checks, test-fixture planning and documentation may happen earlier, but must not introduce production feature code or schema changes.
+- Gate 0 sign-off requires the iOS migration definition of done, working Android and iOS builds, accepted shared architecture/persistence decisions, bidirectional legacy backup compatibility tests, and physical-device validation of core local CRUD.
+- The roadmap owner must update the tracking issue with links to test evidence and the accepted architecture decisions before unblocking Workstream 1.
+
+### 14.3 ZIP package limits, manifest and integrity
+
+Adopt the following initial safety limits for the first implementation. They are product limits, not claims about platform maximums; they may be changed only through a documented decision and compatibility tests.
+
+| Limit | Initial maximum |
+|---|---:|
+| Compressed ZIP archive | 100 MiB |
+| Uncompressed total archive contents | 250 MiB |
+| `backup.json` | 20 MiB |
+| `manifest.json` | 1 MiB |
+| Attachments per fuel entry | 5 |
+| Individual stored attachment | 10 MiB |
+| Total uncompressed attachments in one archive | 200 MiB |
+| ZIP entries | 1,000 |
+
+The validator must enforce limits while streaming/decompressing, not only trust ZIP-reported sizes. Reject encrypted entries, absolute paths, parent-directory traversal, symbolic links, duplicate normalized paths, unsupported compression methods, unexpected top-level paths, excessive entry counts, and suspicious compression ratios. Do not extract untrusted paths directly to arbitrary filesystem locations.
+
+Use **SHA-256** for the integrity digest of every payload and attachment. Checksums detect corruption; they are not a digital signature and must not be described as proof of sender authenticity.
+
+The manifest is UTF-8 JSON with a versioned schema. Its required fields are:
+
+- `packageFormatVersion` (integer; initially 1).
+- `createdAt` (RFC 3339 UTC instant).
+- `createdAtOffset` (original local UTC offset, for display/audit only).
+- `appVersion` and `platform` (diagnostic metadata only).
+- `backupPayload`: path, payload schema version, uncompressed byte length and SHA-256.
+- `attachments`: array of stable attachment ID, normalized archive path, media type, byte length and SHA-256.
+- `entryCount` / `attachmentCount` (validation aids; must match actual contents).
+
+The manifest must not contain account tokens, OAuth credentials, device identifiers, absolute paths or unnecessary personal data. Reject duplicate attachment IDs, duplicate paths, invalid IDs, missing references, unreferenced attachment files and checksum/length mismatches. Unknown optional fields may be ignored; unsupported package or payload versions must be rejected with a clear message.
+
+### 14.4 Atomic restore and recovery protocol
+
+A restore is a staged replacement operation. It must never start mutating live data while archive validation or file extraction is still in progress.
+
+1. Validate the complete archive, manifest, payload, checksums, limits and all attachment references without changing live data.
+2. Extract attachments into a new isolated staging directory on the same filesystem as the managed attachment store. Use generated safe filenames only.
+3. Parse and validate all records and settings. Validate foreign-key relationships and duplicate IDs before commit.
+4. Create a recoverable snapshot of the current database, settings and attachment directory (or an equivalent rollback journal) before the first live mutation.
+5. Enter a restore operation protected against concurrent edits, imports, attachment deletion and backup jobs.
+6. Apply database changes in one Room transaction. Promote staged attachment files using same-filesystem atomic rename where supported; do not expose partially copied files as committed attachments.
+7. Apply settings only after their snapshot is secured. Because Room and DataStore/other preference stores do not share a transaction, maintain a durable restore journal with operation ID and explicit states (prepared, database-applied, files-promoted, settings-applied, committed).
+8. Mark the operation committed only after database, attachment files and settings all match the target restore. Then remove rollback material asynchronously.
+9. If any step fails, restore the previous database, settings and attachment directory from the journal/snapshot before allowing normal app use. If automatic rollback itself fails, keep the app in a recoverable restore-required state, preserve all snapshots, and provide a clear recovery path; never delete the last known-good copy.
+
+Crash recovery on next launch must inspect an unfinished journal and either complete a provably safe commit or roll back to the previous complete state. Do not guess. Add failure-injection tests at every boundary, including process termination between file promotion and settings application.
+
+The same logical protocol must be implemented on Android and iOS, using platform-specific atomic file operations where needed. Document any filesystem guarantee that differs by platform.
+
+### 14.5 Attachment lifecycle and storage limits
+
+- The five-image maximum is enforced by the domain/service layer, not only by UI controls.
+- Initial import policy: normalize supported images to JPEG where transparency is not semantically required; preserve PNG when transparency is required. Apply orientation correction and remove unnecessary metadata such as GPS location before permanent storage.
+- Initial optimization target: longest edge no greater than 2,048 px and JPEG quality target 82, with a maximum stored file size of 10 MiB. If the optimized image remains above the limit, ask the user to choose a smaller image; do not silently degrade it repeatedly.
+- Keep the optimized user-visible attachment as the OCR source. Byte-identical camera originals are not retained in this release scope.
+- Import is staged: copy and validate the source, optimize, write to a temporary file, verify the output, atomically promote it, then insert metadata. On failure, remove the temporary file and do not create a metadata row.
+- Deletion is also recoverable: mark/remove the database relationship and file through a journaled cleanup process. A failed file deletion must be retried and surfaced diagnostically; it must not leave a visible attachment pointing to a missing file.
+- Fuel-entry deletion must not irreversibly remove files until the database operation is committed. Use a recoverable trash/staging location or equivalent two-phase cleanup.
+- Enforce available-storage checks and show attachment size before/after optimization. Never promise unlimited storage.
+
+### 14.6 Backup scheduling, retention and pending-queue limits
+
+- Seven days is a due interval, not an exact execution guarantee. Android WorkManager and iOS BackgroundTasks are best-effort; check for due work on app launch/resume on both platforms.
+- A scheduled run creates one immutable archive and stable backup operation ID before upload. Retries reuse that archive and ID; they must not regenerate different contents under the same operation ID.
+- A Drive upload counts as successful only after the provider confirms completion and the uploaded object is re-read or otherwise integrity-verified against the manifest.
+- Retention deletes only older cloud backups after a newer upload is confirmed and verified. Manual and scheduled backups share one ordered pool of the latest three successful cloud backups.
+- Never count a pending, failed, partial or unverified upload as a successful retained backup.
+- A pending local archive is never deleted while it is the only recoverable copy. If authorization is revoked, pause retries that require user interaction, expose a reconnect action and retain the queue.
+- To prevent unbounded storage growth, allow at most three pending scheduled archives. If this limit is reached while Drive remains unavailable/revoked, preserve those archives, pause creation of additional scheduled archives, and show a persistent storage/backup warning until the user reconnects or explicitly resolves the queue. Do not silently discard pending archives. Manual backup must report insufficient queue/storage capacity rather than overwrite a pending archive.
+- Once a cloud copy is verified, retain the local copy until the restore/retention bookkeeping is committed; then it may be cleaned according to a documented staging cleanup policy. Cleanup must be idempotent and recoverable.
+- Test failures between upload completion, verification, retention deletion and local cleanup. The system must prefer temporary excess storage over loss of the only valid backup.
+
+### 14.7 Timestamp and filename collision policy
+
+Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip`. Resolve same-minute collisions by appending a deterministic sequence suffix before the extension: `_01`, `_02`, etc. Select the next unused name atomically within the destination. The manifest `createdAt` remains the authoritative UTC instant; `createdAtOffset` records the local offset used for display. Tests must cover daylight-saving transitions, timezone changes, clock rollback and simultaneous backup requests. Never overwrite an existing archive.
+
+### 14.8 UPI handoff idempotency and user messaging
+
+- Generate a unique pending-save operation ID when the user confirms **Save and Pay Using UPI**.
+- Persist the fuel entry and the operation's completed-save state before launching the external app. The launch request must reference that operation ID.
+- Disable repeated launch/save actions while the operation is in progress. On app resume, reconcile the pending operation and never insert a second entry for the same operation ID.
+- If the process dies after save but before launch, retain the saved entry and show a recoverable "Entry saved; payment app was not opened" state. Do not automatically launch payment on restart without a fresh user action.
+- If the process dies after launch, returning to the app must not repeat the save or infer payment status.
+- UI must state that Fuel Garage only opens an external UPI app; it cannot confirm, track or guarantee payment. No payment-success state, receipt status or paid marker is introduced.
+- Test cancellation, back navigation, app switching, duplicate taps, process death at each handoff boundary, and launch failure independently on Android and iOS.
+
+### 14.9 OCR confidence, parsing and fallback
+
+- OCR output is a candidate, never a saved value. Mandatory review remains in force regardless of confidence.
+- Use field-level confidence where the platform engine exposes a calibrated score. A candidate below 0.85 is marked **Uncertain**; missing, malformed or ambiguous candidates remain blank. Do not compare uncalibrated confidence scores across different platform engines as if they were equivalent.
+- If the OCR engine does not provide a reliable confidence score, use parser validation and mark the result **Review carefully** rather than inventing a numeric confidence.
+- Numeric parsing must be locale-aware but conservative. Recognize tested Indian formats (for example, `1,234.56` and `1.234,56` only when context makes the convention unambiguous). If separators are ambiguous, leave the field blank and show the raw OCR text for manual entry.
+- Do not infer a missing decimal point, quantity, date or odometer digit. Never auto-correct a plausible but uncertain number without showing the original candidate.
+- A parsing failure must not block manual entry. Users can dismiss OCR and continue with the existing form.
+- Before any OCR accuracy claim is used in product copy, test a representative, consented corpus of real receipts and dashboard photographs across supported devices, lighting, blur, glare, print formats and Indian numeric conventions. Report measured per-field results internally; do not promise a percentage in the UI without evidence.
+- Store no OCR image or recognized text outside the user's attachment/data lifecycle, and do not send images to a server in the initial offline-first scope.
+
+### 14.10 Shared architecture and evidence gates
+
+"Shared architecture accepted" means all of the following evidence is reviewed and recorded:
+
+- Approved module/source-set diagram and explicit shared-versus-platform ownership for every capability in Section 9.
+- Accepted contracts and data models for archive, attachment, payment launch, OCR and cloud backup.
+- A working Android and iOS proof-of-concept for the selected persistence and file-storage boundaries.
+- Documented database schema export and non-destructive migration plan, with migration tests from every supported released schema.
+- Demonstrated cross-platform serialization fixtures and bidirectional restore test plan.
+- Documented platform scheduling, OAuth, UPI and OCR limitations; no parity assumption without a device test.
+- Architecture decision record(s), owners, unresolved decisions and acceptance evidence linked from the Gate 0 tracking issue.
+
+### 14.11 Room schema export prerequisite
+
+Before attachment tables or any other Room schema change is implemented:
+
+1. Set Room schema export to enabled and configure a checked-in schema directory.
+2. Generate and commit the schema snapshot for the current database version 3 from the actual current source/build.
+3. Establish the historical schema snapshots and migration chain for every released database version that must be supported. Do not reconstruct a historical schema by guessing from current entities.
+4. Add automated migration tests using representative on-disk databases for each supported starting version.
+5. Remove destructive migration fallback from production paths only when explicit migration coverage is complete; otherwise fail safely and preserve the existing database rather than dropping it.
+6. Make schema snapshots and migration tests required checks for every future database-changing PR.
+
+The current `exportSchema = false` state is a blocking prerequisite, not a minor documentation cleanup.
+
+## 15. Review disposition
+
+The risks raised in review are accepted. The decisions above resolve the required ownership, sequencing, integrity and platform-behaviour rules. Values such as archive/image limits and the initial OCR confidence marker are explicit starting defaults for implementation and must be validated with representative data and device testing before release. Any change requires a documented decision and updated acceptance tests.
+
