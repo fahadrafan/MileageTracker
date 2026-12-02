@@ -298,7 +298,7 @@ Tasks:
 - [ ] Confirm the Android host can display that shared screen.
 - [ ] Confirm the iOS simulator can display the same shared screen.
 - [ ] Add a shared unit test and run it on the available targets.
-- [ ] Add a basic CI workflow for Android compilation and shared tests; add macOS/iOS build validation when the Xcode project is ready.
+- [ ] Add a basic CI workflow for Android compilation and shared tests; add a macOS iOS-simulator build workflow as soon as the Xcode project exists, and make it a required check for shared/iOS-affecting changes.
 - [ ] Document exact local setup commands for Android Studio, Xcode and Gradle.
 
 **Deliverables:**
@@ -495,8 +495,8 @@ Tasks:
 
 #### Cross-platform data compatibility
 
-- [ ] Android JSON backup → iOS restore.
-- [ ] iOS JSON backup → Android restore.
+- [ ] Android JSON backup → iOS restore through the documented first-run transfer journey on physical devices.
+- [ ] iOS JSON backup → Android restore through the reverse file-based transfer journey.
 - [ ] Restore backup containing multiple vehicles and many entries.
 - [ ] Restore backup with unknown optional fields.
 - [ ] Reject malformed and unsupported backup versions safely.
@@ -510,7 +510,7 @@ Tasks:
 - [ ] iPhone simulator in small and large form factors.
 - [ ] At least one physical iPhone.
 - [ ] Light and dark appearance.
-- [ ] Large text/accessibility sizing.
+- [ ] Large text/Dynamic Type, VoiceOver, focus order and accessibility sizing.
 - [ ] Keyboard open/close and form scrolling.
 - [ ] App background/foreground and process restart.
 - [ ] Fresh install and upgrade from an existing Android installation.
@@ -547,7 +547,7 @@ These are planning ranges for one developer using AI assistance, with access to 
 | 6. Platform integrations | 4–8 days | Files, sharing and app packaging |
 | 7. QA and release readiness | 1–2 weeks | Tested Android/iOS release candidates |
 
-**Overall planning estimate:** approximately 10–16 weeks of active development, with possible variation if database migration or library compatibility requires an alternative.
+**Overall planning estimate:** approximately 10–16 weeks of active development as an initial hypothesis only. Re-estimate after Phases 0–2 using verified schema history, test coverage, the iOS proof of concept, CI setup and physical-device findings. Include explicit contingency; do not treat this range as a delivery commitment.
 
 Android bug fixes and small stabilisation tasks can continue during the early phases. Avoid starting large Android-only features that would immediately need to be moved into shared code.
 
@@ -620,6 +620,145 @@ Data preservation is a release-blocking requirement.
 | Scope creep | Schedule expansion | Keep new features out of the migration scope |
 
 ---
+
+
+
+### 9.1 Expanded risk controls and release-blocking gates
+
+The following controls make the risks above testable. They are mandatory acceptance criteria, not optional recommendations.
+
+| Risk | Required control | Release-blocking evidence |
+|---|---|---|
+| Android database upgrade can lose user data | Establish the complete set of schema versions that have shipped or remain installed in the supported population. Keep the existing Android database file and data in place; do not infer historical schemas from current entities. Remove destructive fallback only after explicit migration paths exist. | Exported schema snapshots; migration graph; representative on-device database fixtures for every supported starting version; automated upgrade tests asserting every vehicle, fuel entry, ID, relationship and setting survives. |
+| A failed migration can leave data unrecoverable | Take a recoverable pre-upgrade database snapshot before a risky migration where operationally feasible; define safe failure behaviour and diagnostics. A backup is an additional recovery aid, never permission to ship destructive migration behaviour. | Failure-injection tests for migration exceptions, interrupted upgrades and reopen/retry; documented user recovery path; proof the previous database is not silently deleted. |
+| Restore spans Room and a separate preferences store | Validate the complete backup before mutation. Snapshot database, settings and managed files; coordinate replacement through a durable journal with explicit states; block normal writes during restore; recover or roll back after process death. | Failure-injection tests at every boundary, including database success/settings failure, file promotion failure, app termination and rollback failure. Last known-good state must remain recoverable. |
+| Android-to-iPhone transfer is not discoverable | Provide a first-run “Transfer from Android” journey and an equivalent Settings entry. Explain that transfer is a one-time file-based import, not sync. | Tested end-to-end journey on real Android and iPhone devices, including file sharing, Files/iCloud Drive or another user-selected transfer route, import confirmation and post-import record counts. |
+| Backup JSON compatibility is only syntactic | Treat version 1 JSON as a public compatibility contract. Validate IDs, foreign keys, duplicate IDs, enum values, settings, date values, required fields, unknown optional fields and unsupported versions. | Checked-in fixtures produced by real released Android builds; malformed/edge-case fixtures; bidirectional Android↔iOS round-trip tests; clear rejection without modifying live data. |
+| Timeline assumes too much unverified behaviour | Treat Phase 0, Phase 1 and the iOS proof of concept as discovery work. Re-estimate after evidence exists; do not convert the original 10–16 week range into a delivery commitment. | Updated estimate with remaining work, known blockers and contingency approved after Phase 2; explicit estimate confidence and assumptions. |
+| Shared Compose UI masks iOS usability gaps | Validate keyboard, safe areas, navigation/back behaviour, accessibility text scaling, VoiceOver, focus order, touch targets, lifecycle and file-picker flows—not just screenshots. | Accessibility and usability checklist completed on simulator and physical iPhone at supported screen sizes and large text settings; documented intentional platform differences. |
+| Date/time conversion changes calendar dates | Keep existing epoch-millisecond storage until separately approved. Define whether each field represents a local calendar date or an instant; use explicit timezone conversion at boundaries. | Tests for midnight boundaries, timezone changes, daylight-saving transitions where applicable, device timezone changes, CSV export and backup/restore on different timezone settings. |
+| iOS build failures surface late | Add macOS CI as soon as the Xcode project exists; build the simulator target on every relevant PR and keep signing-dependent device/archive checks separate. | Green macOS simulator build and shared tests before broad code extraction; documented signing/TestFlight release check later. |
+| Backup files expose private data or leak through temporary storage | Inventory every field in the archive; exclude credentials, device identifiers and unnecessary metadata. Use app-private temporary/staging directories, safe filenames, cleanup and accurate privacy disclosures. | Backup content review, temporary-file cleanup tests, attachment metadata/EXIF review, and privacy disclosure review against actual platform behaviour. |
+
+#### 9.1.1 Android database preservation protocol
+
+Before changing Room construction, schema or database location:
+
+1. Identify every database schema version that has shipped to users or can still exist on supported installations. Use release history, tagged builds, Play distribution history and actual schema exports as evidence.
+2. Enable Room schema export and commit the schema generated from the current version 3 source/build. Do not fabricate older schema snapshots from current entity definitions.
+3. For every supported old version, obtain a representative database created by that version or an equivalent verified fixture. Record its provenance.
+4. Implement explicit migration paths and test both schema correctness and data preservation. Assertions must cover row counts, primary keys, foreign keys, enum values, nullable fields, ordering and representative calculations.
+5. Test upgrade from the currently installed Android app without clearing storage, uninstalling, or relying on a fresh install.
+6. Remove destructive fallback only when all supported paths are covered. If a path is unknown or unsupported, fail safely and preserve the old database; never silently drop it.
+7. Treat restore-from-backup as a secondary user recovery option, not as a substitute for upgrade safety.
+
+If historical schema evidence cannot be recovered, stop the persistence migration and document the unresolved installed-user exposure. Do not guess a migration.
+
+#### 9.1.2 Cross-platform restore protocol
+
+A restore must be treated as a coordinated replacement across independent stores, not as one Room transaction:
+
+1. Read the entire backup into isolated staging and validate its format/version, size, all records, settings, relationships, duplicate IDs, enum values and attachment references.
+2. Reject invalid or unsupported data before touching live state. Unknown optional JSON fields may be ignored only when the version contract allows it; unknown enum values and unsupported required semantics must be rejected clearly.
+3. Create a recoverable snapshot of current database, preferences and attachment files.
+4. Acquire a restore lock that prevents edits, imports, backup creation and attachment deletion while replacement is in progress.
+5. Apply database replacement transactionally, promote staged files using platform-supported atomic operations, and apply settings only after their prior values are safely journaled.
+6. Persist a durable restore journal with operation ID and states such as prepared, database-applied, files-promoted, settings-applied and committed.
+7. Mark committed only after all stores agree. Clean rollback material asynchronously after commit.
+8. On failure or next-launch recovery, roll back to the previous complete state unless a commit can be proven complete. If rollback fails, preserve all snapshots and enter a recoverable restore-required state; do not allow normal writes to compound inconsistency.
+
+The same logical guarantees apply on Android and iOS. Platform-specific filesystem limitations must be documented and tested rather than hidden behind a claim of universal atomicity.
+
+#### 9.1.3 Android-to-iPhone first-run transfer journey
+
+Accounts and cloud synchronisation remain out of scope. Therefore Android data does not appear automatically on a newly installed iPhone. The app must explain and support a user-driven, one-time transfer:
+
+**Android source**
+- In Android Settings, provide a clearly named “Move data to iPhone” action.
+- Generate a portable backup using the agreed cross-platform format. During the initial migration, preserve JSON version 1 import compatibility; if a ZIP package becomes the canonical format, support the legacy JSON path and document the package version.
+- Show the backup creation result, file name, size and a concise instruction to share/save it to a user-accessible destination such as Files-compatible cloud storage, local transfer or another sharing app.
+- Do not claim the file was transferred until the Android share/export operation completes.
+
+**iPhone destination**
+- On first launch with no local records, offer “Import from Android” alongside the normal empty state. Keep the same action available later in Settings.
+- Open the iOS document picker and allow the user to select the exported backup from Files or a user-selected provider.
+- Validate and preview the backup before replacing or creating local records: vehicle count, fuel-entry count, settings and backup date. Do not expose unnecessary personal data in the preview.
+- Require explicit confirmation before import. If the iPhone already contains data, explain that restore replaces current data and offer a safe pre-restore export/snapshot.
+- Show a completion summary with imported counts and any settings applied. If validation or restore fails, retain the iPhone's existing data and provide a clear next step.
+
+**Acceptance tests**
+- Android export → transfer using at least two realistic user-selected routes → iPhone import on a physical device.
+- Import from Files/iCloud Drive and from a common share target where supported.
+- Cancelled picker, missing file, unsupported version, corrupt archive, low storage, duplicate import and interrupted restore.
+- Verify vehicles, fuel entries, IDs/relationships, units, currency, theme and dates after import.
+- Test the reverse iPhone → Android journey with the same fixture set.
+- Clearly state in onboarding and Settings that this is a manual one-time transfer; subsequent changes are not synchronised.
+
+#### 9.1.4 Backup compatibility contract and fixture matrix
+
+Backup version 1 is a compatibility contract, not merely a JSON decoder input. Maintain versioned, immutable fixtures from representative released Android app versions and use the same fixture corpus on both platforms.
+
+Required cases include:
+- Smallest valid backup; multiple vehicles; large fuel-entry histories; full-tank and partial-fill entries.
+- Existing IDs and valid vehicle references; duplicate IDs; missing vehicle references; orphan fuel entries.
+- Every supported enum value, plus unknown/unsupported enum values.
+- Missing required fields, null optional fields, unknown optional JSON fields, malformed JSON and unsupported schema versions.
+- Empty settings, known settings, unknown setting values and invalid units/currency.
+- Date values around local midnight, timezone changes and daylight-saving boundaries.
+- Duplicate records, invalid numeric values, negative values where prohibited, overflow/large values and inconsistent counts.
+- Large files, truncated files, checksum/length mismatch and attachment-reference mismatch if the package includes attachments.
+
+For every accepted fixture, assert the imported records and settings, then export again and verify semantic equivalence. For every rejected fixture, assert that live database, settings and files remain unchanged. Preserve original IDs where valid; never silently regenerate IDs in a way that breaks references.
+
+#### 9.1.5 Date and timezone semantics
+
+The existing persisted date representation is epoch milliseconds. Before moving date code into commonMain, classify each date field as either:
+- a **calendar date** (the user-selected day, independent of timezone), or
+- an **instant** (a point on the UTC timeline).
+
+Do not treat these concepts interchangeably. Preserve the current user-visible day and CSV output for existing records. Define one shared conversion boundary and test:
+- entries near midnight in positive and negative UTC offsets;
+- export on a device whose timezone differs from the timezone used when the entry was created;
+- timezone changes between entry creation and viewing/export;
+- daylight-saving gaps/overlaps on applicable zones;
+- Android backup restored on iOS and vice versa.
+
+Do not change stored epoch values or reinterpret historical dates without a separately reviewed data migration and compatibility decision.
+
+#### 9.1.6 iOS usability, accessibility and device acceptance
+
+“Near-identical UI” means matching Fuel Garage's hierarchy and visual language while still behaving correctly on iOS. It does not mean forcing Android system conventions onto iPhone.
+
+The iOS acceptance checklist must include:
+- Safe-area and notch/home-indicator handling on supported device sizes.
+- Keyboard appearance, focus movement, form scrolling, dismissal and validation visibility.
+- Back navigation and cancellation behaviour appropriate to iOS.
+- Dynamic Type/large text, VoiceOver labels and reading order, focus order, contrast and minimum touch targets.
+- Light/dark appearance, orientation and lifecycle/background-resume behaviour.
+- Document picker, Files permissions and share sheet cancellation/failure.
+- Physical-device checks in addition to simulator screenshots.
+
+Record any intentional platform-specific difference and its reason. Screenshot parity alone cannot pass this gate.
+
+#### 9.1.7 Early macOS/iOS CI
+
+As soon as the Xcode project is introduced in Phase 2:
+- Add a macOS GitHub Actions workflow that selects the documented Xcode version and builds the iOS simulator target.
+- Run shared common tests and Android compilation on relevant PRs; keep the iOS simulator build as a required check for shared/iOS-affecting changes.
+- Cache Gradle/Xcode dependencies where safe, but do not let cache state mask reproducibility.
+- Keep code signing, provisioning and TestFlight upload out of ordinary PR checks; add a separate protected release workflow when credentials are configured.
+- Record the exact local and CI build commands in the developer setup guide.
+- Test the workflow with a clean checkout, not only a warmed developer machine.
+
+#### 9.1.8 Re-estimation and contingency
+
+The original 10–16 week range is a preliminary planning hypothesis, not a commitment. It must be re-estimated after:
+1. Phase 0 confirms the real released database history, platform coupling and backup behaviour.
+2. Phase 1 establishes the actual regression-test baseline and data fixtures.
+3. Phase 2 proves the selected Kotlin/Gradle/AGP/Room/Xcode combination on the MacBook and iOS simulator.
+
+The revised estimate must separate active engineering effort from elapsed calendar time, include time for historical schema recovery, failure-injection tests, physical-device access, CI/signing and App Store preparation, and state explicit contingency. If any critical dependency or migration history remains unknown, mark the estimate low-confidence rather than compressing the schedule.
+
 
 ## 10. MacBook and development environment setup
 
