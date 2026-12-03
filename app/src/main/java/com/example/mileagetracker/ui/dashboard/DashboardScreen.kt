@@ -29,8 +29,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.delay
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
-import com.example.mileagetracker.data.entity.FuelType
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.VehicleType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

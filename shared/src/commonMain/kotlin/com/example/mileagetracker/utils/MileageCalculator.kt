@@ -1,6 +1,6 @@
 package com.example.mileagetracker.utils
 
-import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntry
 
 data class VerifiedMileageResult(
     val startOdometer: Double,

@@ -3,10 +3,16 @@ package com.example.mileagetracker.ui.fuel
 import android.annotation.SuppressLint
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.preferences.model.Currency
-import com.example.mileagetracker.data.repository.FuelRepository
-import com.example.mileagetracker.data.repository.VehicleRepository
+import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.FuelCalculator
+import com.example.mileagetracker.domain.fuel.FuelField
+import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,8 +20,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.example.mileagetracker.ui.fuel.validation.ChronologyValidationResult
-import com.example.mileagetracker.ui.fuel.validation.ValidationType
 
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
@@ -26,17 +30,7 @@ class FuelEntryViewModel(
     private var editingEntryId: Long? = null
     private var isEditMode = false
     private var bypassSoftWarning = false
-    private var originalOdometerKm: Double? = null
-    private var originalDateMillis: Long? = null
-
-    private enum class FuelField {
-        AMOUNT,
-        PRICE,
-        QUANTITY
-    }
-
-    private var previousUserField: FuelField? = null
-    private var currentUserField: FuelField? = null
+    private val fuelCalculator = FuelCalculator()
 
     val uiState: StateFlow<FuelEntryUiState> = _uiState.asStateFlow()
 
@@ -63,7 +57,7 @@ class FuelEntryViewModel(
             val formatter = SimpleDateFormat("dd-MMM-yy", Locale.getDefault())
             formatter.isLenient = false
             val date = formatter.parse(dateText) ?: return false
-            date.after(Date())
+            isFutureRefuelDate(date.time, System.currentTimeMillis())
         } catch (_: Exception) {
             false
         }
@@ -149,7 +143,7 @@ class FuelEntryViewModel(
                 }
             val outputFormat = SimpleDateFormat("dd-MMM-yy", Locale.getDefault())
             val date = inputFormat.parse(text) ?: return
-            if (date.after(Date())) {
+            if (isFutureRefuelDate(date.time, System.currentTimeMillis())) {
 
                 _uiState.value =
                     _uiState.value.copy(
@@ -238,10 +232,10 @@ class FuelEntryViewModel(
     private fun checkQuantityWarning(): String? {
         val quantity = _uiState.value.fuelQuantity.toDoubleOrNull() ?: return null
         val vehicleType = _uiState.value.vehicleType
-        if (vehicleType == com.example.mileagetracker.data.entity.VehicleType.BIKE && quantity > 25) {
+        if (vehicleType == VehicleType.BIKE && quantity > 25) {
             return "⚠️ A motorcycle tank rarely exceeds 25 Litres."
         }
-        if (vehicleType == com.example.mileagetracker.data.entity.VehicleType.CAR && quantity > 100) {
+        if (vehicleType == VehicleType.CAR && quantity > 100) {
             return "⚠️ A car tank rarely exceeds 100 Litres."
         }
         if (quantity > 200) {
@@ -272,21 +266,7 @@ class FuelEntryViewModel(
             amountPaidError = null
         )
 
-        updateEditedFields(FuelField.AMOUNT)
-
-        if (previousUserField == null) {
-            previousUserField =
-                when {
-                    _uiState.value.fuelPrice.isNotBlank() -> FuelField.PRICE
-                    _uiState.value.fuelQuantity.isNotBlank() -> FuelField.QUANTITY
-                    else -> null
-                }
-        }
-
-        when (setOf(previousUserField, currentUserField)) {
-            setOf(FuelField.AMOUNT, FuelField.PRICE) -> calculateQuantity()
-            setOf(FuelField.AMOUNT, FuelField.QUANTITY) -> calculatePrice()
-        }
+        recalculateFuel(FuelField.AMOUNT)
         reevaluateWarnings()
     }
 
@@ -298,21 +278,7 @@ class FuelEntryViewModel(
             fuelPriceError = null
         )
 
-        updateEditedFields(FuelField.PRICE)
-
-        if (previousUserField == null) {
-            previousUserField =
-                when {
-                    _uiState.value.amountPaid.isNotBlank() -> FuelField.AMOUNT
-                    _uiState.value.fuelQuantity.isNotBlank() -> FuelField.QUANTITY
-                    else -> null
-                }
-        }
-
-        when (setOf(previousUserField, currentUserField)) {
-            setOf(FuelField.AMOUNT, FuelField.PRICE) -> calculateQuantity()
-            setOf(FuelField.PRICE, FuelField.QUANTITY) -> calculateAmount()
-        }
+        recalculateFuel(FuelField.PRICE)
         reevaluateWarnings()
     }
 
@@ -324,20 +290,7 @@ class FuelEntryViewModel(
             fuelQuantityError = null
         )
 
-        updateEditedFields(FuelField.QUANTITY)
-        if (previousUserField == null) {
-            previousUserField =
-                when {
-                    _uiState.value.amountPaid.isNotBlank() -> FuelField.AMOUNT
-                    _uiState.value.fuelPrice.isNotBlank() -> FuelField.PRICE
-                    else -> null
-                }
-        }
-
-        when (setOf(previousUserField, currentUserField)) {
-            setOf(FuelField.AMOUNT, FuelField.QUANTITY) -> calculatePrice()
-            setOf(FuelField.PRICE, FuelField.QUANTITY) -> calculateAmount()
-        }
+        recalculateFuel(FuelField.QUANTITY)
         reevaluateWarnings()
     }
 
@@ -475,12 +428,12 @@ class FuelEntryViewModel(
                 chronologyError = null
             )
 
-            val chronologyResult =
-                validateChronology(
-                    vehicleId = vehicleId,
-                    dateMillis = parseDateMillis(state.refillDateText),
-                    odometerKm = state.odometer.toDouble()
-                )
+            val chronologyResult = ChronologyValidator.validate(
+                entries = fuelRepository.getEntriesForVehicleChronology(vehicleId),
+                dateMillis = parseDateMillis(state.refillDateText),
+                odometerKm = state.odometer.toDouble(),
+                editingEntryId = editingEntryId
+            )
 
             if (chronologyResult.type == ValidationType.HARD_BLOCK) {
                 println("HARD BLOCK: ${chronologyResult.conflictEntryNumber}")
@@ -590,11 +543,9 @@ class FuelEntryViewModel(
             val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             isEditMode = true
             editingEntryId = entry.id
-            originalOdometerKm = entry.odometerKm
-            originalDateMillis = entry.dateMillis
             _uiState.value =
                 _uiState.value.copy(
-                    vehicleType = vehicle?.type ?: com.example.mileagetracker.data.entity.VehicleType.CAR,
+                    vehicleType = vehicle?.type ?: VehicleType.CAR,
                     refillDateText = SimpleDateFormat(
                         "dd-MMM-yy", Locale.getDefault()
                     )
@@ -613,64 +564,28 @@ class FuelEntryViewModel(
 
     @SuppressLint("DefaultLocale")
     private fun calculateQuantity() {
-        val amount = _uiState.value.amountPaid.toDoubleOrNull()
-        val price = _uiState.value.fuelPrice.toDoubleOrNull()
-        if (
-            amount == null ||
-            price == null ||
-            price <= 0
-        ) {
-            return
-        }
-        val quantity = amount / price
-        _uiState.value = _uiState.value.copy(
-            fuelQuantity = String.format("%.2f", quantity)
-        )
+        val state = _uiState.value
+        val quantity = fuelCalculator.calculateQuantity(
+            state.amountPaid.toDoubleOrNull(),
+            state.fuelPrice.toDoubleOrNull()
+        ) ?: return
+        _uiState.value = state.copy(fuelQuantity = String.format("%.2f", quantity))
     }
 
     @SuppressLint("DefaultLocale")
-    private fun calculatePrice() {
-        val amount = _uiState.value.amountPaid.toDoubleOrNull()
-        val quantity = _uiState.value.fuelQuantity.toDoubleOrNull()
-
-        if (
-            amount == null ||
-            quantity == null ||
-            quantity <= 0
-        ) {
-            return
-        }
-
-        val price = amount / quantity
-
-        _uiState.value = _uiState.value.copy(
-            fuelPrice = String.format("%.2f", price)
-        )
-    }
-
-    @SuppressLint("DefaultLocale")
-    private fun calculateAmount() {
-        val price = _uiState.value.fuelPrice.toDoubleOrNull()
-        val quantity = _uiState.value.fuelQuantity.toDoubleOrNull()
-
-        if (
-            price == null ||
-            quantity == null
-        ) {
-            return
-        }
-
-        val amount = price * quantity
-
-        _uiState.value = _uiState.value.copy(
-            amountPaid = String.format("%.2f", amount)
-        )
-    }
-
-    private fun updateEditedFields(field: FuelField) {
-        if (currentUserField != field) {
-            previousUserField = currentUserField
-            currentUserField = field
+    private fun recalculateFuel(editedField: FuelField) {
+        val state = _uiState.value
+        val result = fuelCalculator.onEdit(
+            field = editedField,
+            amount = state.amountPaid,
+            price = state.fuelPrice,
+            quantity = state.fuelQuantity
+        ) ?: return
+        val value = String.format("%.2f", result.value)
+        _uiState.value = when (result.field) {
+            FuelField.AMOUNT -> state.copy(amountPaid = value)
+            FuelField.PRICE -> state.copy(fuelPrice = value)
+            FuelField.QUANTITY -> state.copy(fuelQuantity = value)
         }
     }
 
@@ -684,99 +599,6 @@ class FuelEntryViewModel(
 
     fun isEditing(): Boolean {
         return editingEntryId != null
-    }
-
-    private suspend fun validateChronology(
-        vehicleId: Long,
-        dateMillis: Long,
-        odometerKm: Double
-    ): ChronologyValidationResult {
-        val entries = fuelRepository.getEntriesForVehicleChronology(vehicleId)
-        val filteredEntries = entries.filter { it.id != editingEntryId }
-
-        val sameOdometerEntry =
-            filteredEntries.firstOrNull {
-                it.odometerKm == odometerKm
-            }
-
-        if (sameOdometerEntry != null) {
-            println("DUPLICATE ODOMETER DETECTED")
-            val entryNumber =
-                fuelRepository.getEntryNumber(
-                    vehicleId,
-                    sameOdometerEntry.id
-                )
-
-            return ChronologyValidationResult(
-                type = ValidationType.HARD_BLOCK,
-                conflictEntryId = sameOdometerEntry.id,
-                conflictEntryNumber = entryNumber,
-                conflictDateMillis = sameOdometerEntry.dateMillis,
-                conflictOdometerKm = sameOdometerEntry.odometerKm
-            )
-        }
-
-        val previousEntry = filteredEntries
-            .filter { it.odometerKm < odometerKm }
-            .maxByOrNull { it.odometerKm }
-
-        val nextEntry = filteredEntries
-            .filter { it.odometerKm > odometerKm }
-            .minByOrNull { it.odometerKm }
-        if (
-            previousEntry != null &&
-            dateMillis < previousEntry.dateMillis
-        ) {
-            val entryNumber =
-                fuelRepository.getEntryNumber(
-                    vehicleId,
-                    previousEntry.id
-                )
-            return ChronologyValidationResult(
-                conflictDateMillis = previousEntry.dateMillis,
-                conflictOdometerKm = previousEntry.odometerKm,
-                type = ValidationType.HARD_BLOCK,
-                conflictEntryId = previousEntry.id,
-                conflictEntryNumber = entryNumber
-            )
-        }
-
-        if (
-            nextEntry != null &&
-            dateMillis > nextEntry.dateMillis
-        ) {
-            val entryNumber =
-                fuelRepository.getEntryNumber(
-                    vehicleId,
-                    nextEntry.id
-                )
-            return ChronologyValidationResult(
-                conflictDateMillis = nextEntry.dateMillis,
-                conflictOdometerKm = nextEntry.odometerKm,
-                type = ValidationType.HARD_BLOCK,
-                conflictEntryId = nextEntry.id,
-                conflictEntryNumber = entryNumber
-            )
-        }
-
-        if (editingEntryId == null) {
-
-            val highestOdometer =
-                filteredEntries.maxOfOrNull {
-                    it.odometerKm
-                }
-
-            if (
-                highestOdometer != null &&
-                odometerKm < highestOdometer
-            ) {
-                return ChronologyValidationResult(
-                    type = ValidationType.SOFT_WARNING
-                )
-            }
-        }
-
-        return ChronologyValidationResult(type = ValidationType.VALID)
     }
 
     fun clearChronologyError() {

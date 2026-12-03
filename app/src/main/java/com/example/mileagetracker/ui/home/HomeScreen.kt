@@ -30,9 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.example.mileagetracker.data.entity.FuelType
-import com.example.mileagetracker.data.entity.Vehicle
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.Vehicle
+import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
 import kotlinx.coroutines.launch
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog

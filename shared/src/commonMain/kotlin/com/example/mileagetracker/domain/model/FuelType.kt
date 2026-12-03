@@ -1,4 +1,4 @@
-package com.example.mileagetracker.data.entity
+package com.example.mileagetracker.domain.model
 
 enum class FuelType {
     PETROL,

@@ -1,6 +1,6 @@
 package com.example.mileagetracker.utils
 
-import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -116,5 +116,21 @@ class MileageCalculatorTest {
         assertEquals(30.0, stats.lastRefuelLitres, 0.001)
         assertTrue(stats.lastRefuelFullTank)
         assertEquals(10500.0, stats.lastOdometerKm, 0.001)
+    }
+
+    @Test
+    fun calculateStatistics_usesOdometerForMileageAndDateForLastRefuel() {
+        val first = createEntry(id = 1, odometerKm = 1000.0)
+        val partial = createEntry(id = 2, odometerKm = 1100.0, fuelQuantity = 5.0, fullTank = false)
+        val secondFull = createEntry(id = 3, odometerKm = 1300.0, fuelQuantity = 15.0)
+        val thirdFull = createEntry(id = 4, odometerKm = 1500.0, fuelQuantity = 20.0, dateMillis = 2500L)
+
+        val stats = MileageCalculator.calculateStatistics(listOf(thirdFull, partial, secondFull, first))
+
+        assertEquals(10.0, stats.estimatedMileage)
+        assertEquals(10.0, stats.lastVerifiedMileage)
+        assertEquals(12.5, stats.averageVerifiedMileage)
+        assertEquals(3000L, stats.lastRefuelDate)
+        assertEquals(1300.0, stats.lastOdometerKm)
     }
 }

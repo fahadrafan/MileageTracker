@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
-import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntry
 import java.text.SimpleDateFormat
 import java.util.*
 import androidx.compose.ui.platform.LocalContext

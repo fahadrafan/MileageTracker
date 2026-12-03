@@ -5,8 +5,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.mileagetracker.data.entity.FuelType
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.VehicleType
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf

@@ -2,11 +2,11 @@ package com.example.mileagetracker.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.mileagetracker.data.entity.FuelType
-import com.example.mileagetracker.data.entity.Vehicle
-import com.example.mileagetracker.data.entity.VehicleType
-import com.example.mileagetracker.data.repository.FuelRepository
-import com.example.mileagetracker.data.repository.VehicleRepository
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.Vehicle
+import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.MileageCalculator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest

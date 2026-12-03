@@ -1,8 +1,8 @@
 package com.example.mileagetracker.data.database
 
 import androidx.room.TypeConverter
-import com.example.mileagetracker.data.entity.VehicleType
-import com.example.mileagetracker.data.entity.FuelType
+import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.domain.model.FuelType
 
 class TypeConverters {
 

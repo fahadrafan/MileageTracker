@@ -1,8 +1,8 @@
 package com.example.mileagetracker.ui.dashboard
 
-import com.example.mileagetracker.data.entity.Vehicle
+import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.utils.VehicleStatistics
-import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntry
 
 data class DashboardUiState(
     val vehicles: List<Vehicle> = emptyList(),

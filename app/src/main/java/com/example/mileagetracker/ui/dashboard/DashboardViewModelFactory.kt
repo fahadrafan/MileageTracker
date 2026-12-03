@@ -2,8 +2,8 @@ package com.example.mileagetracker.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.example.mileagetracker.data.repository.FuelRepository
-import com.example.mileagetracker.data.repository.VehicleRepository
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 
 class DashboardViewModelFactory(
     private val vehicleRepository: VehicleRepository,
