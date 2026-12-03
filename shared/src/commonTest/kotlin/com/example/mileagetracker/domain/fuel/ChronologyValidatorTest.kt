@@ -19,6 +19,17 @@ class ChronologyValidatorTest {
     }
 
     @Test
+    fun unsortedEntriesUseOdometerAndIdOrderForConflictNumbering() {
+        val middle = entry(id = 4, odometerKm = 1500.0, dateMillis = 1500L)
+        val unsortedHistory = listOf(last, middle, first)
+
+        assertEquals(
+            hardBlock(middle, entryNumber = 2),
+            ChronologyValidator.validate(unsortedHistory, 1400L, 1600.0)
+        )
+    }
+
+    @Test
     fun datesOutsideTheNeighboringReadingsAreBlocked() {
         assertEquals(
             hardBlock(first, entryNumber = 1),

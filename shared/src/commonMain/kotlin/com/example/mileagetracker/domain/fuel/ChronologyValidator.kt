@@ -11,7 +11,10 @@ object ChronologyValidator {
         odometerKm: Double,
         editingEntryId: Long? = null
     ): ChronologyValidationResult {
-        val otherEntries = entries.filter { it.id != editingEntryId }
+        val orderedEntries = entries.sortedWith(
+            compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id }
+        )
+        val otherEntries = orderedEntries.filter { it.id != editingEntryId }
         val conflict = otherEntries.firstOrNull { it.odometerKm == odometerKm }
             ?: otherEntries.filter { it.odometerKm < odometerKm }
                 .maxByOrNull { it.odometerKm }
@@ -24,7 +27,7 @@ object ChronologyValidator {
             return ChronologyValidationResult(
                 type = ValidationType.HARD_BLOCK,
                 conflictEntryId = conflict.id,
-                conflictEntryNumber = entries.indexOfFirst { it.id == conflict.id } + 1,
+                conflictEntryNumber = orderedEntries.indexOfFirst { it.id == conflict.id } + 1,
                 conflictDateMillis = conflict.dateMillis,
                 conflictOdometerKm = conflict.odometerKm
             )
