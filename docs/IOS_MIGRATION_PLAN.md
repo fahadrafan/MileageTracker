@@ -288,18 +288,19 @@ Tasks:
 **Purpose:** Prove the build architecture without moving the existing application all at once.
 
 Tasks:
-- [ ] Create a dedicated migration branch from the stable Android baseline.
-- [ ] Add the `:shared` KMP module and configure common, Android and iOS source sets.
-- [ ] Add Compose Multiplatform and the Compose compiler plugin using compatible stable versions.
-- [ ] Configure iOS targets for Apple Silicon device and simulator architectures.
-- [ ] Keep `:app` as the Android application module.
-- [ ] Add the Xcode `iosApp` project and link the generated shared framework.
-- [ ] Implement the smallest possible shared Compose screen as a proof of concept.
-- [ ] Confirm the Android host can display that shared screen.
-- [ ] Confirm the iOS simulator can display the same shared screen.
-- [ ] Add a shared unit test and run it on the available targets.
-- [ ] Add a basic CI workflow for Android compilation and shared tests; add a macOS iOS-simulator build workflow as soon as the Xcode project exists, and make it a required check for shared/iOS-affecting changes.
-- [ ] Document exact local setup commands for Android Studio, Xcode and Gradle.
+- [x] Create a dedicated migration branch from the stable Android baseline.
+- [x] Add the `:shared` KMP module and configure common, Android and iOS source sets.
+- [x] Add Compose Multiplatform and the Compose compiler plugin using compatible stable versions.
+- [x] Configure iOS targets for Apple Silicon device and simulator architectures.
+- [x] Keep `:app` as the Android application module.
+- [x] Add the Xcode `iosApp` project and link the generated shared framework.
+- [x] Implement the smallest possible shared Compose screen as a proof of concept.
+- [x] Confirm the Android host can display that shared screen.
+- [x] Confirm the iOS simulator can display the same shared screen.
+- [x] Add a shared unit test and run it on the available targets.
+- [x] Add CI jobs for Android compilation and shared tests and for the macOS iOS-simulator build.
+- [ ] Verify the hosted CI jobs and make the simulator build a required check for shared/iOS-affecting changes.
+- [x] Document exact local setup commands for Android Studio, Xcode and Gradle.
 
 **Deliverables:**
 - Buildable KMP/CMP skeleton.
@@ -832,3 +833,24 @@ Use official documentation and re-check version compatibility when each implemen
 ---
 
 **Final architectural recommendation:** Kotlin Multiplatform + Compose Multiplatform, with a shared Kotlin domain/data/UI module, the existing Android application retained as its host, and a new Xcode iOS host. Proceed incrementally, with database safety and shared business-rule tests ahead of UI migration.
+
+## Running the Phase 2 shared screen locally
+
+Open the repository root in Android Studio. Install Android SDK platforms 36 and 36.1, select JDK 21 for Gradle, and start an Android emulator. From the repository root, run:
+
+```sh
+./gradlew :app:installDebug :app:testDebugUnitTest :shared:testAndroidHostTest
+adb shell am start -n com.example.mileagetracker/.SharedScreenActivity
+```
+
+Run the eight common tests on the iPhone simulator with `./gradlew :shared:iosSimulatorArm64Test` after setting `DEVELOPER_DIR` as shown below.
+
+The debug activity displays the shared Fuel Garage introduction. The ordinary Android launcher opens the vehicle tracker.
+
+On a Mac with Xcode and an iOS simulator runtime installed, open `iosApp/FuelGarage.xcodeproj`, select the FuelGarage scheme and an iPhone simulator, and press Run. The target builds the Kotlin framework through Gradle before compiling the Swift host. The first build needs internet access to resolve Gradle and Kotlin/Native dependencies. To build the Apple Silicon simulator target from the repository root:
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -project iosApp/FuelGarage.xcodeproj -scheme FuelGarage \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build
+```

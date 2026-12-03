@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -11,6 +12,7 @@ kotlin {
         namespace = "com.example.mileagetracker.shared"
         compileSdk = 36
         minSdk = 29
+        withHostTest { }
     }
 
     listOf(
@@ -26,6 +28,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(libs.compose.foundation)
             implementation(libs.kotlinx.serialization.json)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             implementation("androidx.room:room-runtime:2.7.1")
