@@ -299,7 +299,8 @@ Tasks:
 - [x] Confirm the iOS simulator can display the same shared screen.
 - [x] Add a shared unit test and run it on the available targets.
 - [x] Add CI jobs for Android compilation and shared tests and for the macOS iOS-simulator build.
-- [ ] Verify the hosted CI jobs and make the simulator build a required check for shared/iOS-affecting changes.
+- [x] Verify the hosted Android and iOS CI jobs. Both passed on the push and pull request runs for [PR #11](https://github.com/fahadrafan/MileageTracker/pull/11/checks) at `82152d9`.
+- [ ] Make the iOS simulator build a required check for shared/iOS-affecting changes.
 - [x] Document exact local setup commands for Android Studio, Xcode and Gradle.
 
 **Deliverables:**
@@ -329,16 +330,16 @@ Recommended order:
 7. Repository interfaces and use-case boundaries.
 
 Tasks:
-- [ ] Move or recreate domain-only models in `commonMain`.
-- [ ] Remove Room annotations from domain models if persistence/domain separation requires distinct database entities and domain models.
-- [ ] Move the three-way fuel calculator into common code.
-- [ ] Move chronology validation into common code.
-- [ ] Move `MileageCalculator` into common code without changing its formulas or semantics.
-- [ ] Replace JVM-only date/time calls in shared domain code.
-- [ ] Keep persisted date values in the existing epoch-millisecond representation unless a separately reviewed migration is justified.
-- [ ] Add common tests for every moved rule.
-- [ ] Update Android code to consume the shared implementation.
-- [ ] Delete old duplicate implementations only after Android tests prove parity.
+- [x] Move or recreate domain-only models in `commonMain`.
+- [x] Separate domain models from Room entities and map between them at the Android repository boundary.
+- [x] Move the three-way fuel calculator into common code.
+- [x] Move chronology validation into common code.
+- [x] Point the existing common `MileageCalculator` at the Room-free domain model while preserving its formulas.
+- [x] Compare epoch milliseconds in shared date validation and keep locale-sensitive parsing and formatting in the Android UI.
+- [x] Keep persisted date values in the existing epoch-millisecond representation.
+- [x] Add common regression tests for fuel calculations, chronology, refuel dates and mileage.
+- [x] Update Android to consume the shared rules and the vehicle and fuel repository interfaces.
+- [x] Remove the Android copies of the migrated rules and the duplicate `FuelType` enum.
 
 **Deliverables:**
 - Shared domain module/package.
@@ -350,6 +351,8 @@ Tasks:
 - All domain regression tests pass.
 - Android output matches the pre-migration baseline for representative data.
 - No Android framework dependency exists in the migrated common domain code.
+
+Local verification passed for the Android debug build, Android app unit tests, shared tests on Android and the iOS simulator, and the Xcode iOS simulator build. The regenerated Room v3 schema matched the Phase 2 schema byte for byte.
 
 ### Phase 4 — Shared persistence and preferences
 
@@ -843,7 +846,7 @@ Open the repository root in Android Studio. Install Android SDK platforms 36 and
 adb shell am start -n com.example.mileagetracker/.SharedScreenActivity
 ```
 
-Run the eight common tests on the iPhone simulator with `./gradlew :shared:iosSimulatorArm64Test` after setting `DEVELOPER_DIR` as shown below.
+Run the common tests on the iPhone simulator with `./gradlew :shared:iosSimulatorArm64Test` after setting `DEVELOPER_DIR` as shown below.
 
 The debug activity displays the shared Fuel Garage introduction. The ordinary Android launcher opens the vehicle tracker.
 

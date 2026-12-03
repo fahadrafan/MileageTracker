@@ -1,9 +1,9 @@
 package com.example.mileagetracker.backup
 
-import com.example.mileagetracker.data.entity.FuelEntry
-import com.example.mileagetracker.data.entity.FuelType
-import com.example.mileagetracker.data.entity.Vehicle
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.Vehicle
+import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit

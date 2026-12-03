@@ -1,6 +1,6 @@
 package com.example.mileagetracker.ui.fuel
 
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.VehicleType
 
 data class FuelEntryUiState(
     val refillDateText: String = "",

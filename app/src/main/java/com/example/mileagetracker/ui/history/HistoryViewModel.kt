@@ -3,9 +3,9 @@ package com.example.mileagetracker.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.mileagetracker.data.entity.FuelEntry
-import com.example.mileagetracker.data.repository.FuelRepository
-import com.example.mileagetracker.data.repository.VehicleRepository
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn

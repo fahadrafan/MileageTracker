@@ -2,6 +2,8 @@ package com.example.mileagetracker.data.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.VehicleType
 
 @Entity(tableName = "vehicles")
 data class Vehicle(
@@ -14,8 +16,3 @@ data class Vehicle(
     val lastAmountPaid: Double = 0.0,
     val lastFuelPrice: Double = 0.0
 )
-
-enum class VehicleType {
-    BIKE,
-    CAR
-}

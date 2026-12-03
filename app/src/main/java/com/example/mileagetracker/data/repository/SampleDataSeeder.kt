@@ -2,7 +2,7 @@ package com.example.mileagetracker.data.repository
 
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.entity.Vehicle
-import com.example.mileagetracker.data.entity.VehicleType
+import com.example.mileagetracker.domain.model.VehicleType
 
 suspend fun seedVehicles(
     vehicleDao: VehicleDao

@@ -1,0 +1,86 @@
+package com.example.mileagetracker.domain.fuel
+
+import com.example.mileagetracker.domain.model.FuelEntry
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ChronologyValidatorTest {
+
+    private val first = entry(id = 5, odometerKm = 1000.0, dateMillis = 1000L)
+    private val last = entry(id = 2, odometerKm = 2000.0, dateMillis = 2000L)
+    private val history = listOf(first, last)
+
+    @Test
+    fun duplicateOdometerTakesPriorityAndUsesTheFirstExistingMatch() {
+        val duplicate = last.copy(id = 3, dateMillis = 2100L)
+        val result = ChronologyValidator.validate(history + duplicate, 500L, 2000.0)
+
+        assertEquals(hardBlock(last, entryNumber = 2), result)
+    }
+
+    @Test
+    fun unsortedEntriesUseOdometerAndIdOrderForConflictNumbering() {
+        val middle = entry(id = 4, odometerKm = 1500.0, dateMillis = 1500L)
+        val unsortedHistory = listOf(last, middle, first)
+
+        assertEquals(
+            hardBlock(middle, entryNumber = 2),
+            ChronologyValidator.validate(unsortedHistory, 1400L, 1600.0)
+        )
+    }
+
+    @Test
+    fun datesOutsideTheNeighboringReadingsAreBlocked() {
+        assertEquals(
+            hardBlock(first, entryNumber = 1),
+            ChronologyValidator.validate(history, 999L, 1500.0)
+        )
+        assertEquals(
+            hardBlock(last, entryNumber = 2),
+            ChronologyValidator.validate(history, 2001L, 1500.0)
+        )
+    }
+
+    @Test
+    fun newEntryBeforeTheHighestOdometerWarnsEvenOnTheSameDate() {
+        assertEquals(ValidationType.SOFT_WARNING, ChronologyValidator.validate(history, 1000L, 1500.0).type)
+        assertEquals(ValidationType.SOFT_WARNING, ChronologyValidator.validate(history, 1000L, 500.0).type)
+        assertEquals(ValidationType.VALID, ChronologyValidator.validate(history, 2000L, 2500.0).type)
+        assertEquals(ValidationType.VALID, ChronologyValidator.validate(emptyList(), 1000L, 500.0).type)
+    }
+
+    @Test
+    fun editsIgnoreTheirOwnReadingAndKeepConflictNumbersFromTheFullHistory() {
+        assertEquals(
+            ValidationType.VALID,
+            ChronologyValidator.validate(history, 1000L, 1000.0, editingEntryId = first.id).type
+        )
+        assertEquals(
+            ValidationType.VALID,
+            ChronologyValidator.validate(history, 1500L, 1500.0, editingEntryId = first.id).type
+        )
+        assertEquals(
+            hardBlock(last, entryNumber = 2),
+            ChronologyValidator.validate(history, 1500L, 2000.0, editingEntryId = first.id)
+        )
+    }
+
+    private fun hardBlock(entry: FuelEntry, entryNumber: Int) = ChronologyValidationResult(
+        type = ValidationType.HARD_BLOCK,
+        conflictEntryId = entry.id,
+        conflictEntryNumber = entryNumber,
+        conflictDateMillis = entry.dateMillis,
+        conflictOdometerKm = entry.odometerKm
+    )
+
+    private fun entry(id: Long, odometerKm: Double, dateMillis: Long) = FuelEntry(
+        id = id,
+        vehicleId = 1,
+        dateMillis = dateMillis,
+        odometerKm = odometerKm,
+        amountPaid = 500.0,
+        fuelPrice = 50.0,
+        fuelQuantity = 10.0,
+        fullTank = true
+    )
+}

@@ -2,10 +2,10 @@ package com.example.mileagetracker.backup
 
 import androidx.room.withTransaction
 import com.example.mileagetracker.data.database.FuelGarageDatabase
-import com.example.mileagetracker.data.entity.Vehicle
+import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
-import com.example.mileagetracker.data.repository.FuelRepository
-import com.example.mileagetracker.data.repository.VehicleRepository
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.time.Instant

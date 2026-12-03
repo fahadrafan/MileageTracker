@@ -1,4 +1,4 @@
-package com.example.mileagetracker.ui.fuel.validation
+package com.example.mileagetracker.domain.fuel
 
 enum class ValidationType {
     VALID,
