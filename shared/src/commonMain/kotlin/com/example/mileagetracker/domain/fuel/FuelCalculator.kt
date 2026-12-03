@@ -45,7 +45,7 @@ class FuelCalculator {
             setOf(FuelField.AMOUNT, FuelField.QUANTITY) ->
                 divide(amountValue, quantityValue)?.let { FuelCalculation(FuelField.PRICE, it) }
             setOf(FuelField.PRICE, FuelField.QUANTITY) ->
-                if (priceValue == null || quantityValue == null) null
+                if (priceValue == null || priceValue <= 0 || quantityValue == null || quantityValue <= 0) null
                 else FuelCalculation(FuelField.AMOUNT, priceValue * quantityValue)
             else -> null
         }

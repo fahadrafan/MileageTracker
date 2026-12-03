@@ -50,6 +50,14 @@ class FuelCalculatorTest {
     }
 
     @Test
+    fun nonPositivePriceOrQuantityDoesNotCalculateAmount() {
+        assertNull(FuelCalculator().onEdit(FuelField.PRICE, "0", "0", "10"))
+        assertNull(FuelCalculator().onEdit(FuelField.PRICE, "-50", "-5", "10"))
+        assertNull(FuelCalculator().onEdit(FuelField.QUANTITY, "0", "50", "0"))
+        assertNull(FuelCalculator().onEdit(FuelField.QUANTITY, "-500", "50", "-10"))
+    }
+
+    @Test
     fun unfinishedInputAndNonPositiveDivisorsDoNotReplaceTheThirdField() {
         val calculator = FuelCalculator()
 
