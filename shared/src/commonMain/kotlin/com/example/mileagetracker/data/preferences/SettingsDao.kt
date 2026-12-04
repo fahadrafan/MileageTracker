@@ -1,0 +1,47 @@
+package com.example.mileagetracker.data.preferences
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "app_settings")
+internal data class StoredSettings(
+    @PrimaryKey val id: Int = 1,
+    @ColumnInfo(name = "theme_mode") val themeMode: String,
+    @ColumnInfo(name = "distance_unit") val distanceUnit: String,
+    @ColumnInfo(name = "fuel_unit") val fuelUnit: String,
+    val currency: String
+)
+
+@Dao
+internal interface SettingsDao {
+    @Query("SELECT * FROM app_settings WHERE id = 1")
+    fun observe(): Flow<StoredSettings?>
+
+    @Query("SELECT * FROM app_settings WHERE id = 1")
+    suspend fun read(): StoredSettings?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun initialize(settings: StoredSettings)
+
+    @Upsert
+    suspend fun restore(settings: StoredSettings)
+
+    @Query("UPDATE app_settings SET theme_mode = :value WHERE id = 1")
+    suspend fun setThemeMode(value: String)
+
+    @Query("UPDATE app_settings SET distance_unit = :value WHERE id = 1")
+    suspend fun setDistanceUnit(value: String)
+
+    @Query("UPDATE app_settings SET fuel_unit = :value WHERE id = 1")
+    suspend fun setFuelUnit(value: String)
+
+    @Query("UPDATE app_settings SET currency = :value WHERE id = 1")
+    suspend fun setCurrency(value: String)
+}

@@ -13,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.SystemBarStyle
 import com.example.mileagetracker.navigation.AppNavigation
 import com.example.mileagetracker.ui.theme.FuelGarageTheme
-import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.ui.settings.SettingsViewModel
 import com.example.mileagetracker.ui.settings.SettingsViewModelFactory
@@ -22,7 +21,7 @@ class MainActivity : ComponentActivity() {
 
     private val settingsViewModel: SettingsViewModel by viewModels {
         SettingsViewModelFactory(
-            UserPreferencesRepository(applicationContext)
+            (application as FuelGarageApplication).container.preferencesRepository
         )
     }
 

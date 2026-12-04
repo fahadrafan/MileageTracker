@@ -220,22 +220,36 @@ If Room KMP or another chosen dependency fails a required acceptance criterion, 
 
 Phases are sequential where data safety or architecture requires it. Some documentation, UI inventory and test preparation can run alongside ordinary Android work.
 
+### Maintaining the checklist
+
+Update the checklist in the same PR that completes a task or closes a phase. Check an item when its full scope is verified and record the evidence nearby, such as a commit, CI run, test result, screenshot, or device record. Record local verification as such until the change merges.
+
+When work is incomplete, leave its original box open and record what is missing, why, and the phase or prerequisite for finishing it. Link forward from the original phase and back from the phase that takes it on. When the later work is verified, check the original box and cite the result there. A completed implementation slice can carry open acceptance checks into later phases. Review the phase exit criteria before recording the whole phase as complete.
+
 ### Phase 0 — Baseline audit and migration design
 
 **Purpose:** Establish exactly what is being migrated before changing the build.
 
 Tasks:
-- [ ] Confirm the current `main` branch and record the baseline commit.
+- [x] Confirm the current `main` branch and record the baseline commit.
 - [ ] Inventory all Kotlin files and classify them as common candidate, Android-only, or requiring redesign.
 - [ ] Inventory every Android/JVM import in data, domain, ViewModel, navigation and UI packages.
 - [ ] Inventory all Gradle plugins and dependencies; verify stable KMP/CMP support and version compatibility.
-- [ ] Review Room schema history, database version 3, entity definitions, converters and all migration code.
+- [x] Review Room schema history, database version 3, entity definitions, converters and all migration code.
 - [ ] Determine whether any released/installed app versions have database schemas older than version 3.
-- [ ] Inspect the current backup JSON schema, version 1, and representative backup files.
-- [ ] Inventory all settings keys and their stored values.
-- [ ] Record existing Android screen screenshots/prototypes as visual parity references.
+- [x] Inspect the current backup JSON schema, version 1, and representative backup files.
+- [x] Inventory all settings keys and their stored values.
+- [x] Record existing Android screen screenshots/prototypes as visual parity references.
 - [ ] Decide iOS bundle identifier, display name and signing ownership before release configuration.
-- [ ] Document MacBook/Xcode setup and minimum supported iOS version.
+- [x] Document MacBook/Xcode setup and minimum supported iOS version.
+
+The pre-KMP Android baseline is [`286c06b`](https://github.com/fahadrafan/MileageTracker/commit/286c06b7073336d1fb205ed1463a71d695169719), the parent of the first KMP commit. GitHub `main` was at [`d7bbd89`](https://github.com/fahadrafan/MileageTracker/commit/d7bbd89e2fd116c14d0760a5f2563e8a3500ade9) when checked on December 3, 2026.
+
+- Git history contains database declarations for versions 1, 2 and 3, and an exported Room schema for version 3. GitHub lists no releases. Installed builds and releases distributed elsewhere remain unverified.
+- The [version 1 backup fixture](../shared/src/persistenceTest/kotlin/com/example/mileagetracker/data/database/BackupPersistenceTest.kt) covers a vehicle, a fuel entry and all four settings. The serializer and restore engine use the same schema.
+- Android settings store enum names. `theme_mode` accepts `SYSTEM`, `LIGHT`, and `DARK`. `distance_unit` accepts `KM` and `MILES`. `fuel_unit` accepts `LITRES` and `GALLONS`. `currency` accepts `INR`, `USD`, `EUR`, `GBP`, `JPY`, `CNY`, `AUD`, `CAD`, `SGD`, `AED`, and `CHF`.
+- Existing [Android prototypes](../UIPrototypeImages/) are visual references. Phase 1 tracks the separate light and dark screenshot set for the running app.
+- The Xcode target uses bundle identifier `com.example.mileagetracker.ios`, display name Fuel Garage, and minimum iOS version 17.2. Release signing ownership still needs confirmation.
 
 **Deliverables:**
 - Source-file migration inventory.
@@ -249,26 +263,42 @@ Tasks:
 - Database history and existing-user data preservation strategy are agreed.
 - The exact first proof-of-concept scope is approved.
 
+**Open items**
+
+| Item | Why it remains open | Where to finish it |
+|---|---|---|
+| Kotlin source-file classification | The plan inventories key files, and Phases 2–4 moved several packages. There is no file-by-file classification of the remaining Android source. | Phase 5 planning, before choosing which remaining screens, state holders, and adapters to move. |
+| Android/JVM import inventory | Known dependencies include Android navigation, file APIs, date formatting, and lifecycle code. A complete import inventory for the listed packages has not been recorded. | Phase 5 audit, with Phase 6 tracking the platform adapters that remain. |
+| Dependency compatibility matrix | The current toolchain has built and tested successfully. The plan still lacks a complete record of plugin and dependency versions, target support, and platform-specific dependencies. | Phase 5 planning, using the tested Phase 2–4 versions as evidence. |
+| Released and installed Android schema versions | Git history and migration fixtures establish versions 1–3. GitHub release history cannot establish which builds were distributed elsewhere or remain installed. | Phase 4 data-preservation review when distribution or install records are available, then Phase 7 upgrade QA with representative installed builds. |
+| iOS signing ownership | The Xcode bundle identifier and display name are set. The release signing team and provisioning ownership still need confirmation. | Phase 6 signing and TestFlight configuration. |
+
 ### Phase 1 — Protect the Android baseline
 
 **Purpose:** Make the current Android behaviour measurable and safe to refactor.
 
 Tasks:
-- [ ] Create/verify a known-good Android baseline build.
-- [ ] Run current unit tests and record baseline results.
-- [ ] Add unit tests for mileage calculations and verified mileage records.
+- [x] Create/verify a known-good Android baseline build.
+- [x] Run current unit tests and record baseline results.
+- [x] Add unit tests for mileage calculations and verified mileage records.
 - [ ] Add tests for total distance, total fuel, total spend, cost per km and empty-entry cases.
-- [ ] Add chronology validation tests: duplicate odometer, invalid ordering, insertion between readings and edit-mode exceptions.
-- [ ] Add fuel calculator tests for all three input combinations and last-edited-field behaviour.
+- [x] Add chronology validation tests: duplicate odometer, invalid ordering, insertion between readings and edit-mode exceptions.
+- [x] Add fuel calculator tests for all three input combinations and last-edited-field behaviour.
 - [ ] Add tests for dynamic entry numbering/order; ensure numbers are not persisted.
 - [ ] Add backup version 1 serialization/deserialization tests and malformed/unsupported backup tests.
 - [ ] Add CSV escaping and date-format tests.
 - [ ] Capture representative Android screenshots for Home, Dashboard, History, Fuel Entry and Settings in light/dark themes.
-- [ ] Add a manual regression checklist for vehicle and fuel-entry CRUD.
-- [ ] Investigate and document the current destructive Room fallback before changing it.
-- [ ] Enable Room schema export and commit a current schema snapshot, after confirming the correct schema export configuration.
-- [ ] Reconstruct and test any required migrations from historical database versions. Do not invent migrations from the current entity classes alone.
-- [ ] Replace destructive fallback only when explicit migration coverage is available and tested.
+- [x] Add a manual regression checklist for vehicle and fuel-entry CRUD.
+- [x] Investigate and document the current destructive Room fallback before changing it.
+- [x] Enable Room schema export and commit a current schema snapshot, after confirming the correct schema export configuration.
+- [x] Reconstruct and test any required migrations from historical database versions. Do not invent migrations from the current entity classes alone.
+- [x] Replace destructive fallback only when explicit migration coverage is available and tested.
+
+The archived baseline at `286c06b` passed `:app:assembleDebug` and `:app:testDebugUnitTest` on December 3, 2026. Its only unit test was `ExampleUnitTest.addition_isCorrect`. Mileage, chronology, and fuel calculator regression tests were added in the shared module during Phase 3.
+
+Phase 2 committed the version 3 Room schema in `1cc5780`. The Phase 4 working tree preserves that snapshot byte for byte, reconstructs versions 1–3 from Git history, and passes the upgrade fixtures on Android and iOS. The database builder in that working tree has removed destructive fallback.
+
+The statistics suite covers populated and empty entries. It asserts cost per kilometre for empty input and still needs a populated assertion. The backup suite exercises version 1 serialization, version support and invalid vehicle references. Malformed JSON and unsupported versions still need tests that call the restore entry point.
 
 **Deliverables:**
 - Reliable domain regression test suite.
@@ -280,6 +310,25 @@ Tasks:
 - Core business rules have automated regression coverage.
 - Existing Android data has a documented preservation path.
 - Android still builds and passes its baseline tests.
+
+**Open items**
+
+| Item | Why it remains open | Where to finish it |
+|---|---|---|
+| Statistics coverage | The suite verifies populated distance, fuel, spend, and empty totals. The cost-per-kilometre assertion only covers empty input. | Phase 5 Dashboard regression. Add a populated case with an expected cost per kilometre. |
+| Dynamic entry numbering and order | Chronology tests cover conflict numbering and database tests cover sort order. The History screen's displayed renumbering after insert, edit, or delete has no dedicated test. | Phase 5 History migration. Verify displayed numbers and that numbering is derived from entries. |
+| Backup error cases | Version 1 round trips and invalid references are covered. Malformed JSON and unsupported versions still need tests at the restore entry point. | Phase 6 import testing, then Phase 7 invalid-file QA in the apps. |
+| CSV escaping and dates | The CSV generator is shared, with Android supplying local date formatting. Dedicated escaping and date-format tests remain open. | Phase 6 export testing. |
+| Android light/dark screenshots | The checked-in prototypes are available. The five requested screens still need captures from the running Android app in both themes. | Phase 5 visual baseline, before editing each corresponding screen. |
+
+#### Manual Android CRUD regression checklist
+
+Use an emulator or test installation with disposable data. Run the scenarios against the Android baseline and repeat them during Phase 5 screen validation and Phase 7 release QA.
+
+1. Create two vehicles and confirm both appear in Home. Edit one vehicle's name, registration, and fuel type, then reopen it and confirm the saved values.
+2. Add two fuel entries to one vehicle. Check their values and odometer order in History. Edit an entry and verify the change in History and Dashboard.
+3. Delete one fuel entry and confirm History renumbers the remaining entry and Dashboard updates. Leave the other entry in place for the vehicle deletion test.
+4. Close and relaunch the app. Confirm both vehicles and the remaining fuel entry are present. Delete the vehicle with the entry, then confirm the other vehicle and its data are unaffected. Check the deleted vehicle and entry are absent from a fresh test backup.
 
 **Critical gate:** No KMP database migration begins until the Room schema and existing-user migration strategy are understood.
 
@@ -302,6 +351,8 @@ Tasks:
 - [x] Verify the hosted Android and iOS CI jobs. Both passed on the push and pull request runs for [PR #11](https://github.com/fahadrafan/MileageTracker/pull/11/checks) at `82152d9`.
 - [ ] Make the iOS simulator build a required check for shared/iOS-affecting changes.
 - [x] Document exact local setup commands for Android Studio, Xcode and Gradle.
+
+**Open item:** Make the iOS simulator job required. GitHub reported status-check enforcement off for `main` on December 3, 2026, and its active branch rules listed no required status checks. Carry this into Phase 5 PR setup. A repository administrator must enable the required job and verify that a failing job blocks a relevant PR.
 
 **Deliverables:**
 - Buildable KMP/CMP skeleton.
@@ -354,37 +405,45 @@ Tasks:
 
 Local verification passed for the Android debug build, Android app unit tests, shared tests on Android and the iOS simulator, and the Xcode iOS simulator build. The regenerated Room v3 schema matched the Phase 2 schema byte for byte.
 
+The Phase 3 task checklist is complete and the implementation merged in PR #12. Full Android screen parity, including the outstanding statistics and History cases in Phase 1, is verified during Phase 5.
+
 ### Phase 4 — Shared persistence and preferences
 
 **Purpose:** Provide durable, offline storage on both platforms without losing Android data.
 
 #### Database tasks
-- [ ] Validate Room KMP against the exact selected Kotlin/AGP versions.
-- [ ] Configure the Android and iOS SQLite drivers.
-- [ ] Move Room entities, DAOs, converters and database declaration into the appropriate shared source set.
-- [ ] Provide platform-specific database construction and file-path configuration.
-- [ ] Preserve the Android database filename `fuel_garage.db`.
-- [ ] Preserve the existing database schema and foreign-key behaviour.
-- [ ] Add explicit migration paths for supported prior database versions.
-- [ ] Ensure no production path silently drops a user's database.
-- [ ] Keep database creation and migration logic out of Compose screens.
-- [ ] Add database tests for CRUD, foreign keys, cascades, ordering and transactions on Android and iOS.
-- [ ] Verify database close/reopen and app restart behaviour on both platforms.
+- [x] Validate Room KMP against the exact selected Kotlin/AGP versions.
+- [x] Configure the Android and iOS SQLite drivers.
+- [x] Move Room entities, DAOs, converters and database declaration into the appropriate shared source set.
+- [x] Provide platform-specific database construction and file-path configuration.
+- [x] Preserve the Android database filename `fuel_garage.db`.
+- [x] Preserve the existing database schema and foreign-key behaviour.
+- [x] Add explicit migration paths for supported prior database versions.
+- [x] Ensure no production path silently drops a user's database.
+- [x] Keep database creation and migration logic out of Compose screens.
+- [x] Add database tests for CRUD, foreign keys, cascades, ordering and transactions on Android and iOS.
+- [x] Verify database close/reopen on Android and iOS.
+- [ ] Verify persistence after restarting the full apps once the iOS screens use shared storage.
+
+The Android upgrade keeps `fuel_garage.db`. Version 4 adds only the settings table to version 3. Migrations also handle the historical version 1 and 2 layouts, including both `litres` and `fuelQuantity`. Older rows that contain only total cost and litres derive fuel price as cost divided by quantity, or zero when quantity is zero. A legacy database with orphaned fuel entries fails migration and retains its original tables and rows.
 
 #### Preferences tasks
-- [ ] Validate Preferences DataStore KMP and its platform file configuration.
-- [ ] Preserve existing keys and values for theme, distance unit, fuel unit and currency.
-- [ ] If DataStore KMP is unsuitable, retain Android DataStore behind the shared repository contract and provide an iOS implementation using an appropriate local store.
-- [ ] Test default values and invalid/unknown stored values.
-- [ ] Test settings persistence across app restarts.
+- [x] Store settings in shared Room so they can commit with restored vehicles and fuel entries.
+- [x] Preserve existing keys and values for theme, distance unit, fuel unit and currency.
+- [x] Read existing Android Preferences DataStore settings on first access and seed the shared settings row once.
+- [x] Test default values and invalid/unknown stored values.
+- [x] Verify settings persist after reopening the database on both platforms.
 
 #### Restore and backup tasks
-- [ ] Preserve backup JSON version 1 field names and meanings.
-- [ ] Parse and validate backup content before replacing live data.
-- [ ] Define failure behaviour for database restore and settings restore; do not assume a Room transaction includes a separate preferences store.
-- [ ] Ensure replace-style restore cannot leave partial or inconsistent state.
-- [ ] Add cross-platform backup fixtures and round-trip tests.
-- [ ] Verify an Android-created backup restores on iOS and an iOS-created backup restores on Android.
+- [x] Preserve backup JSON version 1 field names and meanings.
+- [x] Parse and validate backup content before replacing live data.
+- [x] Define failure behaviour for database restore and settings restore; do not assume a Room transaction includes a separate preferences store.
+- [x] Ensure replace-style restore cannot leave partial or inconsistent state.
+- [x] Add cross-platform backup fixtures and round-trip tests.
+- [x] Round-trip the same version 1 backup fixture on Android and iOS and compare the exported data.
+- [ ] Verify file transfer and restore in both directions after the iOS document picker is wired in Phase 6.
+
+The shared restore engine validates IDs and vehicle references before writing. Vehicles, fuel entries and settings commit in one SQLite transaction. Existing Android preferences supply the first Room settings row when needed. The old preferences file remains available for that import.
 
 **Deliverables:**
 - Shared data/repository layer where supported.
@@ -397,6 +456,12 @@ Local verification passed for the Android debug build, Android app unit tests, s
 - No destructive migration path is used as a substitute for a real migration.
 - Data created on either platform can be backed up and restored on the other.
 - Offline CRUD and settings work without network access.
+
+**Open verification**
+
+- Full-app restart persistence moves to [Phase 5](#phase-5--move-ui-and-application-state-to-compose-multiplatform) after the iOS Home, History, and Settings screens use shared storage. The database close/reopen tests already pass on Android and iOS. The app-level check must confirm that vehicles, entries, and settings survive leaving and relaunching both apps.
+- Real backup file exchange moves to [Phase 6](#phase-6--platform-integrations-and-app-packaging) after iOS Files integration. The shared version 1 fixture round-trips on both platforms. The app-level check must transfer an actual exported file and restore it in both directions. Phase 7 repeats the transfer on physical devices.
+- The Android upgrade tests cover known historical layouts. The record of distributed or installed versions is still open in Phase 0, and the existing-installation upgrade run is tracked in Phase 7.
 
 ### Phase 5 — Move UI and application state to Compose Multiplatform
 
@@ -415,7 +480,7 @@ Recommended migration order:
 Tasks:
 - [ ] Move reusable Compose components into common UI.
 - [ ] Move the current Fuel Garage theme into common UI while preserving the established light/dark palette.
-- [ ] Keep the existing Android UI screenshots/prototypes as acceptance references.
+- [x] Keep the existing Android UI screenshots/prototypes as acceptance references.
 - [ ] Audit Android-specific Compose APIs and replace or isolate them.
 - [ ] Move ViewModels to a stable multiplatform-compatible lifecycle implementation, or use common state holders where that is simpler and more reliable.
 - [ ] Preserve StateFlow-driven UI state and existing validation messages.
@@ -426,6 +491,15 @@ Tasks:
 - [ ] Preserve empty states and the existing onboarding FAB behaviour.
 - [ ] Verify light and dark theme parity.
 - [ ] Avoid introducing iOS-only visual redesign unless required by usability or platform conventions.
+
+**Work carried into Phase 5**
+
+- From [Phase 0](#phase-0--baseline-audit-and-migration-design), classify remaining Kotlin files, list Android/JVM imports, and record the verified dependency matrix. The existing plan and successful builds give a starting point.
+- From Phase 1, add the populated cost-per-kilometre assertion and History renumbering coverage. Capture the five Android screens in both themes before migrating them and run the manual CRUD scenarios.
+- From Phase 2, configure and verify the required iOS simulator job on `main` through a repository administrator.
+- From Phase 4, verify app restart persistence after connecting the iOS screens to shared storage.
+
+The [existing prototypes](../UIPrototypeImages/) are retained as references. The iOS host still renders the introduction, and the production Android theme, state, navigation, and screens remain in `:app`. The other UI tasks require moving or wiring those screens. Parity, lifecycle, keyboard, and navigation checks follow on both hosts.
 
 **Visual parity acceptance:**
 - Same information hierarchy, card layouts, typography intent, colour tokens, spacing and iconography.
@@ -445,15 +519,15 @@ Tasks:
 **Purpose:** Complete the functions that require operating-system-specific APIs.
 
 #### Android
-- [ ] Retain Android document picker / Storage Access Framework.
-- [ ] Retain Android share sheet.
+- [x] Retain Android document picker / Storage Access Framework.
+- [x] Retain Android share sheet.
 - [ ] Verify Android backup import/export and CSV export after UI migration.
 - [ ] Verify app startup, permissions, notifications (if any) and edge-to-edge behaviour.
 
 #### iOS
 - [ ] Implement iOS Files/document picker integration for JSON import and JSON/CSV export.
 - [ ] Implement iOS share sheet.
-- [ ] Define app display name and bundle identifier.
+- [x] Define app display name and bundle identifier.
 - [ ] Add app icon and launch/splash configuration.
 - [ ] Configure supported iOS deployment target and device orientations.
 - [ ] Verify keyboard, date selection, back navigation, safe areas and system bars.
@@ -462,10 +536,18 @@ Tasks:
 - [ ] Configure signing, provisioning and TestFlight distribution.
 
 #### Shared export/import
-- [ ] Keep JSON serialization and CSV generation in shared code where possible.
+- [x] Keep JSON serialization and CSV generation in shared code where possible.
 - [ ] Keep file picking, file writing and sharing in platform adapters.
 - [ ] Test CSV escaping, date formatting, units and currency labels.
 - [ ] Test large backup files and invalid-file feedback.
+
+**Work carried into Phase 6**
+
+- From [Phase 0](#phase-0--baseline-audit-and-migration-design), confirm the Apple Developer signing team and who owns provisioning. The Xcode project already defines Fuel Garage and `com.example.mileagetracker.ios` and targets iOS 17.2 or later. Orientation acceptance, final icon and launch assets, signing, and TestFlight still need verification or configuration.
+- From Phase 1, test CSV escaping and local dates and test malformed JSON and unsupported versions at the restore entry point. Include the units, currency, large-file, and invalid-file checks above.
+- From Phase 4, run Android-to-iOS and iOS-to-Android backup file transfers after implementing iOS Files import/export. Keep the physical-device repeat in Phase 7.
+- Android's Settings screen still implements the document picker and share sheet. Keep the post-migration Android verification open until shared Settings uses those platform paths.
+- The iOS host still lacks the production screens, Files adapter, and share sheet. Complete those before verifying offline use, file access, keyboard, dates, navigation, startup, and system bars.
 
 **Exit criteria:**
 - Backup, restore, CSV export and sharing work on both platforms.
@@ -504,8 +586,8 @@ Tasks:
 - [ ] Restore backup containing multiple vehicles and many entries.
 - [ ] Restore backup with unknown optional fields.
 - [ ] Reject malformed and unsupported backup versions safely.
-- [ ] Confirm database IDs/foreign keys remain consistent after restore.
-- [ ] Confirm statistics are recalculated, not persisted.
+- [x] Confirm database IDs/foreign keys remain consistent after restore.
+- [x] Confirm statistics are recalculated, not persisted.
 - [ ] Confirm no data is lost after app upgrade or database migration.
 
 #### Device coverage
@@ -527,6 +609,12 @@ Tasks:
 - [ ] App Store screenshots, description, keywords and support details are prepared.
 - [ ] Play Store listing remains accurate for Android.
 - [ ] Versioning and release notes are aligned across platforms.
+
+**Open verification**
+
+- The version 1 fixture preserves IDs and relationships through restore, and the failure test rejects an invalid vehicle reference without replacing data. Room stores input records and settings, and the shared calculator derives statistics. Physical file transfers, multi-vehicle and large-file fixtures, unknown-field and invalid-version cases, and the installed-app upgrade still need their own runs.
+- The cross-platform functional matrix needs the migrated screens and file adapters. Current Android UI behavior, shared domain tests, and emulator or simulator storage tests provide evidence for their respective layers.
+- Small/large iPhone, physical-device, accessibility, appearance, keyboard, process restart, and fresh-install/upgrade checks need device runs. Release builds, signing, TestFlight, store listings, privacy disclosures, and coordinated versioning need their release artifacts or reviews.
 
 **Exit criteria:**
 - All critical functional and data compatibility tests pass.
@@ -771,14 +859,16 @@ The MacBook becomes the primary environment for iOS builds and simulator testing
 Initial setup checklist:
 - [ ] Install a current stable Xcode version compatible with the selected KMP toolchain.
 - [ ] Install Xcode command-line tools and accept the license.
-- [ ] Install Android Studio and required Android SDK/platform/build tools.
-- [ ] Install/configure the JDK required by the selected Gradle/AGP versions.
+- [x] Install Android Studio and required Android SDK/platform/build tools.
+- [x] Install/configure the JDK required by the selected Gradle/AGP versions.
 - [ ] Verify Git, GitHub authentication and repository access.
-- [ ] Clone the repository and run the current Android build before making changes.
-- [ ] Open the generated `iosApp` project in Xcode once Phase 2 creates it.
-- [ ] Configure an iOS simulator runtime.
+- [x] Clone the repository and run the current Android build before making changes.
+- [x] Open the generated `iosApp` project in Xcode once Phase 2 creates it.
+- [x] Configure an iOS simulator runtime.
 - [ ] Configure Apple Developer signing only when device/TestFlight distribution is needed.
-- [ ] Record reproducible setup/build/test commands in project documentation.
+- [x] Record reproducible setup/build/test commands in project documentation.
+
+Android Studio, SDK platforms 36 and 36.1, the Gradle JDKs, and the iOS simulator runtime are present. The archived baseline built in this checkout, and Phase 4 built and launched the Xcode simulator app. Xcode works with an explicit `DEVELOPER_DIR`. Keep the stable-Xcode and command-line setup checks open until the selected default toolchain and license are verified. Repository reads work. Authenticated GitHub access for repository administration remains unverified. Apple Developer signing goes with Phase 6.
 
 The exact Xcode, JDK, Kotlin, Compose and Gradle versions must be selected as a compatible set, not independently upgraded.
 
@@ -803,20 +893,18 @@ The migration is complete when all of the following are true:
 - [ ] Play Store and App Store release configurations are documented.
 - [ ] Privacy disclosures accurately reflect the app's local-first behaviour.
 
+The Android debug build, iOS introduction app, and shared persistence tests have passed locally. Keep the release acceptance boxes open where the full shared UI, physical-device QA, migration/backup workflows, or release configuration from Phases 5–7 are still needed.
+
 ---
 
 ## 12. Immediate next actions
 
-The first implementation work should be limited to Phase 0 and Phase 1.
+The KMP foundation and shared domain are merged. Shared persistence is implemented and verified locally in the Phase 4 working tree. Use the open items and carry-forward notes above to record progress in the PR that delivers it.
 
-1. Review and approve this migration plan.
-2. Confirm the new MacBook has Xcode installed and can build the current repository's Android app.
-3. Create the source-file/dependency migration inventory.
-4. Resolve the Room schema-export and destructive-fallback risk.
-5. Add regression tests around mileage, chronology, fuel calculations and backup compatibility.
-6. Only then create the KMP/CMP proof-of-concept branch.
-
-**Do not move all screens, change the database engine, or rewrite the navigation in the first migration PR.** The safest first technical milestone is a minimal shared module that builds on both platforms while the existing Android app continues to work.
+1. Review the Phase 4 changes and migration test evidence. Verify storage across app relaunches in Phase 5 and real backup exchanges in Phase 6.
+2. Start Phase 5 with the source/import inventory, dependency matrix, Android light/dark reference captures, and GitHub required-check setup. Add Dashboard and History regression coverage as those screens move.
+3. In Phase 6, complete the file and sharing adapters, backup and CSV acceptance tests, and signing setup.
+4. In Phase 7, verify upgrade and transfer flows on physical devices and record release evidence.
 
 ---
 
@@ -850,7 +938,7 @@ Run the common tests on the iPhone simulator with `./gradlew :shared:iosSimulato
 
 The debug activity displays the shared Fuel Garage introduction. The ordinary Android launcher opens the vehicle tracker.
 
-On a Mac with Xcode and an iOS simulator runtime installed, open `iosApp/FuelGarage.xcodeproj`, select the FuelGarage scheme and an iPhone simulator, and press Run. The target builds the Kotlin framework through Gradle before compiling the Swift host. The first build needs internet access to resolve Gradle and Kotlin/Native dependencies. To build the Apple Silicon simulator target from the repository root:
+The app targets iOS 17.2 or later. On a Mac with Xcode and an iOS simulator runtime installed, open `iosApp/FuelGarage.xcodeproj`, select the FuelGarage scheme and an iPhone simulator, and press Run. The target builds the Kotlin framework through Gradle before compiling the Swift host. The first build needs internet access to resolve Gradle and Kotlin/Native dependencies. To build the Apple Silicon simulator target from the repository root:
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

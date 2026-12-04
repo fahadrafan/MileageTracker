@@ -27,7 +27,7 @@ import java.time.ZoneId
 import java.time.LocalDate
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.mileagetracker.data.preferences.UserPreferencesRepository
+import com.example.mileagetracker.FuelGarageApplication
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
@@ -58,9 +58,7 @@ fun FuelEntryScreen(
 
     val context = LocalContext.current
 
-    val preferencesRepository = remember {
-        UserPreferencesRepository(context)
-    }
+    val preferencesRepository = (context.applicationContext as FuelGarageApplication).container.preferencesRepository
 
     val distanceUnit by preferencesRepository
         .distanceUnit

@@ -10,7 +10,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.mileagetracker.FuelGarageApplication
-import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.ui.dashboard.DashboardScreen
 import com.example.mileagetracker.ui.dashboard.DashboardViewModel
 import com.example.mileagetracker.ui.dashboard.DashboardViewModelFactory
