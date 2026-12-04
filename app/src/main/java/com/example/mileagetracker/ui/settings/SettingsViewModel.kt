@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import java.time.Instant
+import java.time.ZoneId
 
 class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
@@ -82,7 +84,10 @@ class SettingsViewModel(
     }
 
     suspend fun exportBackupCsv(): String {
-        return requireNotNull(backupAndRestoreManager).exportCsv()
+        val timeZone = ZoneId.systemDefault()
+        return requireNotNull(backupAndRestoreManager).exportCsv { millis ->
+            Instant.ofEpochMilli(millis).atZone(timeZone).toLocalDate().toString()
+        }
     }
 
     suspend fun restoreBackupJson(jsonText: String) {

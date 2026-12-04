@@ -54,7 +54,7 @@
             ALWAYS_SEARCH_USER_PATHS = NO;
             CLANG_ENABLE_MODULES = YES;
             FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
-            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared);
+            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared, "-lsqlite3");
             GENERATE_INFOPLIST_FILE = YES;
             INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
             INFOPLIST_FILE = Info.plist;
@@ -72,7 +72,7 @@
             ALWAYS_SEARCH_USER_PATHS = NO;
             CLANG_ENABLE_MODULES = YES;
             FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
-            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared);
+            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared, "-lsqlite3");
             GENERATE_INFOPLIST_FILE = YES;
             INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
             INFOPLIST_FILE = Info.plist;

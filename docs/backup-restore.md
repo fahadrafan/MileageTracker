@@ -1,22 +1,18 @@
 # Backup and Restore
 
-Phase 1 is a storage-agnostic engine. It does not use Google Drive SDK,
-sign-in, Firebase, or Android file pickers.
+The shared `BackupAndRestoreManager` exports and restores version 1 JSON on
+Android and iOS. The JSON contains vehicles, fuel entries and user settings.
+Export reads all three from a single database snapshot.
 
-`BackupManager.exportJson()` returns a versioned JSON string containing:
+Restore checks the version, vehicle and entry IDs, and fuel-entry references
+before writing. It replaces existing entries, vehicles and settings in one
+Room transaction. A failed write rolls back all three.
 
-- vehicles
-- fuel entries
-- user settings
+On Android, the app reads settings from the existing `user_preferences`
+DataStore file when it first creates its Room settings row. Both platforms
+then read and write settings in Room. The settings keys and serialized values
+are compatible with earlier version 1 backups.
 
-`RestoreManager.restore(jsonText)` parses the JSON, checks the backup version,
-then replaces local Room data inside a database transaction:
-
-1. delete fuel entries
-2. delete vehicles
-3. insert vehicles
-4. insert fuel entries
-
-Settings are restored through DataStore after the database transaction. A later
-UI layer can pass this JSON to Android Storage Access Framework for import and
-export without changing the backup format.
+Android uses the existing document picker for JSON and CSV. The shared engine
+accepts and returns strings so the iOS document picker can use the same engine
+when it is added.
