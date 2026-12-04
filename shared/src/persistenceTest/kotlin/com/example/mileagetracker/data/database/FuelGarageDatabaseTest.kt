@@ -2,6 +2,7 @@ package com.example.mileagetracker.data.database
 
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.entity.Vehicle
@@ -101,6 +102,65 @@ class FuelGarageDatabaseTest {
     }
 
     @Test
+    fun failedUpgradeRestoresLegacySchemaRowsAndSequences() = runBlocking {
+        withTestDatabaseFile { file ->
+            val legacyState = file.driver.open(file.path).use { connection ->
+                connection.execSQL(
+                    """
+                    CREATE TABLE vehicles (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                        type TEXT NOT NULL, lastAmountPaid REAL NOT NULL, lastFuelPrice REAL NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE fuel_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                        dateMillis INTEGER NOT NULL, odometerKm REAL NOT NULL, amountPaid REAL NOT NULL,
+                        fuelPrice REAL NOT NULL, litres REAL NOT NULL, fullTank INTEGER NOT NULL,
+                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX index_fuel_entries_vehicleId ON fuel_entries(vehicleId)")
+                connection.execSQL("INSERT INTO vehicles VALUES (5, 'Bike', 'BIKE', 50, 5)")
+                connection.execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
+                connection.execSQL("UPDATE sqlite_sequence SET seq = 20 WHERE name = 'vehicles'")
+                connection.execSQL("UPDATE sqlite_sequence SET seq = 30 WHERE name = 'fuel_entries'")
+                // Block the 3-to-4 step after the 2-to-3 step has rebuilt the legacy tables.
+                connection.execSQL("CREATE TABLE app_settings (marker TEXT NOT NULL)")
+                connection.execSQL("PRAGMA user_version = 2")
+                connection.readMigrationState()
+            }
+
+            val database = file.open()
+            val error = try {
+                assertFails { database.vehicleDao().getVehicleCount() }
+            } finally {
+                // Android's Room pool retries its lazy open when closed after a failed upgrade.
+                runCatching { database.close() }.onFailure {
+                    if (!it.isSettingsTableConflict()) throw it
+                }
+            }
+            assertTrue(
+                error.isSettingsTableConflict(),
+                "Expected the 3-to-4 migration to fail on app_settings, but got $error"
+            )
+
+            file.driver.open(file.path).use { connection ->
+                assertEquals(legacyState, connection.readMigrationState())
+                connection.execSQL("DROP TABLE app_settings")
+            }
+
+            file.open().useDatabase { database ->
+                assertEquals(entry(id = 1), database.fuelEntryDao().getEntryById(1))
+                assertEquals(21L, database.vehicleDao().insert(Vehicle(name = "New", type = VehicleType.CAR)))
+            }
+        }
+    }
+
+    @Test
     fun upgradesAndroidV3DatabaseWithItsOriginalIdentityHash() = runBlocking {
         withTestDatabaseFile { file ->
             file.driver.open(file.path).use { connection ->
@@ -146,6 +206,29 @@ class FuelGarageDatabaseTest {
         amountPaid = 50.0, fuelPrice = 5.0, fuelQuantity = 10.0, fullTank = true
     )
 
+    private fun SQLiteConnection.readMigrationState() = mapOf(
+        "version" to readRows("PRAGMA user_version"),
+        "schema" to readRows("SELECT type, name, sql FROM sqlite_master ORDER BY type, name"),
+        "vehicles" to readRows("SELECT * FROM vehicles ORDER BY id"),
+        "fuel entries" to readRows("SELECT * FROM fuel_entries ORDER BY id"),
+        "foreign keys" to readRows("PRAGMA foreign_key_list(fuel_entries)"),
+        "sequences" to readRows("SELECT name, seq FROM sqlite_sequence ORDER BY name")
+    )
+
+    private fun SQLiteConnection.readRows(sql: String): List<List<String>> =
+        prepare(sql).use { statement ->
+            buildList {
+                while (statement.step()) {
+                    add(List(statement.getColumnCount()) { statement.getText(it) })
+                }
+            }
+        }
+
+    private fun Throwable.isSettingsTableConflict(): Boolean =
+        generateSequence(this) { it.cause }.any {
+            val message = it.message.orEmpty()
+            "app_settings" in message && "already exists" in message
+        }
 }
 
 internal inline fun withTestDatabaseFile(block: (TestDatabase) -> Unit) {
