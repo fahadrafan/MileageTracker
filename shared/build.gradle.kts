@@ -17,6 +17,7 @@ kotlin {
         namespace = "com.example.mileagetracker.shared"
         compileSdk = 36
         minSdk = 29
+        androidResources.enable = true
         withHostTest { }
         withDeviceTest {
             instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -38,6 +39,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.icons)
+            implementation(libs.compose.navigation)
+            implementation(libs.compose.viewmodel)
+            implementation(libs.compose.lifecycle)
+            implementation(libs.compose.backhandler)
             implementation(libs.kotlinx.serialization.json)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             api("androidx.room:room-runtime:2.7.1")
@@ -47,6 +54,8 @@ kotlin {
             implementation(kotlin("test"))
         }
         androidMain.dependencies {
+            implementation(project.dependencies.platform(libs.androidx.compose.bom))
+            implementation(libs.androidx.activity.compose)
             implementation("androidx.datastore:datastore-preferences:1.1.1")
         }
         val persistenceTests = "src/persistenceTest/kotlin"

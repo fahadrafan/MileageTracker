@@ -6,8 +6,10 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.entity.Vehicle
+import com.example.mileagetracker.data.repository.RoomFuelRepository
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.ui.history.historyEntryNumbers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -41,6 +43,33 @@ class FuelGarageDatabaseTest {
                 assertNull(database.fuelEntryDao().getEntryById(2))
                 database.vehicleDao().deleteVehicle(5)
                 assertTrue(database.fuelEntryDao().getAllEntriesList().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun historyRenumbersAfterInsertEditAndDelete() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                database.vehicleDao().insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                val repository = RoomFuelRepository(database.fuelEntryDao())
+                val entries = repository.getFuelEntriesForVehicle(5)
+                val first = entry(id = 1, odometer = 1_000.0)
+                val last = entry(id = 2, odometer = 1_500.0)
+                val middle = entry(id = 3, odometer = 1_200.0)
+
+                database.fuelEntryDao().insert(first)
+                database.fuelEntryDao().insert(last)
+                assertEquals(listOf(2L to 2, 1L to 1), historyEntryNumbers(entries.first()).toList())
+
+                database.fuelEntryDao().insert(middle)
+                assertEquals(listOf(2L to 3, 3L to 2, 1L to 1), historyEntryNumbers(entries.first()).toList())
+
+                database.fuelEntryDao().updateEntry(middle.copy(odometerKm = 1_700.0))
+                assertEquals(listOf(3L to 3, 2L to 2, 1L to 1), historyEntryNumbers(entries.first()).toList())
+
+                repository.deleteEntry(first.id)
+                assertEquals(listOf(3L to 2, 2L to 1), historyEntryNumbers(entries.first()).toList())
             }
         }
     }
