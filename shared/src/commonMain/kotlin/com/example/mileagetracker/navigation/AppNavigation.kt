@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -22,6 +24,7 @@ import com.example.mileagetracker.ui.home.HomeScreen
 import com.example.mileagetracker.ui.settings.SettingsScreen
 import com.example.mileagetracker.ui.settings.SettingsViewModel
 import com.example.mileagetracker.ui.vehicle.VehicleDeletionErrorDialog
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
 @Serializable private data object Home
@@ -127,6 +130,14 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 viewModel.selectVehicleById(vehicleId)
             }
 
+            LaunchedEffect(backStackEntry, viewModel) {
+                backStackEntry.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    viewModel.uiState.first { it.vehicleDeletionSuccessful }
+                    viewModel.clearVehicleDeletionSuccess()
+                    navController.popBackStack()
+                }
+            }
+
             DashboardScreen(
                 settings = settings.value,
                 viewModel = viewModel,
@@ -146,16 +157,6 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                             inclusive = false
                         }
                         launchSingleTop = true
-                    }
-                },
-                onVehicleDeleted = {
-                    if (navController.currentBackStackEntry == backStackEntry) {
-                        navController.navigate(Home) {
-                            popUpTo(Home) {
-                                inclusive = false
-                            }
-                            launchSingleTop = true
-                        }
                     }
                 }
             )

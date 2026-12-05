@@ -51,7 +51,6 @@ fun DashboardScreen(
     settings: AppSettings,
     onAddFuelClick: (initialOdometer: String?) -> Unit,
     onHistoryClick: () -> Unit,
-    onVehicleDeleted: () -> Unit,
     onBack: () -> Unit
 ) {
     val distanceUnit = settings.distanceUnit
@@ -215,7 +214,7 @@ fun DashboardScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
-                        vehicle?.let { viewModel.deleteVehicle(it.id, onVehicleDeleted) }
+                        vehicle?.let { viewModel.deleteVehicle(it.id) }
                     }
                 ) {
                     Text("Delete")

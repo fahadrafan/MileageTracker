@@ -101,9 +101,9 @@ class DashboardViewModel(
         }
     }
 
-    fun deleteVehicle(vehicleId: Long, onDeleted: () -> Unit = {}) {
+    fun deleteVehicle(vehicleId: Long) {
         if (vehicleDeletionJob?.isActive == true) return
-        clearVehicleDeletionError()
+        _uiState.update { it.copy(vehicleDeletionFailed = false, vehicleDeletionSuccessful = false) }
         vehicleDeletionJob = viewModelScope.launch {
             try {
                 vehicleRepository.deleteVehicle(vehicleId)
@@ -114,8 +114,12 @@ class DashboardViewModel(
                 return@launch
             }
             ensureActive()
-            onDeleted()
+            _uiState.update { it.copy(vehicleDeletionSuccessful = true) }
         }
+    }
+
+    fun clearVehicleDeletionSuccess() {
+        _uiState.update { it.copy(vehicleDeletionSuccessful = false) }
     }
 
     fun clearVehicleDeletionError() {

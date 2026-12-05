@@ -407,6 +407,10 @@ HIGH
 
 ---
 
+## Copilot review workflow
+
+Review each suggestion against Fuel Garage's product requirements, explain the proposed change and its impact, and get explicit approval from the project owner before editing. This applies to both required fixes and optional improvements. [Full review workflow](AGENTS.md#copilot-review-suggestions)
+
 ## License
 
 This project is currently under active development and not yet released publicly.

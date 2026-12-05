@@ -1,11 +1,6 @@
-# AI_HANDOFF.md
+# Fuel Garage project instructions
 
-# Fuel Garage -- AI Development Handoff
-
-> This document is the long-term memory of the Fuel Garage project. Read
-> this document before making any architectural or UI changes.
-
-------------------------------------------------------------------------
+This file records the project requirements and development workflow.
 
 # Project Overview
 
@@ -305,6 +300,15 @@ Before major changes:
 6.  Wait for approval.
 7.  Prefer small commits.
 
+## Copilot review suggestions
+
+Apply this workflow to every Copilot suggestion the user shares, including small fixes and optional improvements.
+
+1. Inspect the relevant code and compare the suggestion with the original product requirements and the owner's decisions. Identify which platforms and workflows it affects.
+2. Explain what would change in plain language. If the suggestion is valid and preserves the requirements, say whether it is worth making. If it changes a requirement, explain the impact. Call out any uncertainty and any suggestion that is already covered or unnecessary.
+3. Ask the owner to explicitly approve the proposed changes after seeing that assessment. This is required whether or not the change affects a product requirement. A request to address the comments starts the assessment.
+4. Wait for confirmation before editing any files in response to the review. Apply only the confirmed items and ask again if the proposed scope changes.
+
 ------------------------------------------------------------------------
 
 # Things Future AI Must NOT Do
@@ -355,7 +359,7 @@ Every feature should answer one question:
 **Does this make tracking fuel simpler without compromising privacy or
 maintainability?**
 
-If the answer is no, do not add it.
+If the answer is no, explain it to the user, and ONLY if user approves, add it.
 
 The long-term goal is quality, reliability and simplicity---not feature
 count.

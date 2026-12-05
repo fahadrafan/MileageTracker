@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
@@ -40,7 +39,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var awaitingImport by rememberSaveable { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var exportedFile by remember { mutableStateOf<ExportedFile?>(null) }
@@ -57,12 +55,7 @@ fun SettingsScreen(
     }
 
     val files = rememberSettingsFiles(
-        onImportSelected = { uri ->
-            if (awaitingImport) {
-                awaitingImport = false
-                pendingImportUri = uri
-            }
-        },
+        onImportSelected = { pendingImportUri = it },
         onExportSelected = { location ->
             val export = pendingExport
             pendingExport = null
@@ -451,7 +444,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             showImportInfoDialog = false
-                            awaitingImport = true
+                            pendingImportUri = null
                             files.pickImport()
                         }
                     ) {

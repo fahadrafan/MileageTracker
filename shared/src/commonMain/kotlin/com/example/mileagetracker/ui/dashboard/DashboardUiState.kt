@@ -13,4 +13,5 @@ data class DashboardUiState(
     val vehicleValidationError: String? = null,
     val vehicleSaveSuccessful: Boolean = false,
     val vehicleDeletionFailed: Boolean = false,
+    val vehicleDeletionSuccessful: Boolean = false,
 )

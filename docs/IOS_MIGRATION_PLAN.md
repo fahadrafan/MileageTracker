@@ -670,6 +670,10 @@ Each PR must state:
 - Screenshots for UI changes.
 - Rollback or recovery notes for persistence changes.
 
+### Copilot review suggestions
+
+Assess each Copilot suggestion against the original product requirements. Explain the proposed change, which platforms and workflows it affects, and whether it changes any requirement. Ask the project owner for explicit approval before editing, even when the suggestion preserves the requirements or the owner initially asks to address the comments. Implement only the approved items. [Project-wide Copilot review workflow](../AGENTS.md#copilot-review-suggestions)
+
 ---
 
 ## 8. Data safety and rollback policy
