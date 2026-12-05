@@ -1,8 +1,11 @@
 package com.example.mileagetracker.data.database
 
 import androidx.room.useWriterConnection
+import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.RestoreFailedError
+import com.example.mileagetracker.backup.UnsupportedBackupVersionError
+import com.example.mileagetracker.backup.backupJson
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.StoredSettings
 import com.example.mileagetracker.data.preferences.model.Currency
@@ -10,11 +13,16 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.di.AppContainer
+import com.example.mileagetracker.ui.settings.SettingsViewModel
+import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
+import com.example.mileagetracker.utils.parseLocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class BackupPersistenceTest {
     @Test
@@ -28,6 +36,85 @@ class BackupPersistenceTest {
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(exported)
             assertEquals(exported, container.backupAndRestoreManager.exportJson())
+        }
+    }
+
+    @Test
+    fun malformedAndUnsupportedFilesReportErrorsWithoutReplacingData() = runBlocking {
+        withTestBackup { container ->
+            val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+            viewModel.restoreBackupJson(v1Fixture)
+            val original = viewModel.exportBackupJson()
+
+            val malformed = assertFailsWith<InvalidBackupFileError> { viewModel.restoreBackupJson("{") }
+            assertTrue(malformed.message.orEmpty().contains("valid Fuel Garage backup"))
+            assertEquals(original, viewModel.exportBackupJson())
+
+            val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+            val newer = backupJson.encodeToString(fixture.copy(version = 99))
+            val unsupported = assertFailsWith<UnsupportedBackupVersionError> { viewModel.restoreBackupJson(newer) }
+            assertTrue(unsupported.message.orEmpty().contains("99"))
+            assertEquals(original, viewModel.exportBackupJson())
+        }
+    }
+
+    @Test
+    fun largeBackupRestoresThroughSettings() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val first = fixture.fuelEntries.single()
+        val entries = List(6_000) { index ->
+            first.copy(
+                id = index + 1L,
+                odometerKm = first.odometerKm + index * 100,
+                dateMillis = first.dateMillis + index * 86_400_000L
+            )
+        }
+        val largeBackup = backupJson.encodeToString(fixture.copy(fuelEntries = entries))
+        assertTrue(largeBackup.encodeToByteArray().size > 1_000_000)
+
+        withTestBackup { container ->
+            val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+            viewModel.restoreBackupJson(largeBackup)
+            val exported = backupJson.decodeFromString<BackupData>(viewModel.exportBackupJson())
+            assertEquals(entries, exported.fuelEntries.sortedBy { it.id })
+            assertEquals(fixture.vehicles, exported.vehicles)
+            assertEquals(fixture.settings, exported.settings)
+        }
+    }
+
+    @Test
+    fun csvEscapesTextAndPreservesLocalDatesAndExistingNumericColumns() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val vehicle = fixture.vehicles.single()
+        val entry = fixture.fuelEntries.single()
+        val localDate = assertNotNull(parseLocalDate("2024-02-29", ISO_LOCAL_DATE_PATTERN))
+        val source = fixture.copy(
+            vehicles = listOf(
+                vehicle.copy(name = "Touring, \"GT\"", registrationNumber = "CAR\r05"),
+                vehicle.copy(id = 6, name = "Spare\nCar", registrationNumber = "BACKUP")
+            ),
+            fuelEntries = listOf(entry.copy(dateMillis = localDate))
+        )
+        withTestBackup { container ->
+            val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+            viewModel.restoreBackupJson(backupJson.encodeToString(source))
+            val expectedRows = setOf(
+                "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
+                "\"Spare\nCar\",BACKUP,CAR,DIESEL,,,,,,\n"
+            )
+            val header = "vehicle_name,registration_number,vehicle_type,fuel_type,date,odometer_km," +
+                "amount_paid,fuel_price,fuel_quantity,full_tank\n"
+            val csv = viewModel.exportBackupCsv()
+            assertTrue(csv.startsWith(header))
+            val body = csv.removePrefix(header)
+            assertEquals(expectedRows.sumOf { it.length }, body.length)
+            expectedRows.forEach { assertTrue(it in body) }
+            assertEquals(importedSettings, container.preferencesRepository.getSettingsSnapshot())
+
+            container.preferencesRepository.setDistanceUnit(DistanceUnit.KM)
+            container.preferencesRepository.setFuelUnit(FuelUnit.LITRES)
+            container.preferencesRepository.setCurrency(Currency.INR)
+            assertEquals(csv, viewModel.exportBackupCsv())
         }
     }
 

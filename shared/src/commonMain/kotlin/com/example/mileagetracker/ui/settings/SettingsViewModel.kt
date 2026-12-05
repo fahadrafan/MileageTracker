@@ -10,6 +10,8 @@ import com.example.mileagetracker.data.preferences.model.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
@@ -78,17 +80,17 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun exportBackupJson(): String {
-        return requireNotNull(backupAndRestoreManager).exportJson()
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.Default) {
+        requireNotNull(backupAndRestoreManager).exportJson()
     }
 
-    suspend fun exportBackupCsv(): String {
-        return requireNotNull(backupAndRestoreManager).exportCsv { millis ->
+    suspend fun exportBackupCsv(): String = withContext(Dispatchers.Default) {
+        requireNotNull(backupAndRestoreManager).exportCsv { millis ->
             formatLocalDate(millis, ISO_LOCAL_DATE_PATTERN)
         }
     }
 
-    suspend fun restoreBackupJson(jsonText: String) {
+    suspend fun restoreBackupJson(jsonText: String) = withContext(Dispatchers.Default) {
         requireNotNull(backupAndRestoreManager).restore(jsonText)
     }
 }
