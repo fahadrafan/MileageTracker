@@ -79,6 +79,7 @@ private class IosSettingsFiles(private val presenter: UIViewController) : Settin
                     "The export file could not be written."
                 }
             }
+            // Save a copy to Files and keep the temporary original for the optional share sheet.
             val picker = UIDocumentPickerViewController(forExportingURLs = listOf(file), asCopy = true)
             if (pick(picker) == null) return null
             val document = shareableDocument(file) { manager.removeItemAtURL(directory, null) }
