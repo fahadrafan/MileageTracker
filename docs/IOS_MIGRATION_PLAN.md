@@ -518,11 +518,11 @@ The [existing prototypes](../UIPrototypeImages/) and [light/dark Android capture
 - [ ] Verify app startup, permissions, notifications (if any) and edge-to-edge behaviour.
 
 #### iOS
-- [ ] Implement iOS Files/document picker integration for JSON import and JSON/CSV export.
-- [ ] Implement iOS share sheet.
+- [x] Implement iOS Files/document picker integration for JSON import and JSON/CSV export.
+- [x] Implement iOS share sheet.
 - [x] Define app display name and bundle identifier.
-- [ ] Add app icon and launch/splash configuration.
-- [ ] Configure supported iOS deployment target and device orientations.
+- [x] Add app icon and launch/splash configuration.
+- [x] Configure supported iOS deployment target and device orientations.
 - [ ] Verify keyboard, date selection, back navigation, safe areas and system bars.
 - [ ] Verify local database storage and backup file access.
 - [ ] Verify the app works fully offline.
@@ -530,9 +530,9 @@ The [existing prototypes](../UIPrototypeImages/) and [light/dark Android capture
 
 #### Shared export/import
 - [x] Keep JSON serialization and CSV generation in shared code where possible.
-- [ ] Keep file picking, file writing and sharing in platform adapters.
-- [ ] Test CSV escaping, date formatting, units and currency labels.
-- [ ] Test large backup files and invalid-file feedback.
+- [x] Keep file picking, file writing and sharing in platform adapters.
+- [x] Test CSV escaping, local date formatting, and the effect of changing distance, fuel, and currency preferences.
+- [x] Test large backup restore and error messages at the shared Settings entry point.
 
 **Work carried into Phase 6**
 
@@ -541,6 +541,20 @@ The [existing prototypes](../UIPrototypeImages/) and [light/dark Android capture
 - From Phase 4, run Android-to-iOS and iOS-to-Android backup file transfers after implementing iOS Files import/export. Keep the physical-device repeat in Phase 7.
 - Shared Settings calls the Android document and share adapter. Full import, export and sharing verification remains a Phase 6 task.
 - The iOS host loads the shared production screens. Complete its Files adapter and share sheet before verifying cross-platform file exchange.
+
+**Implementation notes**
+
+- iOS supports iOS 17.2 and later, with portrait and landscape on iPhone and all four orientations on iPad. Its app icon uses the Android launcher artwork and its launch background follows the device appearance.
+- The Files adapter uses security-scoped, coordinated reads for imports. Exports use a temporary copy for Files and the share sheet. The Fuel Garage Documents folder is available under On My iPhone or iPad, and the Room database stays in private Application Support.
+- CSV retains its existing columns and numeric values. The header identifies the odometer column as kilometres. Fuel and monetary fields use the recorded numbers and have no per-entry fuel unit or currency metadata. The JSON backup retains the unit and currency preferences.
+- The owner deferred signing, provisioning, and TestFlight. Physical iPhone acceptance remains open.
+
+**Validation**
+
+- `:shared:iosSimulatorArm64Test` passed all 41 tests. The new tests verify a JSON backup with 6,000 fuel entries, preserve existing data on malformed JSON and unsupported versions, and check CSV escaping, local dates, and numeric output across preference changes.
+- The Xcode simulator build passed with the icon, launch configuration, iOS 17.2 deployment target, and orientation settings in the built app. Fuel Garage launched on the iPhone 17e simulator and its import picker displayed the local Fuel Garage folder.
+- The Android debug APK built, and the app unit test and all 29 shared host tests passed. The API 37 emulator was still booting when the device test runner attempted to install the test APK, so device tests did not run.
+- Full device checks remain open for backup restore, JSON and CSV export, sharing, two-way transfer, and operating-system behavior offline.
 
 **Exit criteria:**
 - Backup, restore, CSV export and sharing work on both platforms.

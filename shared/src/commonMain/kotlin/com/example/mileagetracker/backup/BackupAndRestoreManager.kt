@@ -134,7 +134,7 @@ class BackupAndRestoreManager(
 
     private fun String.csvCell(): String {
         val escaped = replace("\"", "\"\"")
-        return if (any { it == ',' || it == '"' || it == '\n' }) {
+        return if (any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
             "\"$escaped\""
         } else {
             escaped
