@@ -19,6 +19,7 @@ interface FuelRepository {
 
     suspend fun getEntryById(entryId: Long): FuelEntry?
 
+    /** Observes the vehicle history in descending odometer and ID order. */
     fun getFuelEntriesForVehicle(vehicleId: Long): Flow<List<FuelEntry>>
 
     suspend fun getLatestEntry(vehicleId: Long): FuelEntry?

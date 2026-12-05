@@ -267,9 +267,6 @@ The pre-KMP Android baseline is [`286c06b`](https://github.com/fahadrafan/Mileag
 
 | Item | Why it remains open | Where to finish it |
 |---|---|---|
-| Kotlin source-file classification | The plan inventories key files, and Phases 2–4 moved several packages. There is no file-by-file classification of the remaining Android source. | Phase 5 planning, before choosing which remaining screens, state holders, and adapters to move. |
-| Android/JVM import inventory | Known dependencies include Android navigation, file APIs, date formatting, and lifecycle code. A complete import inventory for the listed packages has not been recorded. | Phase 5 audit, with Phase 6 tracking the platform adapters that remain. |
-| Dependency compatibility matrix | The current toolchain has built and tested successfully. The plan still lacks a complete record of plugin and dependency versions, target support, and platform-specific dependencies. | Phase 5 planning, using the tested Phase 2–4 versions as evidence. |
 | Released and installed Android schema versions | Git history and migration fixtures establish versions 1–3. GitHub release history cannot establish which builds were distributed elsewhere or remain installed. | Phase 4 data-preservation review when distribution or install records are available, then Phase 7 upgrade QA with representative installed builds. |
 | iOS signing ownership | The Xcode bundle identifier and display name are set. The release signing team and provisioning ownership still need confirmation. | Phase 6 signing and TestFlight configuration. |
 
@@ -281,13 +278,13 @@ Tasks:
 - [x] Create/verify a known-good Android baseline build.
 - [x] Run current unit tests and record baseline results.
 - [x] Add unit tests for mileage calculations and verified mileage records.
-- [ ] Add tests for total distance, total fuel, total spend, cost per km and empty-entry cases.
+- [x] Add tests for total distance, total fuel, total spend, cost per km and empty-entry cases.
 - [x] Add chronology validation tests: duplicate odometer, invalid ordering, insertion between readings and edit-mode exceptions.
 - [x] Add fuel calculator tests for all three input combinations and last-edited-field behaviour.
-- [ ] Add tests for dynamic entry numbering/order; ensure numbers are not persisted.
+- [x] Add tests for dynamic entry numbering/order; ensure numbers are not persisted.
 - [ ] Add backup version 1 serialization/deserialization tests and malformed/unsupported backup tests.
 - [ ] Add CSV escaping and date-format tests.
-- [ ] Capture representative Android screenshots for Home, Dashboard, History, Fuel Entry and Settings in light/dark themes.
+- [x] Capture representative Android screenshots for Home, Dashboard, History, Fuel Entry and Settings in light/dark themes.
 - [x] Add a manual regression checklist for vehicle and fuel-entry CRUD.
 - [x] Investigate and document the current destructive Room fallback before changing it.
 - [x] Enable Room schema export and commit a current schema snapshot, after confirming the correct schema export configuration.
@@ -298,7 +295,7 @@ The archived baseline at `286c06b` passed `:app:assembleDebug` and `:app:testDeb
 
 Phase 2 committed the version 3 Room schema in `1cc5780`. The Phase 4 working tree preserves that snapshot byte for byte, reconstructs versions 1–3 from Git history, and passes the upgrade fixtures on Android and iOS. The database builder in that working tree has removed destructive fallback.
 
-The statistics suite covers populated and empty entries. It asserts cost per kilometre for empty input and still needs a populated assertion. The backup suite exercises version 1 serialization, version support and invalid vehicle references. Malformed JSON and unsupported versions still need tests that call the restore entry point.
+The statistics suite covers populated and empty entries, including cost per kilometre. The shared persistence suite verifies the History numbering after an entry is inserted, reordered by an edit, or deleted. The backup suite exercises version 1 serialization, version support and invalid vehicle references. Malformed JSON and unsupported versions still need tests that call the restore entry point.
 
 **Deliverables:**
 - Reliable domain regression test suite.
@@ -315,11 +312,8 @@ The statistics suite covers populated and empty entries. It asserts cost per kil
 
 | Item | Why it remains open | Where to finish it |
 |---|---|---|
-| Statistics coverage | The suite verifies populated distance, fuel, spend, and empty totals. The cost-per-kilometre assertion only covers empty input. | Phase 5 Dashboard regression. Add a populated case with an expected cost per kilometre. |
-| Dynamic entry numbering and order | Chronology tests cover conflict numbering and database tests cover sort order. The History screen's displayed renumbering after insert, edit, or delete has no dedicated test. | Phase 5 History migration. Verify displayed numbers and that numbering is derived from entries. |
 | Backup error cases | Version 1 round trips and invalid references are covered. Malformed JSON and unsupported versions still need tests at the restore entry point. | Phase 6 import testing, then Phase 7 invalid-file QA in the apps. |
 | CSV escaping and dates | The CSV generator is shared, with Android supplying local date formatting. Dedicated escaping and date-format tests remain open. | Phase 6 export testing. |
-| Android light/dark screenshots | The checked-in prototypes are available. The five requested screens still need captures from the running Android app in both themes. | Phase 5 visual baseline, before editing each corresponding screen. |
 
 #### Manual Android CRUD regression checklist
 
@@ -349,10 +343,10 @@ Tasks:
 - [x] Add a shared unit test and run it on the available targets.
 - [x] Add CI jobs for Android compilation and shared tests and for the macOS iOS-simulator build.
 - [x] Verify the hosted Android and iOS CI jobs. Both passed on the push and pull request runs for [PR #11](https://github.com/fahadrafan/MileageTracker/pull/11/checks) at `82152d9`.
-- [ ] Make the iOS simulator build a required check for shared/iOS-affecting changes.
+- [x] Make the iOS simulator build a required check for shared/iOS-affecting changes.
 - [x] Document exact local setup commands for Android Studio, Xcode and Gradle.
 
-**Open item:** Make the iOS simulator job required. GitHub reported status-check enforcement off for `main` on December 3, 2026, and its active branch rules listed no required status checks. Carry this into Phase 5 PR setup. A repository administrator must enable the required job and verify that a failing job blocks a relevant PR.
+**Phase 5 update:** GitHub lists `ios` from GitHub Actions as a required check on `main`. [Phase 5 validation](phase-5/README.md#required-ios-build) records the effective rule and the open failure-case check.
 
 **Deliverables:**
 - Buildable KMP/CMP skeleton.
@@ -423,7 +417,7 @@ The Phase 3 task checklist is complete and the implementation merged in PR #12. 
 - [x] Keep database creation and migration logic out of Compose screens.
 - [x] Add database tests for CRUD, foreign keys, cascades, ordering and transactions on Android and iOS.
 - [x] Verify database close/reopen on Android and iOS.
-- [ ] Verify persistence after restarting the full apps once the iOS screens use shared storage.
+- [x] Verify persistence after restarting the full apps once the iOS screens use shared storage.
 
 The Android upgrade keeps `fuel_garage.db`. Version 4 adds only the settings table to version 3. Migrations also handle the historical version 1 and 2 layouts, including both `litres` and `fuelQuantity`. Older rows that contain only total cost and litres derive fuel price as cost divided by quantity, or zero when quantity is zero. A legacy database with orphaned fuel entries fails migration and retains its original tables and rows.
 
@@ -459,7 +453,7 @@ The shared restore engine validates IDs and vehicle references before writing. V
 
 **Open verification**
 
-- Full-app restart persistence moves to [Phase 5](#phase-5--move-ui-and-application-state-to-compose-multiplatform) after the iOS Home, History, and Settings screens use shared storage. The database close/reopen tests already pass on Android and iOS. The app-level check must confirm that vehicles, entries, and settings survive leaving and relaunching both apps.
+- Android and iOS retained the test vehicle, fuel entry, and preferences after relaunching the full app in [Phase 5](phase-5/README.md#simulator-validation).
 - Real backup file exchange moves to [Phase 6](#phase-6--platform-integrations-and-app-packaging) after iOS Files integration. The shared version 1 fixture round-trips on both platforms. The app-level check must transfer an actual exported file and restore it in both directions. Phase 7 repeats the transfer on physical devices.
 - The Android upgrade tests cover known historical layouts. The record of distributed or installed versions is still open in Phase 0, and the existing-installation upgrade run is tracked in Phase 7.
 
@@ -478,28 +472,27 @@ Recommended migration order:
 8. About and other remaining screens.
 
 Tasks:
-- [ ] Move reusable Compose components into common UI.
-- [ ] Move the current Fuel Garage theme into common UI while preserving the established light/dark palette.
+- [x] Move reusable Compose components into common UI.
+- [x] Move the current Fuel Garage theme into common UI while preserving the established light/dark palette.
 - [x] Keep the existing Android UI screenshots/prototypes as acceptance references.
-- [ ] Audit Android-specific Compose APIs and replace or isolate them.
-- [ ] Move ViewModels to a stable multiplatform-compatible lifecycle implementation, or use common state holders where that is simpler and more reliable.
-- [ ] Preserve StateFlow-driven UI state and existing validation messages.
-- [ ] Select a multiplatform-compatible navigation implementation and preserve route/argument behaviour.
+- [x] Audit Android-specific Compose APIs and replace or isolate them.
+- [x] Move ViewModels to a stable multiplatform-compatible lifecycle implementation, or use common state holders where that is simpler and more reliable.
+- [x] Preserve StateFlow-driven UI state and existing validation messages.
+- [x] Select a multiplatform-compatible navigation implementation and preserve route/argument behaviour.
 - [ ] Recreate Android navigation/back behaviour on iOS where appropriate.
-- [ ] Keep system bars, status bar, keyboard and safe-area behaviour platform-aware.
+- [x] Keep system bars, status bar, keyboard and safe-area behaviour platform-aware.
 - [ ] Preserve keyboard-aware scrolling and form behaviour on both platforms.
-- [ ] Preserve empty states and the existing onboarding FAB behaviour.
+- [x] Preserve empty states and the existing onboarding FAB behaviour.
 - [ ] Verify light and dark theme parity.
-- [ ] Avoid introducing iOS-only visual redesign unless required by usability or platform conventions.
+- [x] Avoid introducing iOS-only visual redesign unless required by usability or platform conventions.
 
 **Work carried into Phase 5**
 
-- From [Phase 0](#phase-0--baseline-audit-and-migration-design), classify remaining Kotlin files, list Android/JVM imports, and record the verified dependency matrix. The existing plan and successful builds give a starting point.
-- From Phase 1, add the populated cost-per-kilometre assertion and History renumbering coverage. Capture the five Android screens in both themes before migrating them and run the manual CRUD scenarios.
-- From Phase 2, configure and verify the required iOS simulator job on `main` through a repository administrator.
-- From Phase 4, verify app restart persistence after connecting the iOS screens to shared storage.
+- The [Phase 5 audit](phase-5/README.md) records source classification, platform imports, dependency compatibility and the light/dark Android captures.
+- Dashboard cost-per-kilometre and History renumbering have regression coverage. Manual CRUD and restart checks are recorded in the Phase 5 validation notes.
+- The `ios` job is required on `main`. Observing a failing PR check remains open.
 
-The [existing prototypes](../UIPrototypeImages/) are retained as references. The iOS host still renders the introduction, and the production Android theme, state, navigation, and screens remain in `:app`. The other UI tasks require moving or wiring those screens. Parity, lifecycle, keyboard, and navigation checks follow on both hosts.
+The [existing prototypes](../UIPrototypeImages/) and [light/dark Android captures](phase-5/README.md#android-visual-baseline) document the original design. Both production hosts now open the shared theme, navigation and screens. Settings shows the backup controls where the host supplies a document and share adapter. There is no existing About destination to migrate.
 
 **Visual parity acceptance:**
 - Same information hierarchy, card layouts, typography intent, colour tokens, spacing and iconography.
@@ -546,8 +539,8 @@ The [existing prototypes](../UIPrototypeImages/) are retained as references. The
 - From [Phase 0](#phase-0--baseline-audit-and-migration-design), confirm the Apple Developer signing team and who owns provisioning. The Xcode project already defines Fuel Garage and `com.example.mileagetracker.ios` and targets iOS 17.2 or later. Orientation acceptance, final icon and launch assets, signing, and TestFlight still need verification or configuration.
 - From Phase 1, test CSV escaping and local dates and test malformed JSON and unsupported versions at the restore entry point. Include the units, currency, large-file, and invalid-file checks above.
 - From Phase 4, run Android-to-iOS and iOS-to-Android backup file transfers after implementing iOS Files import/export. Keep the physical-device repeat in Phase 7.
-- Android's Settings screen still implements the document picker and share sheet. Keep the post-migration Android verification open until shared Settings uses those platform paths.
-- The iOS host still lacks the production screens, Files adapter, and share sheet. Complete those before verifying offline use, file access, keyboard, dates, navigation, startup, and system bars.
+- Shared Settings calls the Android document and share adapter. Full import, export and sharing verification remains a Phase 6 task.
+- The iOS host loads the shared production screens. Complete its Files adapter and share sheet before verifying cross-platform file exchange.
 
 **Exit criteria:**
 - Backup, restore, CSV export and sharing work on both platforms.
@@ -676,6 +669,10 @@ Each PR must state:
 - Database/backup compatibility impact.
 - Screenshots for UI changes.
 - Rollback or recovery notes for persistence changes.
+
+### Copilot review suggestions
+
+Assess each Copilot suggestion against the original product requirements. Explain the proposed change, which platforms and workflows it affects, and whether it changes any requirement. Ask the project owner for explicit approval before editing, even when the suggestion preserves the requirements or the owner initially asks to address the comments. Implement only the approved items. [Project-wide Copilot review workflow](../AGENTS.md#copilot-review-suggestions)
 
 ---
 
@@ -893,16 +890,16 @@ The migration is complete when all of the following are true:
 - [ ] Play Store and App Store release configurations are documented.
 - [ ] Privacy disclosures accurately reflect the app's local-first behaviour.
 
-The Android debug build, iOS introduction app, and shared persistence tests have passed locally. Keep the release acceptance boxes open where the full shared UI, physical-device QA, migration/backup workflows, or release configuration from Phases 5–7 are still needed.
+The Phase 4 Android debug build, iOS introduction app, and shared persistence tests passed locally. Keep the release acceptance boxes open where the full shared UI, physical-device QA, migration/backup workflows, or release configuration from Phases 5–7 are still needed.
 
 ---
 
 ## 12. Immediate next actions
 
-The KMP foundation and shared domain are merged. Shared persistence is implemented and verified locally in the Phase 4 working tree. Use the open items and carry-forward notes above to record progress in the PR that delivers it.
+The KMP foundation, shared domain, and shared persistence have merged through Phase 4 in PR #13. The [Phase 5 audit and Android visual baseline](phase-5/README.md) record the UI migration and its validation.
 
-1. Review the Phase 4 changes and migration test evidence. Verify storage across app relaunches in Phase 5 and real backup exchanges in Phase 6.
-2. Start Phase 5 with the source/import inventory, dependency matrix, Android light/dark reference captures, and GitHub required-check setup. Add Dashboard and History regression coverage as those screens move.
+1. Complete the Phase 5 iPhone visual and lifecycle review, including the edge-swipe and large-device scenarios.
+2. Observe a failing `ios` check blocking an applicable PR under the active `main` ruleset.
 3. In Phase 6, complete the file and sharing adapters, backup and CSV acceptance tests, and signing setup.
 4. In Phase 7, verify upgrade and transfer flows on physical devices and record release evidence.
 

@@ -16,15 +16,18 @@
             projectRoot = "";
             targets = (7D1043473D55BFA90E8530D3);
         };
-        DC76E9F0C0006E8F919E0C51 = {isa = PBXGroup; children = (49DAB5697B6433548A8DCB4B, FBDC4F23F93125BBEEAE800C); sourceTree = "<group>"; };
+        DC76E9F0C0006E8F919E0C51 = {isa = PBXGroup; children = (49DAB5697B6433548A8DCB4B, 603D80021DB14998BBAA6823, FBDC4F23F93125BBEEAE800C); sourceTree = "<group>"; };
         FBDC4F23F93125BBEEAE800C = {isa = PBXGroup; name = Products; children = (38A007151ABE87CC01A5B6E9); sourceTree = "<group>"; };
         49DAB5697B6433548A8DCB4B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelGarageApp.swift; sourceTree = "<group>"; };
         38A007151ABE87CC01A5B6E9 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = FuelGarage.app; sourceTree = BUILT_PRODUCTS_DIR; };
         15186B3AF8B1172E7A6727DE = {isa = PBXBuildFile; fileRef = 49DAB5697B6433548A8DCB4B; };
+        603D80021DB14998BBAA6823 = {isa = PBXFileReference; lastKnownFileType = folder; name = font; path = ../shared/src/androidMain/res/font; sourceTree = "<group>"; };
+        603D80021DB14998BBAA6824 = {isa = PBXBuildFile; fileRef = 603D80021DB14998BBAA6823; };
+        603D80021DB14998BBAA6825 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (603D80021DB14998BBAA6824); runOnlyForDeploymentPostprocessing = 0; };
         7D1043473D55BFA90E8530D3 /* FuelGarage */ = {
             isa = PBXNativeTarget;
             buildConfigurationList = 8A8642C6B28662881237D956;
-            buildPhases = (A836FA31B6D3FB6344DBD74D, BCE16DD0260827ECF338C787);
+            buildPhases = (A836FA31B6D3FB6344DBD74D, BCE16DD0260827ECF338C787, 603D80021DB14998BBAA6825);
             buildRules = ();
             dependencies = ();
             name = FuelGarage;

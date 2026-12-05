@@ -14,7 +14,7 @@ class UserPreferencesRepository(
     private val loadInitialSettings: suspend () -> AppSettings = { AppSettings() }
 ) {
     private val dao = database.settingsDao()
-    private val settings = dao.observe()
+    internal val settings = dao.observe()
         .onStart { initialize() }
         .map { requireNotNull(it).toAppSettings() }
 
