@@ -2,8 +2,8 @@ package com.example.mileagetracker.utils
 
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 
@@ -21,9 +21,11 @@ internal actual fun parseLocalDate(text: String, pattern: String): Long? =
         SimpleDateFormat(pattern, Locale.getDefault()).apply { isLenient = false }.parse(text)?.time
     }.getOrNull()
 
-internal actual fun pickerDateToLocalMillis(utcMillis: Long): Long =
-    Instant.ofEpochMilli(utcMillis).atOffset(ZoneOffset.UTC).toLocalDate()
-        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+internal actual fun localStartOfDay(epochDay: Long): Long? {
+    val day = LocalDate.ofEpochDay(epochDay)
+    val start = day.atStartOfDay(ZoneId.systemDefault())
+    return start.takeIf { it.toLocalDate() == day }?.toInstant()?.toEpochMilli()
+}
 
 internal actual fun formatDecimal(value: Double, digits: Int, forInput: Boolean): String =
     String.format(if (forInput) Locale.ROOT else Locale.getDefault(), "%.${digits}f", value)

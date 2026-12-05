@@ -12,4 +12,5 @@ data class DashboardUiState(
     val vehicleMileageMap: Map<Long, Double> = emptyMap(),
     val vehicleValidationError: String? = null,
     val vehicleSaveSuccessful: Boolean = false,
+    val vehicleDeletionFailed: Boolean = false,
 )

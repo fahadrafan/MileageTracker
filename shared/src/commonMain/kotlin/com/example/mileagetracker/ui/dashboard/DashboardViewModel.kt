@@ -8,7 +8,9 @@ import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.MileageCalculator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class DashboardViewModel(
@@ -24,6 +27,7 @@ class DashboardViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DashboardUiState())
     private var statisticsJob: Job? = null
+    private var vehicleDeletionJob: Job? = null
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     init {
@@ -98,10 +102,24 @@ class DashboardViewModel(
     }
 
     fun deleteVehicle(vehicleId: Long, onDeleted: () -> Unit = {}) {
-        viewModelScope.launch {
-            vehicleRepository.deleteVehicle(vehicleId)
+        if (vehicleDeletionJob?.isActive == true) return
+        clearVehicleDeletionError()
+        vehicleDeletionJob = viewModelScope.launch {
+            try {
+                vehicleRepository.deleteVehicle(vehicleId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(vehicleDeletionFailed = true) }
+                return@launch
+            }
+            ensureActive()
             onDeleted()
         }
+    }
+
+    fun clearVehicleDeletionError() {
+        _uiState.update { it.copy(vehicleDeletionFailed = false) }
     }
 
     fun updateVehicle(

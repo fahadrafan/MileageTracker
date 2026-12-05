@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var awaitingImport by rememberSaveable { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var exportedFile by remember { mutableStateOf<ExportedFile?>(null) }
@@ -55,7 +57,12 @@ fun SettingsScreen(
     }
 
     val files = rememberSettingsFiles(
-        onImportSelected = { pendingImportUri = it },
+        onImportSelected = { uri ->
+            if (awaitingImport) {
+                awaitingImport = false
+                pendingImportUri = uri
+            }
+        },
         onExportSelected = { location ->
             val export = pendingExport
             pendingExport = null
@@ -89,7 +96,8 @@ fun SettingsScreen(
         mutableStateOf(false)
     }
 
-    BackHandler(enabled = showExportScreen) {
+    val showingExportScreen = files != null && showExportScreen
+    BackHandler(enabled = showingExportScreen) {
         showExportScreen = false
     }
 
@@ -104,7 +112,7 @@ fun SettingsScreen(
 
                 title = {
                     Text(
-                        if (showExportScreen)
+                        if (showingExportScreen)
                             "Export Backup"
                         else
                             "Settings"
@@ -115,7 +123,7 @@ fun SettingsScreen(
 
                     IconButton(
                         onClick = {
-                            if (showExportScreen)
+                            if (showingExportScreen)
                                 showExportScreen = false
                             else
                                 onBackClick()
@@ -145,7 +153,7 @@ fun SettingsScreen(
 
         ) {
 
-            if (showExportScreen) {
+            if (showingExportScreen) {
 
                 item {
 
@@ -278,241 +286,241 @@ fun SettingsScreen(
         }
     }
 
-    exportedFile?.let { file ->
-        val files = checkNotNull(files)
+    if (files != null) {
+        exportedFile?.let { file ->
 
-        AlertDialog(
-            onDismissRequest = {
-                exportedFile = null
-            },
-            title = {
-                Text(file.title)
-            },
-            text = {
-                Text(file.message)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        exportedFile = null
-                        files.share(file.uri, file.mimeType)
+            AlertDialog(
+                onDismissRequest = {
+                    exportedFile = null
+                },
+                title = {
+                    Text(file.title)
+                },
+                text = {
+                    Text(file.message)
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            exportedFile = null
+                            files.share(file.uri, file.mimeType)
+                        }
+                    ) {
+                        Text("Share")
                     }
-                ) {
-                    Text("Share")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        exportedFile = null
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            exportedFile = null
+                        }
+                    ) {
+                        Text("Not Now")
                     }
-                ) {
-                    Text("Not Now")
                 }
-            }
-        )
-    }
+            )
+        }
 
-    exportError?.let { message ->
+        exportError?.let { message ->
 
-        AlertDialog(
-            onDismissRequest = {
-                exportError = null
-            },
-            title = {
-                Text("Export Failed")
-            },
-            text = {
-                Text(message)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        exportError = null
+            AlertDialog(
+                onDismissRequest = {
+                    exportError = null
+                },
+                title = {
+                    Text("Export Failed")
+                },
+                text = {
+                    Text(message)
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            exportError = null
+                        }
+                    ) {
+                        Text("OK")
                     }
-                ) {
-                    Text("OK")
                 }
-            }
-        )
-    }
+            )
+        }
 
-    importResult?.let { result ->
+        importResult?.let { result ->
 
-        AlertDialog(
-            onDismissRequest = {
-                importResult = null
-            },
-            title = {
-                Text(result.title)
-            },
-            text = {
-                Text(result.message)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        importResult = null
+            AlertDialog(
+                onDismissRequest = {
+                    importResult = null
+                },
+                title = {
+                    Text(result.title)
+                },
+                text = {
+                    Text(result.message)
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            importResult = null
+                        }
+                    ) {
+                        Text("OK")
                     }
-                ) {
-                    Text("OK")
                 }
-            }
-        )
-    }
+            )
+        }
 
-    exportFormat?.let { format ->
-        val files = checkNotNull(files)
+        exportFormat?.let { format ->
 
-        AlertDialog(
-            onDismissRequest = {
-                exportFormat = null
-            },
-            title = {
-                Text(format.title)
-            },
-            text = {
-                Text(format.message)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        exportFormat = null
+            AlertDialog(
+                onDismissRequest = {
+                    exportFormat = null
+                },
+                title = {
+                    Text(format.title)
+                },
+                text = {
+                    Text(format.message)
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            exportFormat = null
 
-                        scope.launch {
-                            runCatching {
-                                when (format) {
-                                    ExportFormat.JSON ->
-                                        PendingExport(
-                                            content = viewModel.exportBackupJson(),
-                                            successTitle = "Backup Exported",
-                                            successMessage = "Your backup JSON file has been saved. Do you want to share it now?",
-                                            mimeType = "application/json"
-                                        )
+                            scope.launch {
+                                runCatching {
+                                    when (format) {
+                                        ExportFormat.JSON ->
+                                            PendingExport(
+                                                content = viewModel.exportBackupJson(),
+                                                successTitle = "Backup Exported",
+                                                successMessage = "Your backup JSON file has been saved. Do you want to share it now?",
+                                                mimeType = "application/json"
+                                            )
 
-                                    ExportFormat.CSV ->
-                                        PendingExport(
-                                            content = viewModel.exportBackupCsv(),
-                                            successTitle = "CSV Exported",
-                                            successMessage = "Your CSV file has been saved. Do you want to share it now?",
-                                            mimeType = "text/csv"
-                                        )
+                                        ExportFormat.CSV ->
+                                            PendingExport(
+                                                content = viewModel.exportBackupCsv(),
+                                                successTitle = "CSV Exported",
+                                                successMessage = "Your CSV file has been saved. Do you want to share it now?",
+                                                mimeType = "text/csv"
+                                            )
+                                    }
+                                }.onSuccess { export ->
+                                    pendingExport = export
+
+                                    val fileName = when (format) {
+                                        ExportFormat.JSON -> "fuel_garage_backup.json"
+                                        ExportFormat.CSV -> "fuel_garage_data.csv"
+                                    }
+                                    files.pickExport(fileName, export.mimeType)
+                                }.onFailure {
+                                    exportError = it.message
+                                        ?: "Export failed. Please try again."
                                 }
-                            }.onSuccess { export ->
-                                pendingExport = export
-
-                                val fileName = when (format) {
-                                    ExportFormat.JSON -> "fuel_garage_backup.json"
-                                    ExportFormat.CSV -> "fuel_garage_data.csv"
-                                }
-                                files.pickExport(fileName, export.mimeType)
-                            }.onFailure {
-                                exportError = it.message
-                                    ?: "Export failed. Please try again."
                             }
                         }
+                    ) {
+                        Text("Export")
                     }
-                ) {
-                    Text("Export")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        exportFormat = null
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            exportFormat = null
+                        }
+                    ) {
+                        Text("Cancel")
                     }
-                ) {
-                    Text("Cancel")
                 }
-            }
-        )
-    }
+            )
+        }
 
-    if (showImportInfoDialog && files != null) {
+        if (showImportInfoDialog) {
 
-        AlertDialog(
-            onDismissRequest = {
-                showImportInfoDialog = false
-            },
-            title = {
-                Text("Import Backup JSON")
-            },
-            text = {
-                Text("Only backup JSON files exported from Fuel Garage can be imported. CSV files are for viewing only and cannot restore app data.\n\nNote: Any existing vehicle data will be erased before importing.\n\nDo you want to continue?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showImportInfoDialog = false
-                        files.pickImport()
+            AlertDialog(
+                onDismissRequest = {
+                    showImportInfoDialog = false
+                },
+                title = {
+                    Text("Import Backup JSON")
+                },
+                text = {
+                    Text("Only backup JSON files exported from Fuel Garage can be imported. CSV files are for viewing only and cannot restore app data.\n\nNote: Any existing vehicle data will be erased before importing.\n\nDo you want to continue?")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showImportInfoDialog = false
+                            awaitingImport = true
+                            files.pickImport()
+                        }
+                    ) {
+                        Text("Yes, Choose File")
                     }
-                ) {
-                    Text("Yes, Choose File")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showImportInfoDialog = false
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showImportInfoDialog = false
+                        }
+                    ) {
+                        Text("Cancel")
                     }
-                ) {
-                    Text("Cancel")
                 }
-            }
-        )
-    }
+            )
+        }
 
-    pendingImportUri?.let { uri ->
-        val files = checkNotNull(files)
+        pendingImportUri?.let { uri ->
 
-        AlertDialog(
-            onDismissRequest = {
-                pendingImportUri = null
-            },
-            title = {
-                Text("Import Backup?")
-            },
-            text = {
-                Text("This will replace your current vehicles, fuel entries, and settings.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingImportUri = null
+            AlertDialog(
+                onDismissRequest = {
+                    pendingImportUri = null
+                },
+                title = {
+                    Text("Import Backup?")
+                },
+                text = {
+                    Text("This will replace your current vehicles, fuel entries, and settings.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingImportUri = null
 
-                        scope.launch {
-                            runCatching {
-                                val text = files.read(uri)
-                                    ?: error("The selected file could not be opened. Please choose another backup JSON file.")
-                                viewModel.restoreBackupJson(text)
-                            }.onSuccess {
-                                importResult = ImportResult(
-                                    title = "Success ✅",
-                                    message = "Your vehicles, fuel entries, and settings were restored successfully."
-                                )
-                            }.onFailure { error ->
-                                importResult = ImportResult(
-                                    title = "Import Failed ❌",
-                                    message = error.message
-                                        ?: "Restore failed. Your existing data was not changed."
-                                )
+                            scope.launch {
+                                runCatching {
+                                    val text = files.read(uri)
+                                        ?: error("The selected file could not be opened. Please choose another backup JSON file.")
+                                    viewModel.restoreBackupJson(text)
+                                }.onSuccess {
+                                    importResult = ImportResult(
+                                        title = "Success ✅",
+                                        message = "Your vehicles, fuel entries, and settings were restored successfully."
+                                    )
+                                }.onFailure { error ->
+                                    importResult = ImportResult(
+                                        title = "Import Failed ❌",
+                                        message = error.message
+                                            ?: "Restore failed. Your existing data was not changed."
+                                    )
+                                }
                             }
                         }
+                    ) {
+                        Text("Import")
                     }
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        pendingImportUri = null
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingImportUri = null
+                        }
+                    ) {
+                        Text("Cancel")
                     }
-                ) {
-                    Text("Cancel")
                 }
-            }
-        )
+            )
+        }
     }
 
     if (showThemeDialog) {

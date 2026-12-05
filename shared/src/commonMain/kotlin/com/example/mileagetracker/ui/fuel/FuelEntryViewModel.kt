@@ -292,7 +292,7 @@ class FuelEntryViewModel(
         )
 
         if (
-            dateError != null ||
+            dateMillis == null || dateError != null ||
             odometerError != null ||
             amountPaidError != null ||
             fuelPriceError != null ||
@@ -345,7 +345,7 @@ class FuelEntryViewModel(
 
             val chronologyResult = ChronologyValidator.validate(
                 entries = fuelRepository.getEntriesForVehicleChronology(vehicleId),
-                dateMillis = requireNotNull(dateMillis),
+                dateMillis = dateMillis,
                 odometerKm = state.odometer.toDouble(),
                 editingEntryId = editingEntryId
             )
@@ -385,7 +385,7 @@ class FuelEntryViewModel(
             val fuelEntry = FuelEntry(
                 id = editingEntryId ?: 0,
                 vehicleId = vehicleId,
-                dateMillis = requireNotNull(dateMillis),
+                dateMillis = dateMillis,
                 odometerKm = state.odometer.toDouble(),
                 amountPaid = state.amountPaid.toDouble(),
                 fuelPrice = state.fuelPrice.toDouble(),

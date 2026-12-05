@@ -10,11 +10,14 @@ internal actual fun formatLocalDate(millis: Long, pattern: String): String =
 internal actual fun parseLocalDate(text: String, pattern: String): Long? =
     formatter(pattern).dateFromString(text)?.epochMillis
 
-internal actual fun pickerDateToLocalMillis(utcMillis: Long): Long {
+internal actual fun localStartOfDay(epochDay: Long): Long? {
+    val utcDate = NSDate.dateWithTimeIntervalSince1970(epochDay * (MILLIS_PER_DAY / 1000.0))
     val day = formatter(ISO_LOCAL_DATE_PATTERN).apply {
         timeZone = NSTimeZone.timeZoneForSecondsFromGMT(0)
-    }.stringFromDate(NSDate.dateWithTimeIntervalSince1970(utcMillis / 1000.0))
-    return checkNotNull(parseLocalDate(day, ISO_LOCAL_DATE_PATTERN))
+    }.stringFromDate(utcDate)
+    val local = formatter(ISO_LOCAL_DATE_PATTERN).apply { lenient = true }
+    // A midnight DST gap may advance the time, but a skipped day cannot be selected.
+    return local.dateFromString(day)?.takeIf { local.stringFromDate(it) == day }?.epochMillis
 }
 
 internal actual fun formatDecimal(value: Double, digits: Int, forInput: Boolean): String {

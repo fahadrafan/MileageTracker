@@ -21,6 +21,7 @@ import com.example.mileagetracker.ui.history.HistoryViewModel
 import com.example.mileagetracker.ui.home.HomeScreen
 import com.example.mileagetracker.ui.settings.SettingsScreen
 import com.example.mileagetracker.ui.settings.SettingsViewModel
+import com.example.mileagetracker.ui.vehicle.VehicleDeletionErrorDialog
 import kotlinx.serialization.Serializable
 
 @Serializable private data object Home
@@ -47,6 +48,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             }
 
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            VehicleDeletionErrorDialog(uiState.vehicleDeletionFailed, viewModel::clearVehicleDeletionError)
 
             HomeScreen(
                 vehicles = uiState.vehicles,
@@ -146,11 +149,13 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     }
                 },
                 onVehicleDeleted = {
-                    navController.navigate(Home) {
-                        popUpTo(Home) {
-                            inclusive = false
+                    if (navController.currentBackStackEntry == backStackEntry) {
+                        navController.navigate(Home) {
+                            popUpTo(Home) {
+                                inclusive = false
+                            }
+                            launchSingleTop = true
                         }
-                        launchSingleTop = true
                     }
                 }
             )

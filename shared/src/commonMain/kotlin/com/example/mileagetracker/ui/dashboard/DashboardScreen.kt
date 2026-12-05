@@ -41,6 +41,7 @@ import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.formatFuel
 import com.example.mileagetracker.utils.formatMileage
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog
+import com.example.mileagetracker.ui.vehicle.VehicleDeletionErrorDialog
 import androidx.compose.runtime.LaunchedEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +131,8 @@ fun DashboardScreen(
             viewModel.clearVehicleValidationError()
         }
     )
+
+    VehicleDeletionErrorDialog(uiState.vehicleDeletionFailed, viewModel::clearVehicleDeletionError)
 
     if (showDialog) {
 

@@ -118,7 +118,8 @@ fun FuelEntryScreen(
         val datePickerState = rememberDatePickerState(
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                    return pickerDateToLocalMillis(utcTimeMillis) <= currentTimeMillis()
+                    val localStart = pickerDateToLocalMillis(utcTimeMillis) ?: return false
+                    return localStart <= currentTimeMillis()
                 }
             }
         )
@@ -127,9 +128,9 @@ fun FuelEntryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let {
-                            viewModel.setDateMillis(pickerDateToLocalMillis(it))
-                        }
+                        datePickerState.selectedDateMillis
+                            ?.let(::pickerDateToLocalMillis)
+                            ?.let(viewModel::setDateMillis)
                         showDatePicker = false
                     }
                 ) {
