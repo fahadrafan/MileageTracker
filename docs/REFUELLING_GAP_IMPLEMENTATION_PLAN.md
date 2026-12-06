@@ -16,13 +16,24 @@ On iOS-Migration, shared/src/commonMain/kotlin/com/example/mileagetracker/utils/
 
 ## 3. User flows
 
-- Add/edit fuel: optional Refuelling Gap control, off by default for new entries. Explain that missing refuelling occurred BEFORE this entry. A full tank saved with a gap is the new baseline. Save fuel and gap atomically; editing must not duplicate markers.
+- Add/edit fuel: optional Refuelling Gap control inside Additional inputs, off by default for new entries. Explain that missing refuelling occurred BEFORE this entry. A full tank saved with a gap is the new baseline. Save fuel and gap atomically; editing must not duplicate markers.
 - History: Add Refuelling Gap action, independent of fuel purchase. Select vehicle and placement between existing entries, or after latest/before first entry where applicable. Exact date and start/end odometer optional; no fake fuel entry, zero purchase or invented date. Display distinct markers in chronological history without changing fuel-entry numbering. Allow edit, move and remove.
 - Optional predefined reasons: forgot to record, vehicle used by someone else, servicing, other; optional notes. No reason required. Approximate missed fuel must not enter verified calculations or recorded purchase totals.
 - Multiple gaps remain distinct; overlapping excluded intervals count only once.
 - Remove gap: confirm that missing data has been recovered or marker was erroneous; explain that mileage may change. Recalculate automatically. No requirement to add a missing entry if marker itself was erroneous.
 - Delete associated fuel entry: explicitly offer Delete entry, keep gap / Delete entry and gap / Cancel. Warn that removing the gap may include incomplete intervals. Preserve by default; if placement cannot be preserved unambiguously, require placement clarification before commit. If several markers are affected, identify them and explicitly confirm scope. Vehicle deletion follows existing confirmation and cascades its gaps.
 - Retrospective edits, deletion and restore recompute from history, never from a stored recovery counter. Do not silently clear markers when fuel is added.
+
+### Additional inputs — shared expandable section
+
+Preserve the current primary fuel inputs, their order and existing save workflow. Below the current inputs (including Full tank) and above the save actions, show a full-width tappable row labelled **Additional inputs** with a right chevron when collapsed and a down chevron when expanded. Expand inline with a smooth layout animation; do not navigate to a separate screen or open a modal. Keep the existing visual style on both platforms.
+
+- New Add Fuel form starts collapsed; optional fields remain off/empty by default. Edit Fuel starts expanded when existing optional data is present, otherwise collapsed. After initialisation respect the user's manual expansion choice.
+- Place Refuelling Gap inside this section; reveal its optional reason and notes only when selected. Future receipt attachments (up to five under the roadmap) and other approved optional inputs reuse the same section. Do not introduce receipt controls before their workstream is implemented.
+- Receipt OCR belongs within receipt attachment controls; odometer OCR remains beside the primary odometer field; UPI remains in the save action area. Existing primary inputs remain visible.
+- Collapsing changes presentation only: preserve values, attachments, pending edits and validation state; never clear or save merely because the section toggles. A subtle populated indicator on the collapsed row signals optional data (including existing attachments or an active gap); no indicator for empty/default values.
+- Validate optional data even when collapsed. If save fails due to an optional field, expand the section, show the existing validation message and focus/scroll to the relevant control. A Mark refuelling gap action from anomaly review expands the section and reveals the relevant controls for explicit confirmation.
+- Use one reusable shared Compose Multiplatform component (proposed name `AdditionalInputsSection`), with form state owned by the existing screen/ViewModel rather than the expandable content. Support accessible expanded/collapsed semantics, full-row touch target, keyboard/screen-reader navigation, dark theme, font scaling and reduced motion. Preserve draft state across normal screen recreation in accordance with the existing form lifecycle.
 
 ## 4. Proposed shared data model and ordering contract
 
@@ -84,7 +95,7 @@ Extend shared BackupData and mappers with gap records and versioned placement re
 | 0 | Revalidate baseline, gate evidence, ADR for placement/versioning and test fixtures | 2–4 h |
 | 1 | Shared model, Room migration, repository and atomic CRUD | 4–7 h |
 | 2 | Gap-aware calculator, statistics, reactive callers and anomaly detection | 5–8 h |
-| 3 | Add/edit/history workflows, deletion and correction | 5–8 h |
+| 3 | Add/edit/history workflows, shared Additional inputs section, deletion and correction | 5–8 h |
 | 4 | Shared dashboard tooltips and accessibility | 3–5 h |
 | 5 | Backup compatibility and rollback integration | 3–6 h |
 | 6 | Regression, device validation and release notes | 5–8 h |
@@ -105,6 +116,7 @@ Planning estimate 27–46 engineering hours, not a commitment; excludes unfinish
 - [ ] Tooltip pointer, timer, outside tap, one-open rule, lifecycle, accessibility, theme and screen-edge behavior tested on physical Android/iOS.
 - [ ] Reactive dashboard/history update after fuel or gap CRUD and restore, including vehicle switching.
 - [ ] Non-destructive migrations and schema snapshots tested from supported releases; backup round-trip, old restore, old-app rejection and failure injection pass.
+- [ ] Additional inputs defaults collapsed for new entries, auto-expands on edit with optional data, toggles chevrons inline, retains values and shows populated indicator when collapsed; hidden validation errors and anomaly Mark gap action expand the section. Verify accessibility and Android/iOS parity; no future-feature placeholders.
 - [ ] Existing fuel form, validation, settings/units, history numbering and unrelated features pass regression.
 - [ ] Release notes explain changed cost/km and gap semantics; both platform builds and device evidence reviewed.
 

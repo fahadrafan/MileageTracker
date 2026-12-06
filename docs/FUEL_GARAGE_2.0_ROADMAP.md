@@ -44,6 +44,12 @@ The following is the approved order. Some technical foundations may be designed 
 
 See the [Refuelling Gap implementation plan](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) for agreed requirements, shared calculation changes, dashboard tooltips, migration and acceptance tests. This enhancement is subject to the same Gate 0 tracking issue and implementation prohibition as Workstreams 1–5. Its relative delivery order remains to be agreed; coordinate schema and backup changes with Workstreams 1, 3 and 5. The advisory entry-time anomaly suggestion is limited to missing-refuelling review, not the excluded maintenance or efficiency-drop alerts. The plan explicitly corrects cost/km for all vehicles while preserving the arithmetic verified-mileage average.
 
+### Shared Add Fuel / Edit Fuel layout
+
+All optional additional data inputs must use a single reusable inline **Additional inputs** section below the existing primary inputs and above save actions. The row shows a right chevron when collapsed and a down chevron when expanded. New forms default collapsed; edit forms with existing optional data initially expand. Preserve entered values on collapse, show a subtle populated indicator, and expand to reveal optional validation errors. Use accessible shared Compose Multiplatform UI, smooth expansion and identical Android/iOS behaviour. Preserve the existing primary form layout.
+
+Refuelling Gap (including conditional reason/notes) and receipt attachments belong inside this section. Receipt OCR is part of attachment controls; odometer OCR remains beside the odometer input; UPI remains in the save action area. Whichever relevant workstream lands first establishes the reusable section; later workstreams extend it rather than create separate panels. Do not expose controls for unimplemented features. See the detailed Refuelling Gap plan for state and interaction acceptance criteria. Each relevant workstream must test collapse/expand, retained data, edit initial state, validation, accessibility and platform parity.
+
 ## 3. Current repository baseline and constraints
 
 The plan was reviewed against the current repository documentation and implementation on `main`.
