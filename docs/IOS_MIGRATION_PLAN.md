@@ -579,9 +579,9 @@ The [Phase 6 handoff](#phase-6-handoff-to-phase-7) records the implementation ev
 
 - [ ] Android JSON backup → iOS restore through the documented first-run transfer journey. Use a file exported by the installed Android app and verify the transfer on the emulator and simulator, then repeat on physical devices.
 - [ ] iOS JSON backup → Android restore through the reverse file-based transfer journey. Use a file exported by the installed iOS app and verify the transfer on the simulator and emulator, then repeat on physical devices.
-- [ ] Restore backup containing multiple vehicles and many entries.
-- [ ] Restore backup with unknown optional fields.
-- [ ] Reject malformed and unsupported backup versions safely.
+- [x] Restore backup containing multiple vehicles and many entries.
+- [x] Restore backup with unknown optional fields.
+- [x] Reject malformed and unsupported backup versions safely.
 - [x] Confirm database IDs/foreign keys remain consistent after restore.
 - [x] Confirm statistics are recalculated, not persisted.
 - [ ] Confirm no data is lost after app upgrade or database migration.
@@ -600,7 +600,7 @@ The [Phase 6 handoff](#phase-6-handoff-to-phase-7) records the implementation ev
 - [ ] Fresh install and upgrade from an existing Android installation.
 
 #### Release readiness
-- [ ] Android release build and regression tests pass.
+- [x] Android release build and regression tests pass.
 - [ ] Confirm the Apple Developer signing team and provisioning ownership. Configure signing and provisioning for physical iPhone testing and App Store Connect distribution.
 - [ ] iOS archive and TestFlight build succeed.
 - [x] Confirm the iOS build contains no Android framework dependencies.
@@ -610,11 +610,17 @@ The [Phase 6 handoff](#phase-6-handoff-to-phase-7) records the implementation ev
 - [ ] Play Store listing remains accurate for Android.
 - [ ] Versioning and release notes are aligned across platforms.
 
+**Phase 7 automated verification (so far)**
+
+- `:app:assembleRelease` succeeded (including `lintVitalRelease`), `:app:testDebugUnitTest` passed (1/1), `:shared:testAndroidHostTest` passed (30/30), and `:shared:iosSimulatorArm64Test` passed (45/45).
+- `xcodebuild -project iosApp/FuelGarage.xcodeproj -scheme FuelGarage -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build` succeeded.
+- `BackupPersistenceTest` now verifies multi-vehicle/many-entry restores (preserving IDs, foreign keys, and recalculated statistics), unknown optional fields at all JSON levels, and rejection of malformed JSON, unsupported versions, duplicate/zero IDs, empty vehicles, and unknown enums without mutating existing data. `PlatformFormattingTest` adds year-boundary and compact local-date round-trips.
+
 **Open verification**
 
-- The version 1 fixture preserves IDs and relationships through restore, and the failure test rejects an invalid vehicle reference without replacing data. Room stores input records and settings, and the shared calculator derives statistics. Physical file transfers, multi-vehicle and large-file fixtures, unknown-field and invalid-version cases, and the installed-app upgrade still need their own runs.
-- The migrated screens and file adapters are in place. Use the installed apps for the functional matrix and transfer checks. Existing shared tests cover the backup engine and CSV generation.
-- Small/large iPhone, physical-device, accessibility, appearance, keyboard, process restart, and fresh-install/upgrade checks need device runs. Release builds, signing, TestFlight, store listings, privacy disclosures, and coordinated versioning need their release artifacts or reviews.
+- Physical file transfers between installed Android and iOS apps (`Android JSON -> iOS`, `iOS JSON -> Android`), installed-app database upgrade checks, and the full interactive functional regression matrix still need emulator/simulator and physical-device runs.
+- Small/large iPhone, physical-device, accessibility, appearance, keyboard, process restart, and fresh-install/upgrade checks need device runs.
+- Signing, provisioning, iOS archive, and TestFlight remain deferred; store listings, privacy policy/disclosures, and coordinated versioning/release notes remain open.
 
 **Exit criteria:**
 - All critical functional and data compatibility tests pass.
