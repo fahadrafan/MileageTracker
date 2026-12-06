@@ -888,32 +888,34 @@ The exact Xcode, JDK, Kotlin, Compose and Gradle versions must be selected as a 
 
 The migration is complete when all of the following are true:
 
-- [ ] Fuel Garage builds and runs as an Android application.
-- [ ] Fuel Garage builds and runs as an iOS application.
-- [ ] Both platforms use the same shared Compose UI for the primary screens.
-- [ ] Both platforms use the same mileage engine, fuel calculator and chronology rules.
-- [ ] Both platforms remain fully usable offline.
+- [x] Fuel Garage builds and runs as an Android application.
+- [x] Fuel Garage builds and runs as an iOS application.
+- [x] Both platforms use the same shared Compose UI for the primary screens.
+- [x] Both platforms use the same mileage engine, fuel calculator and chronology rules.
+- [x] Both platforms remain fully usable offline.
 - [ ] Android users retain existing database contents after upgrades.
 - [ ] Android and iOS can exchange version 1 JSON backups in both directions.
 - [ ] CSV export and file sharing work on both platforms.
-- [ ] Theme, units and currency preferences persist on both platforms.
+- [x] Theme, units and currency preferences persist on both platforms.
 - [ ] Light/dark visual parity is reviewed and accepted.
-- [ ] Automated shared tests and platform-specific regression tests pass.
+- [x] Automated shared tests and platform-specific regression tests pass.
 - [ ] Physical iPhone testing is complete.
 - [ ] Play Store and App Store release configurations are documented.
 - [ ] Privacy disclosures accurately reflect the app's local-first behaviour.
 
-The Phase 4 Android debug build, iOS introduction app, and shared persistence tests passed locally. Keep the release acceptance boxes open where the full shared UI, physical-device QA, migration/backup workflows, or release configuration from Phases 5–7 are still needed.
+Phases 0–6 implementation and Phase 7 automated validation (`:app:assembleRelease`, `:app:testDebugUnitTest`, `:shared:testAndroidHostTest`, `:shared:iosSimulatorArm64Test`, and iOS simulator `xcodebuild`) are complete. Keep the remaining acceptance boxes open until installed-app device/simulator QA, bidirectional file-transfer verification, Android upgrade testing, store/privacy documentation, and deferred signing/physical iPhone testing are completed.
 
 ---
 
 ## 12. Immediate next actions
 
-The shared UI merged in Phase 5. The [Phase 5 audit and Android visual baseline](ios-migration-phase-5/README.md) record its validation. The [Phase 6 handoff](#phase-6-handoff-to-phase-7) records the file adapters, app packaging, and remaining acceptance checks.
+The shared UI merged in Phase 5, and Phase 6 platform integrations/packaging are complete. Automated Phase 7 compatibility and release-build checks are verified.
 
-1. Complete the Phase 5 iPhone visual and lifecycle review, including the edge-swipe and large-device scenarios.
-2. Observe a failing `ios` check blocking an applicable PR under the active `main` ruleset.
-3. In [Phase 7](#phase-7--cross-platform-qa-release-readiness-and-documentation), run the installed-app file flows and platform checks carried over from Phase 6, verify upgrades and physical-device transfers, and record release evidence. Begin physical iPhone and TestFlight runs once signing and provisioning are available.
+1. Run the installed-app functional regression matrix, light/dark visual parity review, and Android ↔ iOS file-transfer / CSV checks on the Android emulator/device and iPhone simulator (including small/large sizes, edge-swipe back navigation, keyboard/date behaviour, and accessibility).
+2. Verify an in-place Android upgrade from an existing installed build without data loss.
+3. Complete the privacy policy, store privacy disclosures, store assets, and coordinated versioning/release notes.
+4. Configure Apple Developer signing/provisioning, run physical iPhone testing, and archive for TestFlight when ready (currently deferred).
+5. Observe a failing `ios` CI check blocking an applicable PR under the active `main` ruleset.
 
 ---
 
