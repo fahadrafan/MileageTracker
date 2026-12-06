@@ -2,10 +2,14 @@ package com.example.mileagetracker.data.database
 
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.backup.BackupData
+import com.example.mileagetracker.backup.EmptyRestoreDataError
 import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.RestoreFailedError
 import com.example.mileagetracker.backup.UnsupportedBackupVersionError
 import com.example.mileagetracker.backup.backupJson
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.StoredSettings
 import com.example.mileagetracker.data.preferences.model.Currency
@@ -21,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -171,6 +176,188 @@ class BackupPersistenceTest {
                 val preferences = AppContainer(database) { error("Existing settings must win") }.preferencesRepository
                 assertEquals(importedSettings, preferences.getSettingsSnapshot())
             }
+        }
+    }
+
+    @Test
+    fun multiVehicleAndManyEntriesRestorePreservesIdsAndRecalculatesStats() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val baseVehicle = fixture.vehicles.single()
+        val baseEntry = fixture.fuelEntries.single()
+
+        val vehicles = listOf(
+            baseVehicle.copy(id = 10L, name = "Daily Sedan", fuelType = FuelType.PETROL, type = VehicleType.CAR),
+            baseVehicle.copy(id = 20L, name = "Weekend Bike", registrationNumber = "BK-20", fuelType = FuelType.PETROL, type = VehicleType.BIKE),
+            baseVehicle.copy(id = 30L, name = "Empty Van", registrationNumber = "VN-30", fuelType = FuelType.DIESEL, type = VehicleType.CAR)
+        )
+        val sedanEntries = List(150) { i ->
+            baseEntry.copy(
+                id = 100L + i,
+                vehicleId = 10L,
+                dateMillis = baseEntry.dateMillis + i * 86_400_000L,
+                odometerKm = 10_000.0 + i * 250.0,
+                amountPaid = 45.0,
+                fuelPrice = 1.5,
+                fuelQuantity = 30.0,
+                fullTank = i % 3 != 1
+            )
+        }
+        val bikeEntries = List(50) { i ->
+            baseEntry.copy(
+                id = 1_000L + i,
+                vehicleId = 20L,
+                dateMillis = baseEntry.dateMillis + i * 172_800_000L,
+                odometerKm = 2_000.0 + i * 120.0,
+                amountPaid = 12.0,
+                fuelPrice = 1.5,
+                fuelQuantity = 8.0,
+                fullTank = true
+            )
+        }
+        val multiBackup = backupJson.encodeToString(
+            fixture.copy(vehicles = vehicles, fuelEntries = sedanEntries + bikeEntries)
+        )
+
+        withTestBackup { container ->
+            val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+            viewModel.restoreBackupJson(multiBackup)
+
+            val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
+            assertEquals(setOf(10L, 20L, 30L), restoredVehicles.map { it.id }.toSet())
+
+            val allEntries = container.fuelRepository.getAllEntriesList()
+            assertEquals(200, allEntries.size)
+            assertEquals(150, allEntries.count { it.vehicleId == 10L })
+            assertEquals(50, allEntries.count { it.vehicleId == 20L })
+            assertEquals(0, allEntries.count { it.vehicleId == 30L })
+
+            val bikeStats = MileageCalculator.calculateStatistics(
+                allEntries.filter { it.vehicleId == 20L }
+            )
+            assertEquals(15.0, bikeStats.lastVerifiedMileage, 0.001)
+            assertEquals(49 * 120.0, bikeStats.totalDistance, 0.001)
+            assertEquals(50, bikeStats.fuelEntryCount)
+        }
+    }
+
+    @Test
+    fun restoreIgnoresUnknownOptionalFieldsAtAllLevels() = runBlocking {
+        val fixtureWithUnknownFields = """
+            {
+                "version": 1,
+                "futureRootField": "ignored",
+                "vehicles": [
+                    {
+                        "id": 5,
+                        "name": "Touring",
+                        "registrationNumber": "CAR-05",
+                        "fuelType": "DIESEL",
+                        "type": "CAR",
+                        "lastAmountPaid": 50.0,
+                        "lastFuelPrice": 5.0,
+                        "futureVehicleTag": 42
+                    }
+                ],
+                "fuelEntries": [
+                    {
+                        "id": 1,
+                        "vehicleId": 5,
+                        "dateMillis": 1700000000000,
+                        "odometerKm": 1000.0,
+                        "amountPaid": 50.0,
+                        "fuelPrice": 5.0,
+                        "fuelQuantity": 10.0,
+                        "fullTank": true,
+                        "futureNote": "highway"
+                    }
+                ],
+                "settings": {
+                    "themeMode": "DARK",
+                    "distanceUnit": "MILES",
+                    "fuelUnit": "GALLONS",
+                    "currency": "EUR",
+                    "futureFlag": true
+                }
+            }
+        """.trimIndent()
+
+        withTestBackup { container ->
+            container.backupAndRestoreManager.restore(fixtureWithUnknownFields)
+
+            val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
+            assertEquals(1, restoredVehicles.size)
+            assertEquals(5L, restoredVehicles.single().id)
+            assertEquals("Touring", restoredVehicles.single().name)
+
+            val restoredEntries = container.fuelRepository.getAllEntriesList()
+            assertEquals(1, restoredEntries.size)
+            assertEquals(1L, restoredEntries.single().id)
+            assertEquals(5L, restoredEntries.single().vehicleId)
+            assertEquals(importedSettings, container.preferencesRepository.getSettingsSnapshot())
+
+            val exported = container.backupAndRestoreManager.exportJson()
+            assertFalse("futureRootField" in exported)
+            assertFalse("futureVehicleTag" in exported)
+            assertFalse("futureNote" in exported)
+            assertFalse("futureFlag" in exported)
+            assertEquals(Json.parseToJsonElement(v1Fixture), Json.parseToJsonElement(exported))
+        }
+    }
+
+    @Test
+    fun invalidIdsEmptyVehiclesAndUnknownEnumsAreRejectedWithoutMutatingData() = runBlocking {
+        withTestBackup { container ->
+            container.backupAndRestoreManager.restore(v1Fixture)
+            val original = container.backupAndRestoreManager.exportJson()
+            val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+            val vehicle = fixture.vehicles.single()
+            val entry = fixture.fuelEntries.single()
+
+            val duplicateVehicleId = backupJson.encodeToString(
+                fixture.copy(
+                    vehicles = listOf(
+                        vehicle,
+                        vehicle.copy(name = "Dup", registrationNumber = "D-1", fuelType = FuelType.PETROL)
+                    )
+                )
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(duplicateVehicleId)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val duplicateEntryId = backupJson.encodeToString(
+                fixture.copy(
+                    fuelEntries = listOf(
+                        entry,
+                        entry.copy(odometerKm = entry.odometerKm + 100.0)
+                    )
+                )
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(duplicateEntryId)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val zeroEntryId = backupJson.encodeToString(
+                fixture.copy(fuelEntries = listOf(entry.copy(id = 0L)))
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(zeroEntryId)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val unknownEnum = v1Fixture.replace("\"fuelType\": \"DIESEL\"", "\"fuelType\": \"HYDROGEN\"")
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(unknownEnum)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val emptyVehicles = backupJson.encodeToString(fixture.copy(vehicles = emptyList(), fuelEntries = emptyList()))
+            assertFailsWith<EmptyRestoreDataError> {
+                container.backupAndRestoreManager.restore(emptyVehicles)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
         }
     }
 

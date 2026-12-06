@@ -29,4 +29,14 @@ class PlatformFormattingTest {
     fun calculatedFieldUsesAParseableDecimal() {
         assertEquals(12.35, formatDecimal(12.346, 2, forInput = true).toDoubleOrNull())
     }
+
+    @Test
+    fun yearBoundaryAndCompactDatesRoundTripConsistently() {
+        val newYearsEve = assertNotNull(parseLocalDate("2025-12-31", ISO_LOCAL_DATE_PATTERN))
+        val newYearsDay = assertNotNull(parseLocalDate("2026-01-01", ISO_LOCAL_DATE_PATTERN))
+        assertEquals("2025-12-31", formatLocalDate(newYearsEve, ISO_LOCAL_DATE_PATTERN))
+        assertEquals("2026-01-01", formatLocalDate(newYearsDay, ISO_LOCAL_DATE_PATTERN))
+        assertEquals(newYearsEve, parseLocalDate("31122025", "ddMMyyyy"))
+        assertEquals(newYearsDay, parseLocalDate("010126", "ddMMyy"))
+    }
 }

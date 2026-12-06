@@ -1,8 +1,8 @@
 # Fuel Garage 🚗⛽
 
-A modern Android application for tracking vehicle fuel fills, calculating mileage, monitoring fuel expenses, and analyzing fuel efficiency trends over time.
+An offline-first, privacy-friendly **Android and iOS** application for tracking vehicle fuel fills, calculating mileage, and monitoring fuel expenses.
 
-Built with **Kotlin**, **Jetpack Compose**, **Room Database**, and **Material Design 3**.
+Built with **Kotlin Multiplatform**, **Compose Multiplatform**, **Material Design 3**, and **Room KMP**.
 
 ---
 
@@ -10,52 +10,26 @@ Built with **Kotlin**, **Jetpack Compose**, **Room Database**, and **Material De
 
 Fuel Garage helps vehicle owners:
 
-- Track fuel fill-ups
-- Calculate fuel efficiency automatically
-- Monitor fuel expenses
-- Compare mileage trends
-- Manage multiple vehicles
-- Maintain complete fuel history
-- Analyze fuel consumption statistics
+- Track fuel fill-ups across multiple vehicles (cars and motorcycles)
+- Calculate fuel efficiency automatically (verified full-tank and estimated mileage)
+- Monitor fuel expenses, cost per km, and distance travelled
+- Maintain complete fuel history with monthly grouping and odometer-based entry numbering
+- Use an intelligent three-way fuel calculator (amount, price, quantity)
+- Export and restore version 1 JSON backups and export CSV files via native file pickers and share sheets
 
-The application supports both **cars** and **motorcycles** and is designed to be lightweight, offline-first, and privacy-friendly.
+Fuel Garage is intentionally **offline-first** with no accounts, no cloud sync, no analytics, and no sign-in required.
 
 ---
 
-# 🚀 Current Development Status
+# 🚀 Project Status & Documentation
 
-### MVP Progress: ~60%
+Fuel Garage's core offline-first v1.0 feature set (vehicle management, fuel logging, 3-way fuel calculator, chronology validation, dashboard, history, settings, JSON backup/restore, and CSV export) is implemented in a shared **Kotlin Multiplatform + Compose Multiplatform** codebase supporting both **Android** and **iOS**.
 
-### Completed
-
-- ✅ Vehicle Management (Add Vehicle)
-- ✅ Multi-Vehicle Support
-- ✅ Default Vehicle Selection
-- ✅ Fuel Entry Module
-- ✅ Room Database Setup
-- ✅ Repository Architecture
-- ✅ Navigation Architecture
-- ✅ Mileage Calculation Engine
-- ✅ Dashboard Statistics
-- ✅ Current Mileage Calculation
-- ✅ Average Mileage Calculation
-- ✅ Cost per Kilometer Calculation
-
-### In Progress
-
-- 🚧 Dashboard Refinement
-- 🚧 Vehicle Edit/Delete Features
-- 🚧 Data Validation Improvements
-
-### Pending
-
-- ❌ Fuel History Screen
-- ❌ Statistics Screen
-- ❌ Edit Fuel Entry
-- ❌ Delete Fuel Entry
-- ❌ Export Data
-- ❌ Backup & Restore
-- ❌ Settings Module
+- **iOS Migration & Release Readiness:** [docs/IOS_MIGRATION_PLAN.md](docs/IOS_MIGRATION_PLAN.md)
+- **Fuel Garage 2.0 (Post-iOS Roadmap):** [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md)
+- **Product Roadmap:** [ROADMAP.md](ROADMAP.md)
+- **Backup & Restore Format:** [docs/backup-restore.md](docs/backup-restore.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -65,8 +39,7 @@ Create the most practical mileage and fuel tracking application for daily vehicl
 
 - Simple fuel logging
 - Accurate mileage tracking
-- Useful analytics
-- Clean UI
+- Clean, information-dense Material 3 UI
 - Offline-first architecture
 - No unnecessary complexity
 
@@ -74,82 +47,50 @@ Create the most practical mileage and fuel tracking application for daily vehicl
 
 # 📦 Technology Stack
 
-## Language
-
-- Kotlin
-
-## UI
-
-- Jetpack Compose
-- Material Design 3
-
-## Architecture
-
-- MVVM
-- Repository Pattern
-
-## Database
-
-- Room Database
-
-## Dependency Injection (Future)
-
-- Hilt
-
-## Charts (Planned)
-
-- MPAndroidChart
-- Compose Charts
+- **Language**: Kotlin Multiplatform (`commonMain`, `androidMain`, `iosMain`) + Swift (`iosApp`)
+- **UI**: Compose Multiplatform, Material Design 3
+- **Architecture**: MVVM, StateFlow, Repository Pattern, manual `AppContainer` DI
+- **Database**: Room KMP (`fuel_garage.db`, schema version 3)
+- **Serialization**: `kotlinx.serialization` JSON (version 1 backup format)
 
 ---
 
-# 🗄 Database Structure
+# 🗂 Repository Structure
 
-## Vehicle Entity
+- `app/` — Android application host (`com.example.mileagetracker`)
+- `shared/` — Kotlin Multiplatform & Compose Multiplatform shared module
+- `iosApp/` — Xcode project (`FuelGarage.xcodeproj`) and iOS host
+- `docs/` — Architecture, backup/restore, and iOS migration documentation
 
-```kotlin
-@Entity
-data class Vehicle(
-    val id: Long,
-    val name: String,
-    val registrationNumber: String,
-    val vehicleType: String,
-    val fuelType: String,
-    val imageUri: String?,
-    val isDefault: Boolean,
-    val createdAt: Long
-)
+---
+
+# 🛠 Build & Test Commands
+
+Run shared and Android unit tests:
+
+```sh
+./gradlew :app:testDebugUnitTest :shared:testAndroidHostTest
 ```
 
-## Fuel Entry Entity
+Run shared tests on the iOS simulator:
 
-```kotlin
-@Entity
-data class FuelEntry(
-    val id: Long,
-    val vehicleId: Long,
-    val date: Long,
-    val odometer: Double,
-    val quantity: Double,
-    val totalCost: Double,
-    val pricePerLiter: Double,
-    val isFullTank: Boolean,
-    val notes: String?
-)
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+./gradlew :shared:iosSimulatorArm64Test
 ```
 
-## Future Maintenance Entity
+Build the Android release APK:
 
-```kotlin
-@Entity
-data class MaintenanceEntry(
-    val id: Long,
-    val vehicleId: Long,
-    val date: Long,
-    val category: String,
-    val amount: Double,
-    val notes: String?
-)
+```sh
+./gradlew :app:assembleRelease
+```
+
+Build the iOS simulator app:
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -project iosApp/FuelGarage.xcodeproj -scheme FuelGarage \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build
 ```
 
 ---
@@ -160,250 +101,36 @@ data class MaintenanceEntry(
 
 Mileage cannot be calculated.
 
-Display:
-
-```
-—
-```
-
----
+Display: `—`
 
 ## Subsequent Entries
 
-Distance Travelled:
-
-```text
-Current Odometer - Previous Odometer
-```
-
-Mileage:
-
-```text
-Distance / Fuel Quantity
-```
-
-Mileage is calculated only when:
-
-- Previous entry exists
-- Current fill is marked as Full Tank
-
----
-
-## Dashboard Metrics
-
-### Current Mileage
-
-Most recent valid mileage value.
-
-### Average Mileage
-
-Average of all calculated mileage entries.
-
-### Cost per Kilometer
-
-```text
-Total Fuel Cost / Total Distance Travelled
-```
-
-### Total Distance
-
-```text
-Latest Odometer - First Odometer
-```
-
-### Total Fuel Used
-
-Sum of all fuel quantities.
-
-### Total Fuel Cost
-
-Sum of all fuel expenses.
+- **Distance Travelled**: `Current Odometer - Previous Odometer`
+- **Mileage**: `Distance / Fuel Quantity`
+- Verified mileage is calculated across full-tank cycles (`fullTank == true`). Derived statistics are always calculated on demand in `MileageCalculator.kt` and never persisted.
 
 ---
 
 # 📋 Core Features
 
----
-
-## 1. Vehicle Management
-
-### Add Vehicle
-
-Fields:
-
-- Vehicle Name
-- Registration Number
-- Vehicle Type
-- Fuel Type
-
-Status:
-
-✅ Completed
+- **Vehicle Management**: Add, edit, and delete vehicles with validation and name formatting.
+- **Fuel Entry**: Intelligent 3-way calculator (Amount + Price, Amount + Quantity, Price + Quantity), live calculation, hard chronology validation (duplicate/lower odometer), and soft warning for out-of-order inserts.
+- **Dashboard**: Hero mileage card, summary statistics grid, and recent fills.
+- **History**: Odometer-ordered entries with monthly grouping, dynamic entry numbers, and edit/delete actions.
+- **Settings**: Theme (Light/Dark/System), distance unit, fuel unit, currency, JSON backup/restore, and CSV export.
 
 ---
 
-### Edit Vehicle
+# 🔮 Future Ideas (Post-iOS / Fuel Garage 2.0)
 
-Planned Actions:
+Planned enhancements after the iOS migration is stabilized (see [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md) and [ROADMAP.md](ROADMAP.md)):
 
-- Edit Details
-- Change Default Vehicle
-
-Status:
-
-🚧 Planned
-
----
-
-### Delete Vehicle
-
-Requirements:
-
-- Confirmation Dialog
-- Remove related fuel history
-
-Status:
-
-🚧 Planned
-
----
-
-## 2. Fuel Entry Module
-
-### Current Fields
-
-- Date
-- Odometer Reading
-- Fuel Quantity
-- Total Cost
-- Price Per Liter
-- Full Tank Toggle
-- Notes
-
-Status:
-
-✅ Implemented
-
-### Planned Improvements
-
-- Auto calculation of cost/liter
-- Real-time validation
-- Odometer consistency checks
-- Better error handling
-
----
-
-## 3. Vehicle Dashboard
-
-### Main Mileage Card
-
-Displays:
-
-- Current Mileage
-- Comparison with previous fill
-
-Example:
-
-```text
-18.6 km/l
-↑ 0.8 km/l from last fill
-```
-
----
-
-### Statistics Grid
-
-Displays:
-
-- Average Mileage
-- Cost per KM
-- Total Distance
-- Fuel Used
-- Total Spent
-- Total Entries
-
----
-
-### Recent Fills Section
-
-Displays:
-
-- Last 3 fuel entries
-- Date
-- Cost
-- Mileage
-
-Status:
-
-🚧 In Progress
-
----
-
-## 4. Fuel History
-
-### Features
-
-- Month-wise grouping
-- Full fuel entry details
-- Mileage display
-- Distance travelled
-- Full tank indicators
-
-### Actions
-
-- View Details
-- Edit Entry
-- Delete Entry
-
-Status:
-
-❌ Not Started
-
-Priority:
-
-HIGH
-
----
-
-## 5. Statistics Screen
-
-### Time Filters
-
-- 7 Days
-- 30 Days
-- 3 Months
-- 6 Months
-- 1 Year
-- All Time
-
----
-
-### Summary Cards
-
-- Average Mileage
-- Best Mileage
-- Worst Mileage
-- Total Distance
-- Fuel Used
-- Total Cost
-
----
-
-### Charts
-
-Mileage Trend
-
-Fuel Cost Trend
-
-Cost Per KM Trend (Future)
-
-Status:
-
-❌ Not Started
-
-Priority:
-
-HIGH
+- **Backup Enhancements**: Timestamped `.zip` backup archives (`backup.json`, `manifest.json`, `attachments/`), scheduled weekly backups, local staging/retry, and combined retention.
+- **UPI App Launch**: Optional Save and Pay Using UPI flow (INR-only).
+- **Receipt Attachments**: Up to 5 optimized images per fuel entry via camera or gallery.
+- **OCR Scanning**: Receipt and odometer value extraction with mandatory user review.
+- **Advanced Google Drive Backup**: Manual and automatic Drive backup/restore management across Android and iOS.
+- **Insights & History**: Insights screen (charts and trends), History search/filtering, and About screen.
 
 ---
 
@@ -417,4 +144,4 @@ This project is currently under active development and not yet released publicly
 
 ---
 
-Built with ❤️ using Kotlin and Jetpack Compose.
+Built with ❤️ using Kotlin Multiplatform and Compose Multiplatform.
