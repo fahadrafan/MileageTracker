@@ -612,8 +612,8 @@ The [Phase 6 handoff](#phase-6-handoff-to-phase-7) records the implementation ev
 
 **Phase 7 automated verification (so far)**
 
-- `:app:assembleRelease` succeeded (including `lintVitalRelease`), `:app:testDebugUnitTest` passed (1/1), `:shared:testAndroidHostTest` passed (30/30), and `:shared:iosSimulatorArm64Test` passed (45/45).
-- `xcodebuild -project iosApp/FuelGarage.xcodeproj -scheme FuelGarage -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build` succeeded.
+- `:app:assembleRelease` succeeded locally (including `lintVitalRelease`), `:app:testDebugUnitTest` passed (1/1), `:shared:testAndroidHostTest` passed (30/30), and `:shared:iosSimulatorArm64Test` passed (45/45).
+- `xcodebuild -project iosApp/FuelGarage.xcodeproj -scheme FuelGarage -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build` succeeded locally on macOS.
 - `BackupPersistenceTest` now verifies multi-vehicle/many-entry restores (preserving IDs, foreign keys, and recalculated statistics), unknown optional fields at all JSON levels, and rejection of malformed JSON, unsupported versions, duplicate/zero IDs, empty vehicles, and unknown enums without mutating existing data. `PlatformFormattingTest` adds year-boundary and compact local-date round-trips.
 
 **Open verification**

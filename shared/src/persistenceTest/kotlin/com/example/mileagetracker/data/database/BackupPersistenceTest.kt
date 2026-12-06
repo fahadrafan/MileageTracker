@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -282,7 +283,23 @@ class BackupPersistenceTest {
 
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(fixtureWithUnknownFields)
+
+            val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
+            assertEquals(1, restoredVehicles.size)
+            assertEquals(5L, restoredVehicles.single().id)
+            assertEquals("Touring", restoredVehicles.single().name)
+
+            val restoredEntries = container.fuelRepository.getAllEntriesList()
+            assertEquals(1, restoredEntries.size)
+            assertEquals(1L, restoredEntries.single().id)
+            assertEquals(5L, restoredEntries.single().vehicleId)
+            assertEquals(importedSettings, container.preferencesRepository.getSettingsSnapshot())
+
             val exported = container.backupAndRestoreManager.exportJson()
+            assertFalse("futureRootField" in exported)
+            assertFalse("futureVehicleTag" in exported)
+            assertFalse("futureNote" in exported)
+            assertFalse("futureFlag" in exported)
             assertEquals(Json.parseToJsonElement(v1Fixture), Json.parseToJsonElement(exported))
         }
     }
@@ -292,17 +309,39 @@ class BackupPersistenceTest {
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(v1Fixture)
             val original = container.backupAndRestoreManager.exportJson()
+            val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+            val vehicle = fixture.vehicles.single()
+            val entry = fixture.fuelEntries.single()
 
-            val duplicateVehicleId = v1Fixture.replace(
-                "\"vehicles\": [",
-                "\"vehicles\": [{ \"id\": 5, \"name\": \"Dup\", \"registrationNumber\": \"D-1\", \"fuelType\": \"PETROL\", \"type\": \"CAR\", \"lastAmountPaid\": 0.0, \"lastFuelPrice\": 0.0 },"
+            val duplicateVehicleId = backupJson.encodeToString(
+                fixture.copy(
+                    vehicles = listOf(
+                        vehicle,
+                        vehicle.copy(name = "Dup", registrationNumber = "D-1", fuelType = FuelType.PETROL)
+                    )
+                )
             )
             assertFailsWith<InvalidBackupFileError> {
                 container.backupAndRestoreManager.restore(duplicateVehicleId)
             }
             assertEquals(original, container.backupAndRestoreManager.exportJson())
 
-            val zeroEntryId = v1Fixture.replace("\"id\": 1,", "\"id\": 0,")
+            val duplicateEntryId = backupJson.encodeToString(
+                fixture.copy(
+                    fuelEntries = listOf(
+                        entry,
+                        entry.copy(odometerKm = entry.odometerKm + 100.0)
+                    )
+                )
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(duplicateEntryId)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val zeroEntryId = backupJson.encodeToString(
+                fixture.copy(fuelEntries = listOf(entry.copy(id = 0L)))
+            )
             assertFailsWith<InvalidBackupFileError> {
                 container.backupAndRestoreManager.restore(zeroEntryId)
             }
@@ -314,7 +353,6 @@ class BackupPersistenceTest {
             }
             assertEquals(original, container.backupAndRestoreManager.exportJson())
 
-            val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
             val emptyVehicles = backupJson.encodeToString(fixture.copy(vehicles = emptyList(), fuelEntries = emptyList()))
             assertFailsWith<EmptyRestoreDataError> {
                 container.backupAndRestoreManager.restore(emptyVehicles)

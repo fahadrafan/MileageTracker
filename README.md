@@ -21,22 +21,15 @@ Fuel Garage is intentionally **offline-first** with no accounts, no cloud sync, 
 
 ---
 
-# 🚀 Current Development Status
+# 🚀 Project Status & Documentation
 
-### Implementation: Complete (Android + Shared KMP/CMP + iOS Host)
+Fuel Garage's core offline-first v1.0 feature set (vehicle management, fuel logging, 3-way fuel calculator, chronology validation, dashboard, history, settings, JSON backup/restore, and CSV export) is implemented in a shared **Kotlin Multiplatform + Compose Multiplatform** codebase supporting both **Android** and **iOS**.
 
-- ✅ **Shared KMP/CMP Core (`:shared`)**: Domain models, `MileageCalculator`, `FuelCalculator`, chronology validation, Room KMP persistence, preferences, version 1 JSON backup/restore, CSV export, and shared Compose Material 3 UI.
-- ✅ **Android Host (`:app`)**: Jetpack Compose launcher, Storage Access Framework (SAF) document picker, Android share sheet, and release APK build.
-- ✅ **iOS Host (`iosApp`)**: SwiftUI/Compose Multiplatform host, iOS Files document picker, share sheet, app icon, launch screen, and simulator build.
-- ✅ **Automated Verification**: Unit, persistence, and iOS simulator test suites pass (`:app:testDebugUnitTest`, `:shared:testAndroidHostTest`, `:shared:iosSimulatorArm64Test`).
-
-### Pending (Phase 7 QA & Release Readiness)
-
-- 🚧 **Manual Device & Simulator QA**: Interactive functional regression matrix, Android ↔ iOS file transfer checks, light/dark visual parity, accessibility, and installed-app upgrade checks.
-- 🚧 **Store & Privacy Prep**: Privacy policy, store disclosures, screenshots, and coordinated versioning/release notes.
-- ⏸️ **iOS Signing & TestFlight**: Apple Developer signing, provisioning, physical iPhone install, and TestFlight distribution (deferred).
-
-For the full migration checklist and status, see [docs/IOS_MIGRATION_PLAN.md](docs/IOS_MIGRATION_PLAN.md).
+- **iOS Migration & Release Readiness:** [docs/IOS_MIGRATION_PLAN.md](docs/IOS_MIGRATION_PLAN.md)
+- **Fuel Garage 2.0 (Post-iOS Roadmap):** [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md)
+- **Product Roadmap:** [ROADMAP.md](ROADMAP.md)
+- **Backup & Restore Format:** [docs/backup-restore.md](docs/backup-restore.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -125,7 +118,19 @@ Display: `—`
 - **Dashboard**: Hero mileage card, summary statistics grid, and recent fills.
 - **History**: Odometer-ordered entries with monthly grouping, dynamic entry numbers, and edit/delete actions.
 - **Settings**: Theme (Light/Dark/System), distance unit, fuel unit, currency, JSON backup/restore, and CSV export.
-- **Planned (Post-v1.0)**: Insights screen (charts and trends), History search/filtering, and About screen.
+
+---
+
+# 🔮 Future Ideas (Post-iOS / Fuel Garage 2.0)
+
+Planned enhancements after the iOS migration is stabilized (see [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md) and [ROADMAP.md](ROADMAP.md)):
+
+- **Backup Enhancements**: Timestamped `.zip` backup archives (`backup.json`, `manifest.json`, `attachments/`), scheduled weekly backups, local staging/retry, and combined retention.
+- **UPI App Launch**: Optional Save and Pay Using UPI flow (INR-only).
+- **Receipt Attachments**: Up to 5 optimized images per fuel entry via camera or gallery.
+- **OCR Scanning**: Receipt and odometer value extraction with mandatory user review.
+- **Advanced Google Drive Backup**: Manual and automatic Drive backup/restore management across Android and iOS.
+- **Insights & History**: Insights screen (charts and trends), History search/filtering, and About screen.
 
 ---
 
@@ -139,4 +144,4 @@ This project is currently under active development and not yet released publicly
 
 ---
 
-Built with ❤️ using Kotlin and Jetpack Compose.
+Built with ❤️ using Kotlin Multiplatform and Compose Multiplatform.
