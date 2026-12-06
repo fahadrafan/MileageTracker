@@ -102,6 +102,118 @@ Extend shared BackupData and mappers with gap records and versioned placement re
 
 Planning estimate 27–46 engineering hours, not a commitment; excludes unfinished migration, other roadmap workstreams and unexpected compatibility fixes. Each phase requires review and passing tests before dependent work. Release Android/iOS together only after both pass; no partial platform rollout without approval.
 
+### 9.1 Mandatory instructions for implementation agents
+
+These instructions apply to every human or coding agent implementing this plan, including resumed sessions.
+
+- Read the entire plan, linked roadmap, migration gate evidence and applicable repository instructions before changing code. Do not treat merging this documentation PR as authorisation to implement.
+- At session start, inspect the current branch, checklist, prior commits/PRs and recorded evidence. Reconcile discrepancies; do not assume a checked task remains valid after subsequent changes.
+- Follow the approved phase sequence and dependencies. Do not start dependent implementation until the preceding phase exit checklist is complete and reviewed. Stop at the post-iOS gate until sign-off is recorded.
+- Tick a task by changing `- [ ]` to `- [x]` only when its implementation and applicable verification are complete. Update this document in the same commit or PR as the work; never mark a task complete merely because code was written, a test was planned, or a PR was opened.
+- Leave blocked, skipped, partially implemented or unverified tasks unchecked. Record the reason, remaining work and required evidence. If verification later fails, reopen the checkbox and update the phase status.
+- Record test commands, results, relevant commit/PR links and device evidence in the phase evidence log below. Distinguish automated tests from manual checks; never claim a test ran when it did not. Do not put private user data in evidence.
+- Keep the phase tracker and Section 10 acceptance checklist consistent with the phase tasks. Mark a phase Complete only after all applicable tasks and its exit review pass. Any scope exception requires explicit owner approval recorded in the log; do not silently waive a requirement.
+- At handoff or session end, commit the accurate checklist state, summarize blockers and deviations, and identify the next unchecked task. Do not merge or release without the repository's required review and release approvals.
+
+### 9.2 Implementation progress tracker
+
+Allowed status values: Not started, In progress, Blocked, Complete. The gate blocks implementation until approved; initial statuses below record that no implementation has started.
+
+| Phase | Status | Evidence / blocker |
+|---|---|---|
+| 0 — Architecture validation | Not started | Await Gate 0 sign-off |
+| 1 — Database and repository | Not started | Depends on Phase 0 |
+| 2 — Mileage calculation engine | Not started | Depends on Phase 1 |
+| 3 — Add, edit and history UI | Not started | Depends on Phase 2 |
+| 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
+| 5 — Backup and restore | Not started | Depends on Phase 4 |
+| 6 — Testing and release | Not started | Depends on Phase 5 |
+
+### 9.3 Phase 0 — Architecture validation
+
+- [ ] Verify and link Gate 0 sign-off, accepted shared architecture, Android/iOS builds, physical-device CRUD and migration/backup evidence.
+- [ ] Revalidate current shared source, callers, schemas and supported released versions; establish regression baseline.
+- [ ] Review and approve placement, ordering, insertion, detachment and ambiguity ADR; resolve engineering defaults in Section 11.
+- [ ] Agree roadmap sequencing, schema and backup ownership/version coordination with other workstreams.
+- [ ] Prepare calculation, chronology, migration and backup fixtures and test strategy for both platforms.
+- [ ] Phase exit: record evidence, resolve blocking decisions and obtain review before Phase 1.
+
+### 9.4 Phase 1 — Database and repository
+
+- [ ] Implement shared RefuellingGap domain model, entity, DAO and repository with stable IDs and vehicle isolation.
+- [ ] Implement approved boundary/anchor representation, optional metadata and validation.
+- [ ] Implement atomic combined fuel/gap create, edit, move, detach and delete operations; preserve markers by default and cascade vehicle deletion only as specified.
+- [ ] Add non-destructive Room migration, export and commit schema snapshots; preserve existing records without inferred gaps.
+- [ ] Add migration tests from supported released schemas and repository tests for edge boundaries, cross-vehicle references, duplicate taps, concurrent mutations and anchor changes.
+- [ ] Phase exit: verify persistence and migration tests, record evidence and obtain review.
+
+### 9.5 Phase 2 — Mileage calculation engine
+
+- [ ] Extend the existing shared calculator to consume ordered fuel/gap events; preserve unaffected intervals and reset baseline on gaps.
+- [ ] Implement valid full-to-full intervals with partial purchases, stable IDs/end date and finite positive distance/litres checks.
+- [ ] Preserve arithmetic average, last verified mileage/date and unavailable state; derive recovery state from history.
+- [ ] Correct cost/km for all vehicles using matching verified interval costs/distances; preserve known expenses, purchased litres and agreed observed distance semantics.
+- [ ] Update chart/estimated-mileage and statistics callers; prevent bridging gaps and ensure reactive recomputation on fuel/gap changes.
+- [ ] Implement advisory median anomaly logic (minimum five preceding valid records, deviation strictly greater than 40%, no automatic invalidation).
+- [ ] Test normal, retrospective, overlapping, repeated and edge gaps, invalid intervals, partial fills, multiple vehicles, cost/km fixtures and anomaly threshold boundaries.
+- [ ] Phase exit: pass shared calculation and regression tests; record evidence and obtain review.
+
+### 9.6 Phase 3 — Add, edit and history UI
+
+- [ ] Implement or reuse shared AdditionalInputsSection below primary inputs and above save actions, with inline chevron expansion and no unimplemented controls.
+- [ ] Implement default collapse, edit auto-expansion with existing data, populated indicator, retained draft state, accessibility and hidden-error expansion.
+- [ ] Add optional gap control, conditional reason/notes and explicit before-entry semantics; integrate atomic save.
+- [ ] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
+- [ ] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
+- [ ] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
+- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android/iOS parity; preserve existing primary workflow.
+- [ ] Phase exit: pass workflow tests and record UI evidence/review.
+
+### 9.7 Phase 4 — Dashboard and tooltips
+
+- [ ] Implement reactive per-vehicle dashboard state, last verified date, unavailable em dash and incomplete-history messaging without coverage or permanent banner.
+- [ ] Implement Last Verified Mileage four-colour state matrix and exact tooltip messages from Section 7.
+- [ ] Implement Average Mileage green/grey only, including excluded-interval message when gaps exist.
+- [ ] Implement reusable anchored FGInfoTooltip with pointer, adaptive placement, theme tint, one-open rule, tap/outside dismissal, 10-second timeout and lifecycle cancellation.
+- [ ] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas.
+- [ ] Test both platforms, including recovery without prior verified records, vehicle switching and no false recovery.
+- [ ] Phase exit: pass dashboard tests and record physical-device evidence/review.
+
+### 9.8 Phase 5 — Backup and restore
+
+- [ ] Extend versioned shared backup payload and mappers with gap IDs, placement and optional metadata; coordinate existing JSON/ZIP contracts.
+- [ ] Export a consistent snapshot and validate supported versions, duplicate IDs, references, boundaries and numbers before live mutation.
+- [ ] Restore vehicle/fuel/gap data transactionally with applicable settings/files rollback and preserve ID mapping.
+- [ ] Verify legacy backups restore with empty gaps and new backups round-trip across Android/iOS.
+- [ ] Verify actual released old binaries safely reject unsupported payloads; if not, block incompatible export/release pending approved strategy.
+- [ ] Test corrupt data, unsupported versions, rollback, process death and reactive refresh after restore.
+- [ ] Phase exit: pass compatibility and failure-injection tests; record evidence and obtain review.
+
+### 9.9 Phase 6 — Testing and release
+
+- [ ] Execute and reconcile every Section 10 acceptance and regression item; reopen any failed earlier task.
+- [ ] Run shared and platform regression suites and Android/iOS builds; record commands and results.
+- [ ] Validate core workflows on physical Android and iOS devices, including accessibility, themes, tooltips, migration and backup interchange.
+- [ ] Review data integrity, unresolved blockers and approved deviations; confirm no coverage display, fabricated purchases or unintended feature changes.
+- [ ] Prepare release notes explaining gap recovery, excluded intervals and corrected cost/km.
+- [ ] Obtain required owner/release review and confirm both platforms are ready together; do not release without approval.
+- [ ] Phase exit: record final evidence, complete the tracker and handoff/release status accurately.
+
+### 9.10 Phase evidence and handoff log
+
+Append dated entries as work progresses; no implementation evidence exists yet. Use this template (repeat per phase/session):
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Pending |
+| Tasks completed / reopened | Pending |
+| Commit or PR links | Pending |
+| Tests run and results | Pending |
+| Device / manual evidence | Pending |
+| Blockers / approved deviations | Pending |
+| Next unchecked task | Pending |
+| Exit review / approval | Pending |
+
 ## 10. Acceptance and regression checklist
 
 - [ ] Gate 0 sign-off linked; architecture and placement ADR accepted; no premature implementation.
