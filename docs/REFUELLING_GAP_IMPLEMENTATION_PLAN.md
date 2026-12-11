@@ -1,14 +1,14 @@
 # Fuel Garage — Refuelling Gap implementation plan
 
-**Status:** Requirements agreed; implementation blocked pending iOS migration sign-off.
-**Platforms:** Android and iOS together, shared Kotlin and Compose Multiplatform.
+**Status:** Requirements agreed; Android implementation subject to Android Gate 0 readiness.
+**Platforms:** Android only; retain existing shared Kotlin/Compose structure where practical.
 **Related:** [2.0 roadmap](FUEL_GARAGE_2.0_ROADMAP.md), [iOS migration](IOS_MIGRATION_PLAN.md), [backup and restore](backup-restore.md).
 
 ## 1. Purpose and scope
 
 Allow users to declare missing or uncertain refuelling history without fabricating purchases or invalidating unaffected mileage. Typical cases include forgotten entries, lending a vehicle and servicing. Preserve offline-first operation, existing records, normal entry workflow and shared business rules. No lending/pause mode, estimated missing purchases, coverage percentage (anywhere in UI), maintenance alerts or automatic mechanical diagnosis.
 
-This is a documentation-only plan. Do not begin production code, schema changes or feature implementation branches before Gate 0 in the roadmap is signed off. Link implementation issues/PRs to the existing gate tracking issue (create it if absent); record Android/iOS build, physical-device CRUD, migration and backup evidence. Phase 7 completion was reported by the owner, not independently certified. Rebase the implementation plan against the accepted post-migration baseline and coordinate schema/backup ownership with Workstreams 1, 3 and 5; do not reorder the existing workstreams without approval.
+This is a documentation-only plan. Do not begin production code, schema changes or feature implementation branches before Gate 0 in the roadmap is signed off. Link implementation issues/PRs to the Android readiness tracking issue; record Android build, physical-device CRUD, migration and backup evidence. Phase 7 completion was reported by the owner, not independently certified. Rebase the implementation plan against the accepted current Android baseline and coordinate schema/backup ownership with Workstreams 1, 3 and 5; do not reorder the existing workstreams without approval.
 
 ## 2. Current baseline and impact
 
@@ -26,7 +26,7 @@ On iOS-Migration, shared/src/commonMain/kotlin/com/example/mileagetracker/utils/
 
 ### Additional inputs — shared expandable section
 
-Preserve the current primary fuel inputs, their order and existing save workflow. Below the current inputs (including Full tank) and above the save actions, show a full-width tappable row labelled **Additional inputs** with a right chevron when collapsed and a down chevron when expanded. Expand inline with a smooth layout animation; do not navigate to a separate screen or open a modal. Keep the existing visual style on both platforms.
+Preserve the current primary fuel inputs, their order and existing save workflow. Below the current inputs (including Full tank) and above the save actions, show a full-width tappable row labelled **Additional inputs** with a right chevron when collapsed and a down chevron when expanded. Expand inline with a smooth layout animation; do not navigate to a separate screen or open a modal. Keep the existing visual style on Android.
 
 - New Add Fuel form starts collapsed; optional fields remain off/empty by default. Edit Fuel starts expanded when existing optional data is present, otherwise collapsed. After initialisation respect the user's manual expansion choice.
 - Place Refuelling Gap inside this section; reveal its optional reason and notes only when selected. Future receipt attachments (up to five under the roadmap) and other approved optional inputs reuse the same section. Do not introduce receipt controls before their workstream is implemented.
@@ -39,7 +39,7 @@ Preserve the current primary fuel inputs, their order and existing save workflow
 
 Separate RefuellingGap domain/entity with stable ID, vehicle FK, optional associated fuel entry ID, placement boundary, optional date, optional start/end odometer, nullable reason code and notes. Add DAO/repository and transactional service for combined fuel/gap mutations. Vehicle deletion cascades; fuel-entry deletion must not cascade gaps implicitly. Persist placement independently of optional descriptive metadata.
 
-Proposed engineering default: represent a gap as a break between ordered fuel events, with stable left/right anchors (nullable at timeline edges), and explicit before-entry semantics for an associated entry. Preserve an independent placement when detaching an association. Validate same-vehicle references, finite nonnegative odometers, chronological bounds, start <= end, and stable deterministic ordering. Use existing chronology validation and define a tie-break for equal odometers/dates (stable IDs after chronological keys); never let an equal-odometer ambiguity create a verified interval. For insertions into a marked boundary, retain conservative exclusion until the user clarifies placement or removes the marker. For moved/deleted anchors, preserve the break or require explicit re-placement; never silently bridge missing history. Optional date/odometer metadata cannot override the selected boundary. A standalone gap before any fuel or after the latest fuel must be representable. Define and test these rules before freezing the schema; exact column names and schema version depend on the post-iOS baseline.
+Proposed engineering default: represent a gap as a break between ordered fuel events, with stable left/right anchors (nullable at timeline edges), and explicit before-entry semantics for an associated entry. Preserve an independent placement when detaching an association. Validate same-vehicle references, finite nonnegative odometers, chronological bounds, start <= end, and stable deterministic ordering. Use existing chronology validation and define a tie-break for equal odometers/dates (stable IDs after chronological keys); never let an equal-odometer ambiguity create a verified interval. For insertions into a marked boundary, retain conservative exclusion until the user clarifies placement or removes the marker. For moved/deleted anchors, preserve the break or require explicit re-placement; never silently bridge missing history. Optional date/odometer metadata cannot override the selected boundary. A standalone gap before any fuel or after the latest fuel must be representable. Define and test these rules before freezing the schema; exact column names and schema version depend on the current Android baseline.
 
 Use a non-destructive Room migration with exported schemas and migration fixtures from all supported released versions. Existing records migrate unchanged with no declared gaps. No destructive fallback. Gap notes remain local and part of user-controlled backups.
 
@@ -82,11 +82,11 @@ Amber/blue take precedence even when no prior verified value exists; show em das
 
 Append “Intervals affected by refuelling gaps are excluded.” to the green average message when declared gaps exist. Average never uses amber or blue, even during active recovery. No valid records means grey and em dash.
 
-Visual reference from owner: compact rounded speech bubble with small triangular pointer anchored directly to the tapped i, preferably above it, floating over dashboard without dimming or layout shift. Subtle matching border/tint, adaptive position below if needed, clamp to safe screen edges, fade in/out. Proposed reusable shared component FGInfoTooltip; theme tokens rather than hardcoded colors. Single tap opens, tap again/outside dismisses, opening other tooltip closes previous. Default auto-dismiss 10 seconds; reopen restarts timer; accessibility settings may extend timeout. Dismiss on navigation, vehicle switch or state change; cancel old timers. No auto-open on dashboard load. Accessible label includes metric and state, adequate touch target, screen reader announcement, readable contrast, font scaling, reduced-motion support. Test actual Android and iOS popup placement, safe areas, rotation and dark mode; conceptual design is not a tested native implementation.
+Visual reference from owner: compact rounded speech bubble with small triangular pointer anchored directly to the tapped i, preferably above it, floating over dashboard without dimming or layout shift. Subtle matching border/tint, adaptive position below if needed, clamp to safe screen edges, fade in/out. Proposed reusable shared component FGInfoTooltip; theme tokens rather than hardcoded colors. Single tap opens, tap again/outside dismisses, opening other tooltip closes previous. Default auto-dismiss 10 seconds; reopen restarts timer; accessibility settings may extend timeout. Dismiss on navigation, vehicle switch or state change; cancel old timers. No auto-open on dashboard load. Accessible label includes metric and state, adequate touch target, screen reader announcement, readable contrast, font scaling, reduced-motion support. Test actual Android popup placement, safe areas, rotation and dark mode; conceptual design is not a tested native implementation.
 
 ## 8. Backup, restore and compatibility
 
-Extend shared BackupData and mappers with gap records and versioned placement references. Select next unused payload version after Gate 0 and coordinate with ZIP workstream; do not invent a competing format. Older supported backups restore with empty gaps, preserving all original data. New backups round-trip gaps, associations, optional fields and reasons across platforms. Validate versions before mutation; reject duplicate IDs, dangling/cross-vehicle references, invalid boundaries and malformed numbers. Preserve ID mapping on restore. Restore gaps and fuel/vehicle rows in the same database transaction, with existing settings/files rollback protocol where applicable. Snapshot consistent data during export. New payload must be rejected safely by old apps, not silently stripped; verify against actual released binaries. If old versions accept unknown payload versions, block incompatible export/release until a safe compatibility strategy is approved; cannot retroactively fix installed binaries. Test legacy JSON and any supported ZIP format, corrupt/unsupported data, rollback, and process death. No legacy lossy export in scope.
+Extend shared BackupData and mappers with gap records and versioned placement references. Select next unused payload version after Gate 0 and coordinate with ZIP workstream; do not invent a competing format. Older supported backups restore with empty gaps, preserving all original data. New backups round-trip gaps, associations, optional fields and reasons on Android. Validate versions before mutation; reject duplicate IDs, dangling/cross-vehicle references, invalid boundaries and malformed numbers. Preserve ID mapping on restore. Restore gaps and fuel/vehicle rows in the same database transaction, with existing settings/files rollback protocol where applicable. Snapshot consistent data during export. New payload must be rejected safely by old apps, not silently stripped; verify against actual released binaries. If old versions accept unknown payload versions, block incompatible export/release until a safe compatibility strategy is approved; cannot retroactively fix installed binaries. Test legacy JSON and any supported ZIP format, corrupt/unsupported data, rollback, and process death. No legacy lossy export in scope.
 
 ## 9. Delivery phases (post-gate)
 
@@ -100,7 +100,7 @@ Extend shared BackupData and mappers with gap records and versioned placement re
 | 5 | Backup compatibility and rollback integration | 3–6 h |
 | 6 | Regression, device validation and release notes | 5–8 h |
 
-Planning estimate 27–46 engineering hours, not a commitment; excludes unfinished migration, other roadmap workstreams and unexpected compatibility fixes. Each phase requires review and passing tests before dependent work. Release Android/iOS together only after both pass; no partial platform rollout without approval.
+Planning estimate 27–46 engineering hours, not a commitment; excludes other roadmap workstreams and unexpected compatibility fixes. Each phase requires review and passing tests before dependent work. Release Android only after acceptance tests pass and owner approval.
 
 ### 9.1 Mandatory instructions for implementation agents
 
@@ -108,7 +108,7 @@ These instructions apply to every human or coding agent implementing this plan, 
 
 - Read the entire plan, linked roadmap, migration gate evidence and applicable repository instructions before changing code. Do not treat merging this documentation PR as authorisation to implement.
 - At session start, inspect the current branch, checklist, prior commits/PRs and recorded evidence. Reconcile discrepancies; do not assume a checked task remains valid after subsequent changes.
-- Follow the approved phase sequence and dependencies. Do not start dependent implementation until the preceding phase exit checklist is complete and reviewed. Stop at the post-iOS gate until sign-off is recorded.
+- Follow the approved phase sequence and dependencies. Do not start dependent implementation until the preceding phase exit checklist is complete and reviewed. Stop at the Android readiness gate until sign-off is recorded.
 - Tick a task by changing `- [ ]` to `- [x]` only when its implementation and applicable verification are complete. Update this document in the same commit or PR as the work; never mark a task complete merely because code was written, a test was planned, or a PR was opened.
 - Leave blocked, skipped, partially implemented or unverified tasks unchecked. Record the reason, remaining work and required evidence. If verification later fails, reopen the checkbox and update the phase status.
 - Record test commands, results, relevant commit/PR links and device evidence in the phase evidence log below. Distinguish automated tests from manual checks; never claim a test ran when it did not. Do not put private user data in evidence.
@@ -131,11 +131,11 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 
 ### 9.3 Phase 0 — Architecture validation
 
-- [ ] Verify and link Gate 0 sign-off, accepted shared architecture, Android/iOS builds, physical-device CRUD and migration/backup evidence.
+- [ ] Verify and link Gate 0 sign-off, accepted shared architecture, Android builds, physical-device CRUD and migration/backup evidence.
 - [ ] Revalidate current shared source, callers, schemas and supported released versions; establish regression baseline.
 - [ ] Review and approve placement, ordering, insertion, detachment and ambiguity ADR; resolve engineering defaults in Section 11.
 - [ ] Agree roadmap sequencing, schema and backup ownership/version coordination with other workstreams.
-- [ ] Prepare calculation, chronology, migration and backup fixtures and test strategy for both platforms.
+- [ ] Prepare calculation, chronology, migration and backup fixtures and test strategy for Android.
 - [ ] Phase exit: record evidence, resolve blocking decisions and obtain review before Phase 1.
 
 ### 9.4 Phase 1 — Database and repository
@@ -166,7 +166,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 - [ ] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
 - [ ] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
 - [ ] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
-- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android/iOS parity; preserve existing primary workflow.
+- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow.
 - [ ] Phase exit: pass workflow tests and record UI evidence/review.
 
 ### 9.7 Phase 4 — Dashboard and tooltips
@@ -176,7 +176,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 - [ ] Implement Average Mileage green/grey only, including excluded-interval message when gaps exist.
 - [ ] Implement reusable anchored FGInfoTooltip with pointer, adaptive placement, theme tint, one-open rule, tap/outside dismissal, 10-second timeout and lifecycle cancellation.
 - [ ] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas.
-- [ ] Test both platforms, including recovery without prior verified records, vehicle switching and no false recovery.
+- [ ] Test Android, including recovery without prior verified records, vehicle switching and no false recovery.
 - [ ] Phase exit: pass dashboard tests and record physical-device evidence/review.
 
 ### 9.8 Phase 5 — Backup and restore
@@ -184,7 +184,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 - [ ] Extend versioned shared backup payload and mappers with gap IDs, placement and optional metadata; coordinate existing JSON/ZIP contracts.
 - [ ] Export a consistent snapshot and validate supported versions, duplicate IDs, references, boundaries and numbers before live mutation.
 - [ ] Restore vehicle/fuel/gap data transactionally with applicable settings/files rollback and preserve ID mapping.
-- [ ] Verify legacy backups restore with empty gaps and new backups round-trip across Android/iOS.
+- [ ] Verify legacy backups restore with empty gaps and new backups round-trip across Android.
 - [ ] Verify actual released old binaries safely reject unsupported payloads; if not, block incompatible export/release pending approved strategy.
 - [ ] Test corrupt data, unsupported versions, rollback, process death and reactive refresh after restore.
 - [ ] Phase exit: pass compatibility and failure-injection tests; record evidence and obtain review.
@@ -192,11 +192,11 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 ### 9.9 Phase 6 — Testing and release
 
 - [ ] Execute and reconcile every Section 10 acceptance and regression item; reopen any failed earlier task.
-- [ ] Run shared and platform regression suites and Android/iOS builds; record commands and results.
-- [ ] Validate core workflows on physical Android and iOS devices, including accessibility, themes, tooltips, migration and backup interchange.
+- [ ] Run shared and platform regression suites and Android builds; record commands and results.
+- [ ] Validate core workflows on physical Android devices, including accessibility, themes, tooltips, migration and backup interchange.
 - [ ] Review data integrity, unresolved blockers and approved deviations; confirm no coverage display, fabricated purchases or unintended feature changes.
 - [ ] Prepare release notes explaining gap recovery, excluded intervals and corrected cost/km.
-- [ ] Obtain required owner/release review and confirm both platforms are ready together; do not release without approval.
+- [ ] Obtain required owner/release review and confirm Android is ready; do not release without approval.
 - [ ] Phase exit: record final evidence, complete the tracker and handoff/release status accurately.
 
 ### 9.10 Phase evidence and handoff log
@@ -225,12 +225,12 @@ Append dated entries as work progresses; no implementation evidence exists yet. 
 - [ ] Known expenses, observed distance and verified cost/km match fixtures; no invented purchases or coverage display.
 - [ ] Anomaly detection median and threshold tested; review/mark/continue paths nonblocking; no automatic gap creation.
 - [ ] Both icons match state matrix, including no prior mileage during recovery; average only green/grey; date and em dash correct.
-- [ ] Tooltip pointer, timer, outside tap, one-open rule, lifecycle, accessibility, theme and screen-edge behavior tested on physical Android/iOS.
+- [ ] Tooltip pointer, timer, outside tap, one-open rule, lifecycle, accessibility, theme and screen-edge behavior tested on physical Android.
 - [ ] Reactive dashboard/history update after fuel or gap CRUD and restore, including vehicle switching.
 - [ ] Non-destructive migrations and schema snapshots tested from supported releases; backup round-trip, old restore, old-app rejection and failure injection pass.
-- [ ] Additional inputs defaults collapsed for new entries, auto-expands on edit with optional data, toggles chevrons inline, retains values and shows populated indicator when collapsed; hidden validation errors and anomaly Mark gap action expand the section. Verify accessibility and Android/iOS parity; no future-feature placeholders.
+- [ ] Additional inputs defaults collapsed for new entries, auto-expands on edit with optional data, toggles chevrons inline, retains values and shows populated indicator when collapsed; hidden validation errors and anomaly Mark gap action expand the section. Verify accessibility and Android behaviour; no future-feature placeholders.
 - [ ] Existing fuel form, validation, settings/units, history numbering and unrelated features pass regression.
-- [ ] Release notes explain changed cost/km and gap semantics; both platform builds and device evidence reviewed.
+- [ ] Release notes explain changed cost/km and gap semantics; Android build and device evidence reviewed.
 
 ## 11. Risks and decisions to validate
 
