@@ -1,9 +1,9 @@
-# Fuel Garage 2.0 — Post-iOS Enhancement Roadmap
+# Fuel Garage 2.0 — Android Enhancement Roadmap
 
 > **Status:** Approved scope / planning document  
-> **Implementation gate:** Begin only after the iOS migration is complete, both platforms are stable, and the shared architecture is accepted.  
-> **Platforms:** Android and iOS, with platform-specific implementations behind shared contracts where practical.  
-> **Scope rule:** This document records the agreed feature requirements. It is not authorization to begin implementation before the iOS milestone is complete.
+> **Implementation gate:** Android baseline and data-safety readiness (Gate 0); iOS completion is not required.
+> **Platforms:** Android only for all future features. Existing iOS implementation is frozen and retained.
+> **Scope rule:** Owner decision, 2026-12-11: defer iOS development and distribution due to recurring Apple Developer Program cost. Resume only with explicit owner approval. Preserve existing iOS source and project configuration; avoid unnecessary shared-code breakage, but iOS parity, builds, device testing and release are not gates for Android. This decision supersedes earlier cross-platform requirements and iOS migration dependencies in related plans.
 
 ---
 
@@ -15,7 +15,7 @@ Fuel Garage 2.0 adds practical data protection, easier fuel-entry capture, and s
 - No mandatory Fuel Garage account, Firebase dependency, or application backend.
 - Existing fuel calculations and chronology rules remain the source of truth.
 - No unnecessary redesign of stable screens.
-- Shared business rules and data contracts across Android and iOS; platform APIs remain behind platform-specific adapters.
+- Reuse existing shared business rules and data contracts where practical; new functionality targets Android only.
 - All new features must preserve existing user data and support migration/restore safely.
 
 ### Explicitly excluded
@@ -27,28 +27,28 @@ Fuel Garage 2.0 adds practical data protection, easier fuel-entry capture, and s
 
 ## 2. Delivery order and release gate
 
-The following is the approved order. Some technical foundations may be designed earlier, but feature implementation and release are post-iOS.
+The following is the approved order. Feature implementation and release target Android after Gate 0.
 
 | Order | Workstream | Delivery intent |
 |---|---|---|
-| 0 | iOS migration and stabilization | Complete the existing iOS migration plan first. |
+| 0 | Android baseline readiness | Verify Android build, data safety and regression coverage. |
 | 1 | Backup enhancements | Timestamped archive format, scheduled backup, local staging/queue, Drive upload retry, and combined retention. |
-| 2 | UPI app launch | Separate Save and Pay Using UPI action, INR-only, Android/iOS-specific launch behaviour. |
+| 2 | UPI app launch | Separate Save and Pay Using UPI action, INR-only, Android launch behaviour. |
 | 3 | Receipt attachments | Up to five images per fuel entry, camera and gallery, optimized storage. |
 | 4 | OCR scanning | Receipt and odometer extraction with mandatory user review. |
-| 5 | Advanced Google Drive backup | Complete manual backup/restore and mature automatic Drive management on both platforms. |
+| 5 | Advanced Google Drive backup | Complete manual backup/restore and mature automatic Drive management on Android. |
 
 **Dependency note:** Workstream 1 includes the minimum Drive connection/upload capability required for the agreed weekly Drive backup. Workstream 5 is the later completion of the broader manual + automatic Drive experience, including restore, account lifecycle, conflict/error handling, and user-facing backup management. This separation avoids postponing the selected weekly Drive destination while still keeping the advanced Drive work as the final workstream.
 
-### Refuelling Gap — additional post-iOS enhancement
+### Refuelling Gap — additional Android enhancement
 
 See the [Refuelling Gap implementation plan](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) for agreed requirements, shared calculation changes, dashboard tooltips, migration and acceptance tests. This enhancement is subject to the same Gate 0 tracking issue and implementation prohibition as Workstreams 1–5. Its relative delivery order remains to be agreed; coordinate schema and backup changes with Workstreams 1, 3 and 5. The advisory entry-time anomaly suggestion is limited to missing-refuelling review, not the excluded maintenance or efficiency-drop alerts. The plan explicitly corrects cost/km for all vehicles while preserving the arithmetic verified-mileage average.
 
 ### Shared Add Fuel / Edit Fuel layout
 
-All optional additional data inputs must use a single reusable inline **Additional inputs** section below the existing primary inputs and above save actions. The row shows a right chevron when collapsed and a down chevron when expanded. New forms default collapsed; edit forms with existing optional data initially expand. Preserve entered values on collapse, show a subtle populated indicator, and expand to reveal optional validation errors. Use accessible shared Compose Multiplatform UI, smooth expansion and identical Android/iOS behaviour. Preserve the existing primary form layout.
+All optional additional data inputs must use a single reusable inline **Additional inputs** section below the existing primary inputs and above save actions. The row shows a right chevron when collapsed and a down chevron when expanded. New forms default collapsed; edit forms with existing optional data initially expand. Preserve entered values on collapse, show a subtle populated indicator, and expand to reveal optional validation errors. Use accessible shared Compose Multiplatform UI, smooth expansion and consistent Android behaviour. Preserve the existing primary form layout.
 
-Refuelling Gap (including conditional reason/notes) and receipt attachments belong inside this section. Receipt OCR is part of attachment controls; odometer OCR remains beside the odometer input; UPI remains in the save action area. Whichever relevant workstream lands first establishes the reusable section; later workstreams extend it rather than create separate panels. Do not expose controls for unimplemented features. See the detailed Refuelling Gap plan for state and interaction acceptance criteria. Each relevant workstream must test collapse/expand, retained data, edit initial state, validation, accessibility and platform parity.
+Refuelling Gap (including conditional reason/notes) and receipt attachments belong inside this section. Receipt OCR is part of attachment controls; odometer OCR remains beside the odometer input; UPI remains in the save action area. Whichever relevant workstream lands first establishes the reusable section; later workstreams extend it rather than create separate panels. Do not expose controls for unimplemented features. See the detailed Refuelling Gap plan for state and interaction acceptance criteria. Each relevant workstream must test collapse/expand, retained data, edit initial state, validation, accessibility and Android behaviour.
 
 ## 3. Current repository baseline and constraints
 
@@ -71,10 +71,10 @@ The plan was reviewed against the current repository documentation and implement
 
 1. Do not replace or duplicate the existing mileage engine. Shared code must continue to use the established mileage calculation semantics.
 2. Do not bypass existing fuel-entry validation or odometer chronology validation when data comes from UPI-assisted entry, attachments, or OCR.
-3. Do not introduce destructive database migration as a shortcut. Resolve the existing schema-export/migration concerns in the iOS migration work before adding attachment tables or other persistent fields.
+3. Do not introduce destructive database migration as a shortcut. Resolve the existing schema-export/migration concerns against the current Android baseline before adding attachment tables or other persistent fields.
 4. Preserve compatibility with existing JSON backup version 1. Existing users must be able to restore legacy JSON backups after the new archive format is introduced.
 5. Keep file storage, camera, gallery, payment launching, background scheduling, OCR engines, and cloud-provider SDKs behind platform-specific interfaces.
-6. Do not assume that Android background scheduling, iOS background execution, or payment-app discovery behave identically.
+6. Respect Android background scheduling and payment-app discovery limitations.
 
 ## 4. Workstream 1 — Backup enhancements
 
@@ -113,7 +113,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 
 - Use the exact lowercase prefix `fuel_garage_backup_`.
 - Use `yyyyMMddHHmm` for the timestamp.
-- Use the device's local time zone for the human-readable filename unless implementation review identifies a cross-platform collision/ordering concern; record the final rule in tests and documentation.
+- Use the device's local time zone for the human-readable filename unless implementation review identifies a timestamp collision/ordering concern; record the final rule in tests and documentation.
 - The manifest must store an unambiguous timestamp (including UTC offset or UTC instant), independently of the filename.
 - Handle two backups created in the same minute without overwriting either archive (for example, a deterministic collision suffix).
 - Use `.zip` for the archive extension. Keep `backup.json` as the JSON payload inside the ZIP.
@@ -123,7 +123,6 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - Persist the last successful scheduled backup time and pending upload state.
 - Treat seven days as the due interval, not as a promise that the OS will execute at an exact wall-clock minute.
 - Android: use WorkManager with network constraints and retry/backoff.
-- iOS: use the platform background task mechanism where permitted. iOS may defer background execution; therefore, also check whether a backup is due when the app next becomes active.
 - On a due run, generate a consistent archive locally first, then enqueue/upload it to Drive.
 - Retry transient network/service failures automatically.
 - If authorization expires or access is revoked, retain the local pending archive and request user action to reconnect; do not spin indefinitely or discard the archive.
@@ -147,8 +146,8 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - Restore must stage and validate all data/files before changing the live database.
 - Preserve replace-style restore semantics and transaction safety for database records.
 - Define recovery behaviour for failures that occur while restoring files and database data; database and attachment state must not be left partially replaced.
-- Settings are currently stored separately from Room. The cross-platform restore design must explicitly handle failure between data restore and settings restore rather than assuming one transaction covers both.
-- Test old JSON → new app restore, new ZIP → Android restore, and new ZIP → iOS restore.
+- Settings are currently stored separately from Room. The Android restore design must explicitly handle failure between data restore and settings restore rather than assuming one transaction covers both.
+- Test old JSON → new app restore, new ZIP → Android round-trip restore.
 
 ### 4.7 Acceptance criteria
 
@@ -161,7 +160,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - [ ] Successful uploads are idempotent.
 - [ ] Combined weekly/manual Drive history retains the latest three successful backups.
 - [ ] Retention never deletes a pending or only recoverable copy.
-- [ ] Android and iOS can restore the same archive.
+- [ ] Android can restore the archive without data loss.
 - [ ] Restore failures leave existing user data recoverable.
 
 ## 5. Workstream 2 — UPI app launch
@@ -179,8 +178,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 ### 5.2 Platform behaviour
 
 - Android: implement the supported UPI intent/deep-link launch and allow Android to present compatible installed payment handlers where supported.
-- iOS: implement a platform-appropriate UPI URL/deep-link handoff. Do not promise an Android-identical installed-app chooser; validate the supported iOS handoff and fallback behaviour during implementation.
-- Keep payment launch behind a shared payment-launch contract with platform-specific implementations.
+- Keep payment launch behind a shared payment-launch contract with an Android implementation.
 - No Fuel Garage payment processing, merchant settlement, payment credentials, or payment verification is in scope.
 
 ### 5.3 Data integrity and edge cases
@@ -201,7 +199,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - [ ] Existing validation and chronology checks still apply.
 - [ ] No compatible app / launch failure leaves the saved entry intact and displays an accurate message.
 - [ ] Returning from or cancelling the payment app does not create a duplicate entry or imply payment success.
-- [ ] Android and iOS behaviour is documented and tested independently.
+- [ ] Android behaviour is documented and tested.
 
 ## 6. Workstream 3 — Receipt and image attachments
 
@@ -234,7 +232,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 
 ### 6.4 Database and migration work
 
-- Introduce attachment metadata only after the iOS migration's database strategy and non-destructive migration requirements are settled.
+- Introduce attachment metadata only after the current Android database strategy and non-destructive migration requirements are settled.
 - Define foreign-key/cascade behaviour and file cleanup ordering.
 - Add schema snapshots and explicit migration tests before shipping any schema change.
 - Ensure Android upgrades preserve existing vehicles and fuel entries.
@@ -242,7 +240,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 ### 6.5 Acceptance criteria
 
 - [ ] A fuel entry accepts up to five images.
-- [ ] Camera and gallery/photo-library paths work on both platforms.
+- [ ] Camera and gallery/photo-library paths work on Android.
 - [ ] Images remain available after app restart.
 - [ ] Images can be previewed and removed.
 - [ ] Fuel-entry deletion removes associated files without orphaning records.
@@ -283,7 +281,7 @@ Users may scan a newly captured image or choose an existing image from the galle
 
 - Prefer an on-device OCR implementation to support the app's offline-first/privacy approach.
 - Evaluate Google ML Kit for text recognition as the initial candidate.
-- Keep OCR behind a shared interface. The final engine may differ by platform (for example, ML Kit on Android and a validated iOS-native/on-device option) if that produces a more reliable and maintainable cross-platform implementation.
+- Use an Android on-device OCR engine behind a small interface where useful.
 - Do not make a common business/domain module depend directly on Android ML Kit, UIKit, or other platform APIs.
 - Receipt parsing is a separate layer from raw text recognition; OCR text must not be treated as structured truth.
 - Tesseract is an alternative only if evaluation shows it better meets offline, language, size, accuracy, and maintenance requirements.
@@ -318,7 +316,7 @@ Users may scan a newly captured image or choose an existing image from the galle
 - Keep OAuth tokens in platform-appropriate secure storage; never place credentials or tokens in backup archives or logs.
 - Handle sign-out, revoked permissions, expired credentials, account switching, and unavailable Drive service.
 - Explain what is uploaded and when. Do not upload user data before the user enables/connects the feature.
-- Select the Drive storage model and OAuth scopes during implementation design, comparing user-visible Drive files/folder access with app-managed backup storage. The choice must support the agreed manual restore/discovery experience and least-privilege access on both platforms.
+- Select the Drive storage model and OAuth scopes during implementation design, comparing user-visible Drive files/folder access with app-managed backup storage. The choice must support the agreed manual restore/discovery experience and least-privilege access on Android.
 
 ### 8.3 Manual and automatic operations
 
@@ -327,12 +325,11 @@ Users may scan a newly captured image or choose an existing image from the galle
 - Automatic backup: scheduler creates a local archive and uploads it when platform background execution and network/authentication conditions permit.
 - Retry transient failures and preserve pending local archives.
 - Provide last-successful-backup time, pending upload state, and reconnection/error guidance.
-- iOS background execution is OS-scheduled and cannot guarantee an exact run time every seven days. The app must run a due-backup check when opened/resumed, in addition to requesting permitted background execution.
 - Retention is applied only to verified successful cloud backups; pending local copies are protected.
 
 ### 8.4 Acceptance criteria
 
-- [ ] User can connect/disconnect Drive on both platforms.
+- [ ] User can connect/disconnect Drive on Android.
 - [ ] Manual ZIP backup upload works.
 - [ ] User can select and restore a Drive backup.
 - [ ] Automatic weekly Drive backup works within platform scheduling limits.
@@ -343,9 +340,9 @@ Users may scan a newly captured image or choose an existing image from the galle
 - [ ] No Drive access is required for core offline fuel tracking.
 - [ ] Privacy disclosures and in-app copy accurately describe Drive data handling.
 
-## 9. Cross-platform architecture guidance
+## 9. Android architecture guidance
 
-The iOS migration plan is the architectural prerequisite. This roadmap does not mandate moving every platform API into common code.
+Retain the existing multiplatform structure where practical; Android is the only active target. Do not require new iOS adapters or parity work.
 
 ### Shared responsibilities (target)
 
@@ -356,16 +353,16 @@ The iOS migration plan is the architectural prerequisite. This roadmap does not 
 - OCR result models and field mapping/review rules.
 - Shared tests and backup fixtures.
 
-### Platform-specific responsibilities
+### Android responsibilities
 
-| Capability | Android implementation | iOS implementation |
-|---|---|---|
-| Camera/gallery | Android camera/photo picker APIs | AVFoundation/Photos or approved system pickers |
-| Private file storage | App files directory | App sandbox |
-| Background work | WorkManager | BackgroundTasks / app-resume due checks |
-| Payment handoff | UPI intent/deep-link handlers | Supported UPI URL/deep-link handoff |
-| OCR engine | ML Kit candidate | Validated iOS on-device OCR engine |
-| Google authorization | Google OAuth/Drive integration | Google OAuth/Drive integration with iOS redirect handling |
+| Capability | Android implementation |
+|---|---|
+| Camera/gallery | Android camera/photo picker APIs |
+| Private file storage | App files directory |
+| Background work | WorkManager and app-resume due checks |
+| Payment handoff | UPI intent/deep-link handlers |
+| OCR engine | On-device ML Kit candidate |
+| Google authorization | Google OAuth/Drive integration |
 
 ### Suggested contracts (names illustrative, not a required API)
 
@@ -376,7 +373,7 @@ The iOS migration plan is the architectural prerequisite. This roadmap does not 
 - `CloudBackupProvider`: list, upload, download, and delete backup archives.
 - `BackupScheduler`: platform-specific scheduling and due-work execution.
 
-Keep these interfaces small. Do not create abstractions that have no second implementation or clear cross-platform benefit.
+Keep these interfaces small. Do not create abstractions that have no second implementation or clear maintainability benefit.
 
 ## 10. Testing strategy
 
@@ -387,7 +384,7 @@ Keep these interfaces small. Do not create abstractions that have no second impl
 - Odometer chronology hard blocks and soft warnings.
 - Existing JSON backup v1 export/import fixtures.
 - Replace-style restore and invalid/unsupported backup handling.
-- Existing Android database upgrade path and iOS shared-data behaviour.
+- Existing Android database upgrade path and shared-code behaviour used by Android.
 
 ### Feature tests
 
@@ -397,22 +394,21 @@ Keep these interfaces small. Do not create abstractions that have no second impl
 - UPI INR/non-INR gating, save-before-launch order, invalid fuel data, no installed app, launch failure, user cancellation, and duplicate tap protection.
 - Attachment count limit, compression, permission denial, process interruption, entry deletion, and backup/restore.
 - OCR extraction fixtures for varied receipts, Indian numeric formats, low-confidence values, wrong dashboard readings, and mandatory review.
-- Cross-platform archive interoperability: create on Android and restore on iOS; create on iOS and restore on Android.
+- Android archive interoperability across supported Android versions and devices.
 
 ### Device testing
 
 - Android physical devices across supported Android versions.
-- Physical iPhone(s), not simulator-only validation, for camera, photo access, UPI handoff, Drive OAuth, and background scheduling.
 - Test low storage, no network, revoked permissions, app force-close/relaunch, and interrupted uploads/restores.
 
 ## 11. Delivery gates
 
-A workstream is not complete when code compiles alone. It must meet the acceptance criteria, preserve existing data, and pass cross-platform regression tests.
+A workstream is not complete when code compiles alone. It must meet the acceptance criteria, preserve existing data, and pass Android regression tests.
 
-1. **Gate 0 — iOS stable:** iOS migration plan's definition of done is met; shared architecture and persistence strategy are documented.
+1. **Gate 0 — Android ready:** Android baseline build, core CRUD, migration and backup regression evidence reviewed; persistence strategy documented.
 2. **Gate 1 — Backup foundation:** legacy JSON compatibility, ZIP archive validation, safe local staging, and weekly Drive retry are tested.
 3. **Gate 2 — UPI:** save-before-launch semantics and platform-specific fallbacks are tested.
-4. **Gate 3 — Attachments:** database migrations, file lifecycle, and cross-platform archive restore are verified.
+4. **Gate 3 — Attachments:** database migrations, file lifecycle, and Android archive restore are verified.
 5. **Gate 4 — OCR:** real-world sample accuracy and mandatory review are accepted.
 6. **Gate 5 — Advanced Drive:** manual upload/restore, automatic operation, retention, OAuth lifecycle, and privacy behaviour are complete.
 
@@ -420,22 +416,21 @@ Do not start the next workstream if a data-loss or restore-integrity issue remai
 
 ## 12. Open implementation decisions (defer until the relevant workstream)
 
-These are technical choices to validate against current platform APIs and the completed iOS architecture; they do not change the approved product scope:
+These are technical choices to validate against current platform APIs and the current Android architecture; they do not change the approved product scope:
 
 - Exact Google Drive storage model and least-privilege OAuth scopes that support both automatic upload and user-driven restore.
 - How the timestamp filename resolves same-minute collisions and how local time is represented across devices.
 - Local staging cleanup after verified cloud upload, while ensuring no sole recoverable copy is deleted.
 - Final image compression thresholds and whether byte-identical originals are needed. Current scope retains the scanned image as an attachment but allows storage optimization.
-- Exact iOS UPI deep-link/return behaviour and whether a chooser-like experience is available; do not claim parity until verified.
-- Final OCR engine per platform and confidence thresholds, based on sample testing.
-- Final effort/schedule estimates after the iOS migration is complete and the shared architecture is known.
+- Final Android OCR engine and confidence thresholds, based on sample testing.
+- Final effort/schedule estimates against the current Android baseline.
 
 ## 13. Definition of done for Fuel Garage 2.0
 
-- [ ] All approved workstreams are delivered on Android and iOS.
+- [ ] All approved workstreams are delivered on Android.
 - [ ] Existing users' data survives all database and file migrations.
 - [ ] Existing JSON v1 backups remain restorable.
-- [ ] New ZIP archives are portable between Android and iOS.
+- [ ] New ZIP archives are portable between supported Android devices.
 - [ ] Weekly backups are staged safely and retried when possible.
 - [ ] Combined cloud retention keeps the latest three successful backups.
 - [ ] UPI launch is INR-only, saves before handoff, and never implies payment verification.
@@ -444,11 +439,11 @@ These are technical choices to validate against current platform APIs and the co
 - [ ] Existing mileage and chronology logic remains unchanged and authoritative.
 - [ ] Offline fuel tracking remains fully functional without Drive authorization.
 - [ ] Privacy disclosures reflect camera, photo, OCR, and Google Drive behaviour.
-- [ ] Automated tests and physical-device regression tests pass on both platforms.
+- [ ] Automated tests and physical-device regression tests pass on Android.
 
 ---
 
-**Planning note:** The earlier Android-oriented effort estimate should not be treated as a delivery estimate for this cross-platform scope. Re-estimate each workstream after the iOS migration is stable and the actual shared/platform-specific boundaries are known.
+**Planning note:** Re-estimate each workstream against the current Android baseline; exclude iOS implementation and release effort.
 
 ---
 
@@ -464,7 +459,7 @@ The workstreams have the following non-overlapping ownership:
 |---|---|---|
 | ZIP format, manifest, checksums and validation | Owns the canonical format and validator | Reuses; does not create another format |
 | Local archive staging and pending-upload queue | Owns local staging and retryable upload foundation | Reuses and hardens lifecycle/account management |
-| Weekly scheduled Drive upload | Owns minimum viable weekly upload and retry | Owns final cross-platform operational maturity |
+| Weekly scheduled Drive upload | Owns minimum viable weekly upload and retry | Owns final Android operational maturity |
 | Manual Drive backup upload | Not in scope | Owns |
 | Browse/list/download/restore from Drive | Not in scope | Owns |
 | Drive connect/disconnect, account switching and full OAuth lifecycle UI | Only the minimum authorization needed for weekly upload | Owns complete lifecycle and management UX |
@@ -472,17 +467,12 @@ The workstreams have the following non-overlapping ownership:
 
 There must be one shared archive implementation, one upload queue/state model, and one retention policy. Workstream 5 must extend or complete Workstream 1 rather than reimplement it. Any new abstraction or replacement requires an architecture decision record and migration tests.
 
-### 14.2 Post-iOS implementation gate and project tracking
+### 14.2 Android implementation gate and project tracking
 
-The post-iOS gate is a hard project-level dependency, not merely a roadmap note.
-
-- Create and keep a GitHub tracking issue titled **"Fuel Garage 2.0 implementation gate — wait for iOS migration sign-off"** open until Gate 0 is accepted.
-- Link every Fuel Garage 2.0 implementation issue and PR to that tracking issue.
-- Label those issues/PRs as post-iOS / blocked-by-iOS-migration where repository labels are available.
-- No feature implementation branch, implementation PR, or release work for Workstreams 1–5 may begin before Gate 0 is explicitly checked off in the tracking issue.
-- Architecture research, compatibility checks, test-fixture planning and documentation may happen earlier, but must not introduce production feature code or schema changes.
-- Gate 0 sign-off requires the iOS migration definition of done, working Android and iOS builds, accepted shared architecture/persistence decisions, bidirectional legacy backup compatibility tests, and physical-device validation of core local CRUD.
-- The roadmap owner must update the tracking issue with links to test evidence and the accepted architecture decisions before unblocking Workstream 1.
+- Supersede the former iOS sign-off dependency. Update any existing gate tracking issue and remove obsolete blocked-by-iOS labels before implementation.
+- Link implementation issues and PRs to Android Gate 0 evidence: current Android build, core CRUD, migration and backup regression tests, and accepted persistence boundaries.
+- Owner sign-off on Android readiness is required; no iOS completion or Apple membership is required.
+- Agents must tick acceptance checkboxes only after completing and verifying the corresponding work; record evidence in the relevant PR.
 
 ### 14.3 ZIP package limits, manifest and integrity
 
@@ -531,7 +521,7 @@ A restore is a staged replacement operation. It must never start mutating live d
 
 Crash recovery on next launch must inspect an unfinished journal and either complete a provably safe commit or roll back to the previous complete state. Do not guess. Add failure-injection tests at every boundary, including process termination between file promotion and settings application.
 
-The same logical protocol must be implemented on Android and iOS, using platform-specific atomic file operations where needed. Document any filesystem guarantee that differs by platform.
+Implement the protocol on Android using appropriate atomic file operations and document filesystem guarantees.
 
 ### 14.5 Attachment lifecycle and storage limits
 
@@ -546,7 +536,7 @@ The same logical protocol must be implemented on Android and iOS, using platform
 
 ### 14.6 Backup scheduling, retention and pending-queue limits
 
-- Seven days is a due interval, not an exact execution guarantee. Android WorkManager and iOS BackgroundTasks are best-effort; check for due work on app launch/resume on both platforms.
+- Seven days is a due interval, not an exact execution guarantee. Android WorkManager is best-effort; check for due work on app launch/resume on Android.
 - A scheduled run creates one immutable archive and stable backup operation ID before upload. Retries reuse that archive and ID; they must not regenerate different contents under the same operation ID.
 - A Drive upload counts as successful only after the provider confirms completion and the uploaded object is re-read or otherwise integrity-verified against the manifest.
 - Retention deletes only older cloud backups after a newer upload is confirmed and verified. Manual and scheduled backups share one ordered pool of the latest three successful cloud backups.
@@ -568,12 +558,12 @@ Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip
 - If the process dies after save but before launch, retain the saved entry and show a recoverable "Entry saved; payment app was not opened" state. Do not automatically launch payment on restart without a fresh user action.
 - If the process dies after launch, returning to the app must not repeat the save or infer payment status.
 - UI must state that Fuel Garage only opens an external UPI app; it cannot confirm, track or guarantee payment. No payment-success state, receipt status or paid marker is introduced.
-- Test cancellation, back navigation, app switching, duplicate taps, process death at each handoff boundary, and launch failure independently on Android and iOS.
+- Test cancellation, back navigation, app switching, duplicate taps, process death at each handoff boundary, and launch failure on Android.
 
 ### 14.9 OCR confidence, parsing and fallback
 
 - OCR output is a candidate, never a saved value. Mandatory review remains in force regardless of confidence.
-- Use field-level confidence where the platform engine exposes a calibrated score. A candidate below 0.85 is marked **Uncertain**; missing, malformed or ambiguous candidates remain blank. Do not compare uncalibrated confidence scores across different platform engines as if they were equivalent.
+- Use field-level confidence where the platform engine exposes a calibrated score. A candidate below 0.85 is marked **Uncertain**; missing, malformed or ambiguous candidates remain blank. Do not treat uncalibrated confidence scores as probabilities.
 - If the OCR engine does not provide a reliable confidence score, use parser validation and mark the result **Review carefully** rather than inventing a numeric confidence.
 - Numeric parsing must be locale-aware but conservative. Recognize tested Indian formats (for example, `1,234.56` and `1.234,56` only when context makes the convention unambiguous). If separators are ambiguous, leave the field blank and show the raw OCR text for manual entry.
 - Do not infer a missing decimal point, quantity, date or odometer digit. Never auto-correct a plausible but uncertain number without showing the original candidate.
@@ -587,10 +577,10 @@ Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip
 
 - Approved module/source-set diagram and explicit shared-versus-platform ownership for every capability in Section 9.
 - Accepted contracts and data models for archive, attachment, payment launch, OCR and cloud backup.
-- A working Android and iOS proof-of-concept for the selected persistence and file-storage boundaries.
+- A working Android proof-of-concept for the selected persistence and file-storage boundaries.
 - Documented database schema export and non-destructive migration plan, with migration tests from every supported released schema.
-- Demonstrated cross-platform serialization fixtures and bidirectional restore test plan.
-- Documented platform scheduling, OAuth, UPI and OCR limitations; no parity assumption without a device test.
+- Demonstrated serialization fixtures and Android restore test plan.
+- Documented platform scheduling, OAuth, UPI and OCR limitations; validate on Android devices.
 - Architecture decision record(s), owners, unresolved decisions and acceptance evidence linked from the Gate 0 tracking issue.
 
 ### 14.11 Room schema export prerequisite
