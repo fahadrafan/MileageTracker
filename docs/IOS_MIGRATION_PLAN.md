@@ -1,5 +1,8 @@
 # Fuel Garage — iOS / Kotlin Multiplatform Migration Plan
 
+> **Paused — owner decision (2026-12-11):** This plan is retained as historical and future reference only. Existing iOS implementation is frozen; do not resume migration, new features, signing or distribution without explicit owner approval. Android development is not blocked by any milestone in this plan. See [Android roadmap](FUEL_GARAGE_2.0_ROADMAP.md).
+
+
 **Status:** Proposed — architecture and sequencing plan only  
 **Repository:** `fahadrafan/MileageTracker`  
 **Target platforms:** Android and iOS  
