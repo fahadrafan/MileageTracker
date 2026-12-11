@@ -1,93 +1,232 @@
 // !$*UTF8*$!
 {
-    archiveVersion = 1;
-    classes = {};
-    objectVersion = 56;
-    objects = {
-        98F54143AB4E86B28C3AFEE0 /* Project */ = {
-            isa = PBXProject;
-            buildConfigurationList = 512EB3CA4C71A8582DF23EB7;
-            compatibilityVersion = "Xcode 14.0";
-            developmentRegion = en;
-            knownRegions = (en, Base);
-            mainGroup = DC76E9F0C0006E8F919E0C51;
-            productRefGroup = FBDC4F23F93125BBEEAE800C;
-            projectDirPath = "";
-            projectRoot = "";
-            targets = (7D1043473D55BFA90E8530D3);
-        };
-        DC76E9F0C0006E8F919E0C51 = {isa = PBXGroup; children = (49DAB5697B6433548A8DCB4B, 603D80021DB14998BBAA6823, 603D80021DB14998BBAA6826, FBDC4F23F93125BBEEAE800C); sourceTree = "<group>"; };
-        FBDC4F23F93125BBEEAE800C = {isa = PBXGroup; name = Products; children = (38A007151ABE87CC01A5B6E9); sourceTree = "<group>"; };
-        49DAB5697B6433548A8DCB4B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelGarageApp.swift; sourceTree = "<group>"; };
-        38A007151ABE87CC01A5B6E9 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = FuelGarage.app; sourceTree = BUILT_PRODUCTS_DIR; };
-        15186B3AF8B1172E7A6727DE = {isa = PBXBuildFile; fileRef = 49DAB5697B6433548A8DCB4B; };
-        603D80021DB14998BBAA6823 = {isa = PBXFileReference; lastKnownFileType = folder; name = font; path = ../shared/src/androidMain/res/font; sourceTree = "<group>"; };
-        603D80021DB14998BBAA6824 = {isa = PBXBuildFile; fileRef = 603D80021DB14998BBAA6823; };
-        603D80021DB14998BBAA6825 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (603D80021DB14998BBAA6824, 603D80021DB14998BBAA6827); runOnlyForDeploymentPostprocessing = 0; };
-        603D80021DB14998BBAA6826 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-        603D80021DB14998BBAA6827 = {isa = PBXBuildFile; fileRef = 603D80021DB14998BBAA6826; };
-        7D1043473D55BFA90E8530D3 /* FuelGarage */ = {
-            isa = PBXNativeTarget;
-            buildConfigurationList = 8A8642C6B28662881237D956;
-            buildPhases = (A836FA31B6D3FB6344DBD74D, BCE16DD0260827ECF338C787, 603D80021DB14998BBAA6825);
-            buildRules = ();
-            dependencies = ();
-            name = FuelGarage;
-            productName = FuelGarage;
-            productReference = 38A007151ABE87CC01A5B6E9;
-            productType = "com.apple.product-type.application";
-        };
-        A836FA31B6D3FB6344DBD74D = {
-            isa = PBXShellScriptBuildPhase;
-            alwaysOutOfDate = 1;
-            buildActionMask = 2147483647;
-            files = ();
-            inputPaths = ();
-            name = "Build shared Kotlin framework";
-            outputPaths = ();
-            runOnlyForDeploymentPostprocessing = 0;
-            shellPath = /bin/sh;
-            shellScript = "set -eu\ncd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
-        };
-        BCE16DD0260827ECF338C787 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (15186B3AF8B1172E7A6727DE); runOnlyForDeploymentPostprocessing = 0; };
-        512EB3CA4C71A8582DF23EB7 = {isa = XCConfigurationList; buildConfigurations = (D08DD63EED508AD30D0CB0B4, 811CB99F7A296F7846C18A7F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-        8A8642C6B28662881237D956 = {isa = XCConfigurationList; buildConfigurations = (E9B2E96ABC5F6856F2BE79CF, 5A8C91857F674E16E2724F47); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-        D08DD63EED508AD30D0CB0B4 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.2; }; };
-        E9B2E96ABC5F6856F2BE79CF = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
-            ENABLE_USER_SCRIPT_SANDBOXING = NO;
-            PRODUCT_NAME = "$(TARGET_NAME)";
-            ALWAYS_SEARCH_USER_PATHS = NO;
-            CLANG_ENABLE_MODULES = YES;
-            FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
-            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared, "-lsqlite3");
-            GENERATE_INFOPLIST_FILE = YES;
-            INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
-            INFOPLIST_FILE = Info.plist;
-            INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            MARKETING_VERSION = 1.0;
-            CURRENT_PROJECT_VERSION = 1;
-            PRODUCT_BUNDLE_IDENTIFIER = com.example.mileagetracker.ios;
-            TARGETED_DEVICE_FAMILY = "1,2";
-        }; };
-        811CB99F7A296F7846C18A7F = {isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.2; }; };
-        5A8C91857F674E16E2724F47 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
-            ENABLE_USER_SCRIPT_SANDBOXING = NO;
-            PRODUCT_NAME = "$(TARGET_NAME)";
-            ALWAYS_SEARCH_USER_PATHS = NO;
-            CLANG_ENABLE_MODULES = YES;
-            FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
-            OTHER_LDFLAGS = ("$(inherited)", "-framework", shared, "-lsqlite3");
-            GENERATE_INFOPLIST_FILE = YES;
-            INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
-            INFOPLIST_FILE = Info.plist;
-            INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            MARKETING_VERSION = 1.0;
-            CURRENT_PROJECT_VERSION = 1;
-            PRODUCT_BUNDLE_IDENTIFIER = com.example.mileagetracker.ios;
-            TARGETED_DEVICE_FAMILY = "1,2";
-        }; };
-    };
-    rootObject = 98F54143AB4E86B28C3AFEE0;
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		15186B3AF8B1172E7A6727DE /* FuelGarageApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DAB5697B6433548A8DCB4B /* FuelGarageApp.swift */; };
+		603D80021DB14998BBAA6824 /* font in Resources */ = {isa = PBXBuildFile; fileRef = 603D80021DB14998BBAA6823 /* font */; };
+		603D80021DB14998BBAA6827 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 603D80021DB14998BBAA6826 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		38A007151ABE87CC01A5B6E9 /* FuelGarage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = FuelGarage.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		49DAB5697B6433548A8DCB4B /* FuelGarageApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelGarageApp.swift; sourceTree = "<group>"; };
+		603D80021DB14998BBAA6823 /* font */ = {isa = PBXFileReference; lastKnownFileType = folder; name = font; path = ../shared/src/androidMain/res/font; sourceTree = "<group>"; };
+		603D80021DB14998BBAA6826 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXGroup;
+			children = (
+				49DAB5697B6433548A8DCB4B /* FuelGarageApp.swift */,
+				603D80021DB14998BBAA6823 /* font */,
+				603D80021DB14998BBAA6826 /* Assets.xcassets */,
+				FBDC4F23F93125BBEEAE800C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				38A007151ABE87CC01A5B6E9 /* FuelGarage.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7D1043473D55BFA90E8530D3 /* FuelGarage */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8A8642C6B28662881237D956 /* Build configuration list for PBXNativeTarget "FuelGarage" */;
+			buildPhases = (
+				A836FA31B6D3FB6344DBD74D /* Build shared Kotlin framework */,
+				BCE16DD0260827ECF338C787 /* Sources */,
+				603D80021DB14998BBAA6825 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FuelGarage;
+			productName = FuelGarage;
+			productReference = 38A007151ABE87CC01A5B6E9 /* FuelGarage.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 512EB3CA4C71A8582DF23EB7 /* Build configuration list for PBXProject "FuelGarage" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7D1043473D55BFA90E8530D3 /* FuelGarage */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		603D80021DB14998BBAA6825 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				603D80021DB14998BBAA6824 /* font in Resources */,
+				603D80021DB14998BBAA6827 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A836FA31B6D3FB6344DBD74D /* Build shared Kotlin framework */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build shared Kotlin framework";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\ncd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BCE16DD0260827ECF338C787 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				15186B3AF8B1172E7A6727DE /* FuelGarageApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5A8C91857F674E16E2724F47 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = U4RGV8K635;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					shared,
+					"-lsqlite3",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = in.fahadmohamed.fuelgarage.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		811CB99F7A296F7846C18A7F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D08DD63EED508AD30D0CB0B4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E9B2E96ABC5F6856F2BE79CF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = U4RGV8K635;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fuel Garage";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					shared,
+					"-lsqlite3",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = in.fahadmohamed.fuelgarage.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		512EB3CA4C71A8582DF23EB7 /* Build configuration list for PBXProject "FuelGarage" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D08DD63EED508AD30D0CB0B4 /* Debug */,
+				811CB99F7A296F7846C18A7F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8A8642C6B28662881237D956 /* Build configuration list for PBXNativeTarget "FuelGarage" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E9B2E96ABC5F6856F2BE79CF /* Debug */,
+				5A8C91857F674E16E2724F47 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
 }

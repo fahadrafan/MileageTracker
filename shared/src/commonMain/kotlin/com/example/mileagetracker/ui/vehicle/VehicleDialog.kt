@@ -37,6 +37,9 @@ fun VehicleDialog(
     var vehicleNameFocused by remember {
         mutableStateOf(false)
     }
+    var registrationNumberFocused by remember {
+        mutableStateOf(false)
+    }
     AlertDialog(
         onDismissRequest = onCancel,
 
@@ -76,10 +79,18 @@ fun VehicleDialog(
 
                 FGOutlinedTextField(
                     value = registrationNumber,
-                    onValueChange = {
-                        onRegistrationChange(it.uppercase())
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    onValueChange = onRegistrationChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            if (
+                                registrationNumberFocused &&
+                                !focusState.isFocused
+                            ) {
+                                onRegistrationChange(registrationNumber.uppercase())
+                            }
+                            registrationNumberFocused = focusState.isFocused
+                        },
                     singleLine = true,
                     label = {
                         Text("Registration Number (Optional)")
