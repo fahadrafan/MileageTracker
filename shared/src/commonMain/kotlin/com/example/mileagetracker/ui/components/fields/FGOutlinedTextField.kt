@@ -9,12 +9,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 //import androidx.compose.ui.text.input.KeyboardActions
 //import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 @Composable
 fun FGOutlinedTextField(
@@ -35,11 +42,27 @@ fun FGOutlinedTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     shape: Shape = MaterialTheme.shapes.medium
 ) {
+    // Keep selection/composition state between recompositions. A String-only
+    // value loses that editing state, which can make the iOS keyboard insert
+    // characters at stale cursor positions.
+    var editingValue by remember { mutableStateOf(TextFieldValue(value)) }
+    SideEffect {
+        if (editingValue.text != value) {
+            editingValue = TextFieldValue(
+                text = value,
+                selection = TextRange(value.length)
+            )
+        }
+    }
+
     Column(modifier = modifier) {
 
         OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = editingValue,
+            onValueChange = { updatedValue ->
+                editingValue = updatedValue
+                onValueChange(updatedValue.text)
+            },
 
             modifier = Modifier.fillMaxWidth(),
 
