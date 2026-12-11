@@ -3,7 +3,7 @@
 > **Status:** Approved scope / planning document  
 > **Implementation gate:** Android baseline and data-safety readiness (Gate 0); iOS completion is not required.
 > **Platforms:** Android only for all future features. Existing iOS implementation is frozen and retained.
-> **Scope rule:** Owner decision, 2026-12-11: defer iOS development and distribution due to recurring Apple Developer Program cost. Resume only with explicit owner approval. Preserve existing iOS source and project configuration; avoid unnecessary shared-code breakage, but iOS parity, builds, device testing and release are not gates for Android. This decision supersedes earlier cross-platform requirements and iOS migration dependencies in related plans.
+> **Scope rule:** Owner decision, 2026-12-11: defer iOS development and distribution to prioritize Android. Resume only with explicit owner approval. Preserve existing iOS source and project configuration; avoid unnecessary shared-code breakage, but iOS parity, builds, device testing and release are not gates for Android. This decision supersedes earlier cross-platform requirements and iOS migration dependencies in related plans.
 
 ---
 
