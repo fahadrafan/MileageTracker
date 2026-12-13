@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
+import com.example.mileagetracker.ui.components.dialogs.GapPlacementDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
@@ -117,8 +118,16 @@ fun HistoryScreen(
         )
     }
 
-    if (pendingGapDeletion != null) {
-        val prompt = pendingGapDeletion!!
+    val prompt = pendingGapDeletion
+    val placementReview = prompt?.placementReview
+    if (placementReview != null) {
+        GapPlacementDialog(
+            review = placementReview,
+            distanceUnit = distanceUnit,
+            onCancel = { viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.CANCEL) },
+            onConfirm = { viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.KEEP_GAPS, it) }
+        )
+    } else if (prompt != null) {
         AlertDialog(
             onDismissRequest = {
                 viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.CANCEL)

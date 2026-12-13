@@ -13,9 +13,11 @@ import com.example.mileagetracker.domain.fuel.FuelField
 import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -228,7 +230,20 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(fullTank = value)
     }
 
-    fun saveFuel(vehicleId: Long) {
+    fun saveFuel(vehicleId: Long) = saveFuel(vehicleId, selection = null)
+
+    fun confirmGapPlacement(vehicleId: Long, selection: GapPlacementSelection) {
+        if (_uiState.value.gapPlacementReview != selection.review) return
+        _uiState.value = _uiState.value.copy(gapPlacementReview = null)
+        saveFuel(vehicleId, selection)
+    }
+
+    fun cancelGapPlacement() {
+        bypassSoftWarning = false
+        _uiState.value = _uiState.value.copy(gapPlacementReview = null)
+    }
+
+    private fun saveFuel(vehicleId: Long, selection: GapPlacementSelection?) {
         val state = _uiState.value
 
         val dateMillis = parseLocalDate(state.refillDateText)
@@ -394,7 +409,12 @@ class FuelEntryViewModel(
                 fuelQuantity = state.fuelQuantity.toDouble(),
                 fullTank = state.fullTank
             )
-            gapMutationService.saveFuelEntry(fuelEntry)
+            try {
+                gapMutationService.saveFuelEntry(fuelEntry, selection = selection)
+            } catch (required: GapPlacementRequired) {
+                _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
+                return@launch
+            }
 
             vehicleRepository.updateFuelDefaults(
                 vehicleId,

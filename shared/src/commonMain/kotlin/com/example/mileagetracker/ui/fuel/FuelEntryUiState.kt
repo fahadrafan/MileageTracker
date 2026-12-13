@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.VehicleType
 
 data class FuelEntryUiState(
@@ -24,5 +25,6 @@ data class FuelEntryUiState(
     val fuelQuantityWarning: String? = null,
     val softWarningTitle: String = "Save Entry?",
     val softWarningMessage: String = "This entry will be inserted between existing records.\n\nSave anyway?",
-    val showSoftWarningDialog: Boolean = false
+    val showSoftWarningDialog: Boolean = false,
+    val gapPlacementReview: GapPlacementReview? = null
 )

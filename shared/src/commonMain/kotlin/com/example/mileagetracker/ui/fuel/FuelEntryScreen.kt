@@ -32,6 +32,7 @@ import com.example.mileagetracker.ui.components.screen.FGScreen
 import com.example.mileagetracker.ui.components.topbar.FGTopBar
 import com.example.mileagetracker.ui.components.section.FGSectionHeader
 import com.example.mileagetracker.ui.components.dialogs.FGDialog
+import com.example.mileagetracker.ui.components.dialogs.GapPlacementDialog
 import com.example.mileagetracker.ui.components.buttons.FGPrimaryButton
 import com.example.mileagetracker.ui.components.buttons.FGSecondaryButton
 import com.example.mileagetracker.ui.components.fields.FGSwitch
@@ -99,6 +100,15 @@ fun FuelEntryScreen(
                     Text("Edit Entry")
                 }
             }
+        )
+    }
+
+    uiState.gapPlacementReview?.let { review ->
+        GapPlacementDialog(
+            review = review,
+            distanceUnit = distanceUnit,
+            onCancel = viewModel::cancelGapPlacement,
+            onConfirm = { viewModel.confirmGapPlacement(vehicleId, it) }
         )
     }
 

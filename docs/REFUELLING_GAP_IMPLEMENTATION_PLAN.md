@@ -122,8 +122,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | Phase | Status | Evidence / blocker |
 |---|---|---|
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
-| 1 — Database and repository | In progress | Room schema 5 is checked in. SQLite migration checks passed. Deletion revalidates the confirmed markers and preserves surviving associations. Room tests still need an Android run. |
-| 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `b9746e1`. Focused calculation coverage remains open. |
+| 1 — Database and repository | In progress | All 24 Android emulator tests passed, including migration, deletion and explicit replacement placement. Duplicate taps and broader concurrent mutation coverage remain open. |
+| 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `297c034`. Focused calculation coverage remains open. |
 | 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
@@ -143,7 +143,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 - [x] Implement shared RefuellingGap domain model, entity, DAO and repository with stable IDs and vehicle isolation. Android `:app:assembleDebug` succeeded with this persistence slice, and Room generated schema version 5.
 - [ ] Implement approved boundary/anchor representation, optional metadata and validation.
 - [ ] Implement atomic combined fuel/gap create, edit, move, detach and delete operations; preserve markers by default and cascade vehicle deletion only as specified.
-- [ ] Add non-destructive Room migration, export and commit schema snapshots; preserve existing records without inferred gaps.
+- [x] Add non-destructive Room migration, export and commit schema snapshots; preserve existing records without inferred gaps. Schemas 3–5 are checked in, and the Android emulator verified upgrades from the historical v1/v2 fixtures and v3/v4 layouts.
 - [ ] Add migration tests from supported released schemas and repository tests for edge boundaries, cross-vehicle references, duplicate taps, concurrent mutations and anchor changes.
 - [ ] Phase exit: verify persistence and migration tests, record evidence and obtain review.
 
@@ -277,6 +277,24 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Blockers / approved deviations | Git metadata remains read-only. Placement ADR approval and Android device evidence remain open. |
 | Next unchecked task | Run the Room suite on Android and cover anchor edits and deletion cases that require explicit replacement placement. |
 | Exit review / approval | Pending. |
+
+#### Phase 1 — 2026-12-13 verification
+
+| Field | Entry |
+|---|---|
+| Commit or PR links | [Mobile builds run 65](https://github.com/fahadrafan/MileageTracker/actions/runs/49084375020) passed on `297c034`. Android debug build, app and shared host tests, and iOS simulator build all passed. |
+| Tests run and results | The owner's local retry produced passing Gradle XML reports for 1 app unit test, 30 shared host tests, and 21 Android emulator tests, with zero failures or skips. The emulator report includes the historical migrations, v4→v5 migration, cross-vehicle rollback, stale deletion confirmation, and surviving gap association tests. |
+| Tasks completed / reopened | Checked the non-destructive migration and schema snapshot item. The broader repository test checklist stays open for anchor edits, ambiguous deletions, and concurrency coverage. |
+| Next unchecked task | Review ADR 001 and require explicit replacement placement where a fuel edit or deletion makes the gap boundary ambiguous. |
+| Exit review / approval | Pending. The emulator result supplies migration evidence. Physical-device readiness and Gate 0 review are still open. |
+
+#### Phase 1 — 2026-12-13 ambiguous gap placement
+
+| Field | Entry |
+|---|---|
+| Tasks completed / reopened | Fuel edits that reorder a gap anchor, deletion of an anchor at a boundary made ambiguous by other entries, and first fills on previously empty histories with gaps now request explicit placement. Clear deletion boundaries retain their existing keep-gap behavior. The selection is checked against the resulting chronology in the write transaction. A different boundary detaches an association that no longer matches. |
+| Tests run and results | Direct Kotlin 2.2.10 compilation of the affected Compose and Room test sources passed. The owner then ran `:shared:connectedAndroidDeviceTest` on `Medium_Phone_API_37.0`. The local Gradle XML report confirms 24 passed, zero failures, errors or skips. It includes the three new tests for anchor reordering, ambiguous deletion with stale or invalid placement coverage, and first-entry placement. |
+| Next unchecked task | Complete duplicate-tap and broader concurrent mutation coverage. Exercise the placement dialog on Android and record the Phase 1 review before closing the remaining checklist items. |
 
 ## 10. Acceptance and regression checklist
 

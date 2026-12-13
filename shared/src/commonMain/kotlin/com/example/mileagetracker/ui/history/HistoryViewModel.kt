@@ -6,6 +6,8 @@ import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
 import com.example.mileagetracker.data.repository.FuelEntryDeletionResult
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacementReview
+import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
@@ -41,23 +43,30 @@ class HistoryViewModel(
                 is FuelEntryDeletionResult.NeedsGapDecision -> {
                     _pendingGapDeletion.value = PendingGapDeletion(entryId, result.affectedGaps)
                 }
+                is FuelEntryDeletionResult.NeedsGapPlacement -> error("Deletion without confirmation cannot request placement.")
                 FuelEntryDeletionResult.Deleted -> refreshFuelDefaults()
                 FuelEntryDeletionResult.Cancelled -> Unit
             }
         }
     }
 
-    fun resolveGapDeletion(choice: FuelEntryGapDeletionChoice) {
+    fun resolveGapDeletion(choice: FuelEntryGapDeletionChoice, selection: GapPlacementSelection? = null) {
         val pending = _pendingGapDeletion.value ?: return
+        if (selection != null && selection.review != pending.placementReview) return
         viewModelScope.launch {
-            when (val result = gapMutationService.deleteFuelEntry(pending.fuelEntryId, choice, pending.affectedGaps)) {
+            when (val result = gapMutationService.deleteFuelEntry(
+                pending.fuelEntryId, choice, pending.affectedGaps, selection
+            )) {
                 FuelEntryDeletionResult.Deleted -> {
                     _pendingGapDeletion.value = null
                     refreshFuelDefaults()
                 }
                 FuelEntryDeletionResult.Cancelled -> _pendingGapDeletion.value = null
                 is FuelEntryDeletionResult.NeedsGapDecision -> {
-                    _pendingGapDeletion.value = pending.copy(affectedGaps = result.affectedGaps)
+                    _pendingGapDeletion.value = PendingGapDeletion(pending.fuelEntryId, result.affectedGaps)
+                }
+                is FuelEntryDeletionResult.NeedsGapPlacement -> {
+                    _pendingGapDeletion.value = pending.copy(placementReview = result.review)
                 }
             }
         }
@@ -75,5 +84,6 @@ class HistoryViewModel(
 
 data class PendingGapDeletion(
     val fuelEntryId: Long,
-    val affectedGaps: List<RefuellingGap>
+    val affectedGaps: List<RefuellingGap>,
+    val placementReview: GapPlacementReview? = null
 )

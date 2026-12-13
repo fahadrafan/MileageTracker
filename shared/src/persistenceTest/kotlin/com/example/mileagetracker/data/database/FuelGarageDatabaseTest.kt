@@ -10,10 +10,13 @@ import com.example.mileagetracker.data.entity.Vehicle
 import com.example.mileagetracker.data.preferences.StoredSettings
 import com.example.mileagetracker.data.repository.FuelEntryDeletionResult
 import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
+import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomFuelRepository
 import com.example.mileagetracker.data.repository.toDomain
 import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.GapPlacement
+import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.history.historyEntryNumbers
 import kotlinx.coroutines.flow.first
@@ -349,6 +352,101 @@ class FuelGarageDatabaseTest {
                 assertNull(fuel.getEntryById(2))
                 assertEquals(attachedToDeleted.copy(rightFuelEntryId = 3, associatedFuelEntryId = null), gaps.getById(1))
                 assertEquals(attachedToRetained.copy(leftFuelEntryId = 1), gaps.getById(2))
+            }
+        }
+    }
+
+    @Test
+    fun movingAnAnchorRequiresExplicitPlacementAndKeepsTheOriginalGapUntilConfirmed() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(id = 1, odometer = 1_000.0))
+                val anchor = entry(id = 2, odometer = 1_200.0)
+                fuel.insert(anchor)
+                fuel.insert(entry(id = 3, odometer = 1_400.0))
+                val gap = RefuellingGap(
+                    id = 1, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2, associatedFuelEntryId = 2
+                )
+                gaps.insert(gap)
+
+                val moved = anchor.copy(odometerKm = 1_600.0).toDomain()
+                val review = assertFailsWith<GapPlacementRequired> { mutations.saveFuelEntry(moved) }.review
+                assertEquals(anchor, fuel.getEntryById(2))
+                assertEquals(gap, gaps.getById(1))
+                assertEquals(listOf(1L, 3L, 2L), review.entries.map { it.id })
+
+                val invalid = GapPlacementSelection(review, mapOf(1L to GapPlacement(1, 2)))
+                assertFailsWith<GapPlacementRequired> { mutations.saveFuelEntry(moved, selection = invalid) }
+                val selection = GapPlacementSelection(review, mapOf(1L to GapPlacement(1, 3)))
+                assertEquals(2L, mutations.saveFuelEntry(moved, selection = selection))
+                assertEquals(moved, fuel.getEntryById(2)?.toDomain())
+                assertEquals(gap.copy(rightFuelEntryId = 3, associatedFuelEntryId = null), gaps.getById(1))
+            }
+        }
+    }
+
+    @Test
+    fun keepingAGapAfterDeletingANonAdjacentAnchorRequiresPlacement() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(id = 1, odometer = 1_000.0))
+                val anchor = entry(id = 3, odometer = 1_400.0)
+                fuel.insert(anchor)
+                val gap = RefuellingGap(id = 1, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 3)
+                gaps.insert(gap)
+                fuel.insert(entry(id = 2, odometer = 1_200.0))
+                fuel.insert(entry(id = 4, odometer = 1_600.0))
+
+                val preview = assertIs<FuelEntryDeletionResult.NeedsGapDecision>(mutations.deleteFuelEntry(3))
+                val keep = FuelEntryGapDeletionChoice.KEEP_GAPS
+                val review = assertIs<FuelEntryDeletionResult.NeedsGapPlacement>(
+                    mutations.deleteFuelEntry(3, keep, preview.affectedGaps)
+                ).review
+                assertEquals(anchor, fuel.getEntryById(3))
+                assertEquals(gap, gaps.getById(1))
+
+                val stale = GapPlacementSelection(review, mapOf(1L to GapPlacement(2, 4)))
+                fuel.insert(entry(id = 5, odometer = 1_500.0))
+                val refreshed = assertIs<FuelEntryDeletionResult.NeedsGapPlacement>(
+                    mutations.deleteFuelEntry(3, keep, preview.affectedGaps, stale)
+                ).review
+                assertEquals(anchor, fuel.getEntryById(3))
+                val selection = GapPlacementSelection(refreshed, mapOf(1L to GapPlacement(2, 5)))
+                assertEquals(FuelEntryDeletionResult.Deleted, mutations.deleteFuelEntry(3, keep, preview.affectedGaps, selection))
+                assertNull(fuel.getEntryById(3))
+                assertEquals(gap.copy(leftFuelEntryId = 2, rightFuelEntryId = 5), gaps.getById(1))
+            }
+        }
+    }
+
+    @Test
+    fun addingTheFirstFuelEntryRequiresPlacementOfAnExistingGap() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                val gap = RefuellingGap(id = 1, vehicleId = 5)
+                gaps.insert(gap)
+                val first = entry(id = 0).toDomain()
+
+                val review = assertFailsWith<GapPlacementRequired> { mutations.saveFuelEntry(first) }.review
+                assertTrue(fuel.getAllEntriesList().isEmpty())
+                val selection = GapPlacementSelection(review, mapOf(1L to GapPlacement(0, null)))
+                val entryId = mutations.saveFuelEntry(first, selection = selection)
+                assertEquals(gap.copy(leftFuelEntryId = entryId), gaps.getById(1))
             }
         }
     }
