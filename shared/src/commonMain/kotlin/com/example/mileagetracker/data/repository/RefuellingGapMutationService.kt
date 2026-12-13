@@ -6,6 +6,9 @@ import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.RefuellingGapDao
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
+import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementReview
@@ -27,6 +30,9 @@ sealed interface FuelEntryDeletionResult {
 
 class GapPlacementRequired(val review: GapPlacementReview) : IllegalStateException("Choose where to keep the refuelling gaps.")
 
+class FuelChronologyReviewRequired(val result: ChronologyValidationResult) :
+    IllegalStateException("Review the fuel entry chronology.")
+
 /** Validates placement and wraps gap mutations in a single Room write transaction. */
 class RefuellingGapMutationService(
     private val database: FuelGarageDatabase,
@@ -38,7 +44,8 @@ class RefuellingGapMutationService(
     suspend fun saveFuelEntry(
         entry: FuelEntry,
         gapBeforeEntry: RefuellingGap? = null,
-        selection: GapPlacementSelection? = null
+        selection: GapPlacementSelection? = null,
+        allowRetrospectiveInsert: Boolean = false
     ): Long =
         database.useWriterConnection { writer ->
             writer.immediateTransaction {
@@ -47,6 +54,17 @@ class RefuellingGapMutationService(
                 val existingIndex = currentEntries.indexOfFirst { it.id == entry.id }
                 if (entry.id != 0L) {
                     require(existingIndex >= 0) { "Fuel entry not found on this vehicle." }
+                }
+                val chronology = ChronologyValidator.validate(
+                    entries = currentEntries,
+                    dateMillis = entry.dateMillis,
+                    odometerKm = entry.odometerKm,
+                    editingEntryId = entry.id.takeIf { it != 0L }
+                )
+                if (chronology.type == ValidationType.HARD_BLOCK ||
+                    chronology.type == ValidationType.SOFT_WARNING && !allowRetrospectiveInsert
+                ) {
+                    throw FuelChronologyReviewRequired(chronology)
                 }
                 val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
                     .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })

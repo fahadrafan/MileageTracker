@@ -122,8 +122,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | Phase | Status | Evidence / blocker |
 |---|---|---|
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
-| 1 — Database and repository | In progress | All 24 Android emulator tests passed, including migration, deletion and explicit replacement placement. Duplicate taps and broader concurrent mutation coverage remain open. |
-| 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `297c034`. Focused calculation coverage remains open. |
+| 1 — Database and repository | In progress | All 24 Android emulator tests passed on `6ae45dd`. Three new chronology and concurrency tests compile and await an emulator run. |
+| 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `6ae45dd`. Focused calculation coverage remains open. |
 | 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
@@ -293,8 +293,18 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Field | Entry |
 |---|---|
 | Tasks completed / reopened | Fuel edits that reorder a gap anchor, deletion of an anchor at a boundary made ambiguous by other entries, and first fills on previously empty histories with gaps now request explicit placement. Clear deletion boundaries retain their existing keep-gap behavior. The selection is checked against the resulting chronology in the write transaction. A different boundary detaches an association that no longer matches. |
+| Commit or PR links | [Mobile builds run 66](https://github.com/fahadrafan/MileageTracker/actions/runs/49087522540) passed on `6ae45dd`. |
 | Tests run and results | Direct Kotlin 2.2.10 compilation of the affected Compose and Room test sources passed. The owner then ran `:shared:connectedAndroidDeviceTest` on `Medium_Phone_API_37.0`. The local Gradle XML report confirms 24 passed, zero failures, errors or skips. It includes the three new tests for anchor reordering, ambiguous deletion with stale or invalid placement coverage, and first-entry placement. |
 | Next unchecked task | Complete duplicate-tap and broader concurrent mutation coverage. Exercise the placement dialog on Android and record the Phase 1 review before closing the remaining checklist items. |
+
+#### Phase 1 — 2026-12-13 concurrent saves and deletions
+
+| Field | Entry |
+|---|---|
+| Tasks completed / reopened | Moved existing chronology validation into the same Room write transaction as the fuel and gap save. The form ignores repeated save taps while a write is in progress. Added Room tests for overlapping duplicate saves with an attached gap, retrospective confirmation enforcing date chronology, and competing deletions of the same gap's anchors. |
+| Tests run and results | Direct Kotlin 2.2.10 compilation of changed shared Android and Room test sources passed. Direct JUnit rerun of the existing chronology and mileage suites from local Android host-test classes passed (13 tests). `git diff --check` passed. |
+| Blockers / approved deviations | The session denied the Git metadata write probe, Gradle's file-lock socket and ADB's listener. The new Room tests and Android build still need to run. Phase 1 checklist items remain open pending those results and the placement review. |
+| Next unchecked task | Run `./gradlew :app:assembleDebug :shared:testAndroidHostTest :shared:connectedAndroidDeviceTest` with the Android emulator running. Exercise the placement dialog and review ADR 001 before closing Phase 1. |
 
 ## 10. Acceptance and regression checklist
 
