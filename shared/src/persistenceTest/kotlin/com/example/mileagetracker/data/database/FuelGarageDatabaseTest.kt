@@ -8,6 +8,8 @@ import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.entity.RefuellingGap
 import com.example.mileagetracker.data.entity.Vehicle
 import com.example.mileagetracker.data.preferences.StoredSettings
+import com.example.mileagetracker.data.repository.FuelEntryDeletionResult
+import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomFuelRepository
 import com.example.mileagetracker.data.repository.toDomain
@@ -20,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -279,6 +282,73 @@ class FuelGarageDatabaseTest {
 
                 assertEquals(carEntry, fuel.getEntryById(carEntry.id))
                 assertEquals(listOf(bikeGap), gaps.getAll())
+            }
+        }
+    }
+
+    @Test
+    fun fuelDeletionRequiresARefreshWhenAnAdditionalGapIsAddedAfterPreview() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                val entry = entry(id = 1)
+                fuel.insert(entry)
+                val originalGap = RefuellingGap(id = 3, vehicleId = 5, rightFuelEntryId = 1)
+                gaps.insert(originalGap)
+                val preview = assertIs<FuelEntryDeletionResult.NeedsGapDecision>(mutations.deleteFuelEntry(entry.id))
+
+                val extraGap = RefuellingGap(id = 4, vehicleId = 5, leftFuelEntryId = 1)
+                gaps.insert(extraGap)
+                val refreshed = assertIs<FuelEntryDeletionResult.NeedsGapDecision>(
+                    mutations.deleteFuelEntry(entry.id, FuelEntryGapDeletionChoice.DELETE_GAPS, preview.affectedGaps)
+                )
+                assertEquals(listOf(originalGap.toDomain(), extraGap.toDomain()), refreshed.affectedGaps)
+                assertEquals(entry, fuel.getEntryById(entry.id))
+                assertEquals(listOf(originalGap, extraGap), gaps.getAll())
+
+                assertEquals(
+                    FuelEntryDeletionResult.Deleted,
+                    mutations.deleteFuelEntry(entry.id, FuelEntryGapDeletionChoice.DELETE_GAPS, refreshed.affectedGaps)
+                )
+                assertNull(fuel.getEntryById(entry.id))
+                assertTrue(gaps.getAll().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun keepingGapsDetachesOnlyTheDeletedEntry() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(id = 1, odometer = 1_000.0))
+                fuel.insert(entry(id = 2, odometer = 1_200.0))
+                fuel.insert(entry(id = 3, odometer = 1_400.0))
+                val attachedToDeleted = RefuellingGap(
+                    id = 1, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2, associatedFuelEntryId = 2
+                )
+                val attachedToRetained = attachedToDeleted.copy(
+                    id = 2, leftFuelEntryId = 2, rightFuelEntryId = 3, associatedFuelEntryId = 3
+                )
+                gaps.insert(attachedToDeleted)
+                gaps.insert(attachedToRetained)
+                val preview = assertIs<FuelEntryDeletionResult.NeedsGapDecision>(mutations.deleteFuelEntry(2))
+
+                assertEquals(
+                    FuelEntryDeletionResult.Deleted,
+                    mutations.deleteFuelEntry(2, FuelEntryGapDeletionChoice.KEEP_GAPS, preview.affectedGaps)
+                )
+                assertNull(fuel.getEntryById(2))
+                assertEquals(attachedToDeleted.copy(rightFuelEntryId = 3, associatedFuelEntryId = null), gaps.getById(1))
+                assertEquals(attachedToRetained.copy(leftFuelEntryId = 1), gaps.getById(2))
             }
         }
     }

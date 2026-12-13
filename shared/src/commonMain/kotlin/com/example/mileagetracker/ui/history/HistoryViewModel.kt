@@ -50,13 +50,15 @@ class HistoryViewModel(
     fun resolveGapDeletion(choice: FuelEntryGapDeletionChoice) {
         val pending = _pendingGapDeletion.value ?: return
         viewModelScope.launch {
-            when (gapMutationService.deleteFuelEntry(pending.fuelEntryId, choice)) {
+            when (val result = gapMutationService.deleteFuelEntry(pending.fuelEntryId, choice, pending.affectedGaps)) {
                 FuelEntryDeletionResult.Deleted -> {
                     _pendingGapDeletion.value = null
                     refreshFuelDefaults()
                 }
                 FuelEntryDeletionResult.Cancelled -> _pendingGapDeletion.value = null
-                is FuelEntryDeletionResult.NeedsGapDecision -> Unit
+                is FuelEntryDeletionResult.NeedsGapDecision -> {
+                    _pendingGapDeletion.value = pending.copy(affectedGaps = result.affectedGaps)
+                }
             }
         }
     }

@@ -122,8 +122,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | Phase | Status | Evidence / blocker |
 |---|---|---|
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
-| 1 — Database and repository | In progress | Room schema 5 is checked in. SQLite migration checks passed. Room migration and mutation tests still need an Android run. |
-| 2 — Mileage calculation engine | In progress | Initial gap-aware calculation and reactive caller changes are present. The handoff records 30 passing host tests after two local fixes. A fresh Android build remains open. |
+| 1 — Database and repository | In progress | Room schema 5 is checked in. SQLite migration checks passed. Deletion revalidates the confirmed markers and preserves surviving associations. Room tests still need an Android run. |
+| 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `b9746e1`. Focused calculation coverage remains open. |
 | 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
@@ -265,6 +265,17 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Device / manual evidence | ADB could not start its socket in this session. No Android device evidence was collected. |
 | Blockers / approved deviations | The local Git metadata probe still fails with `Operation not permitted`. The ADR and Android readiness reviews remain open. |
 | Next unchecked task | Run the Android build, host tests and Room tests, then review anchor movement and deletion behavior against ADR 001. |
+| Exit review / approval | Pending. |
+
+#### Phase 1 — 2026-12-13 deletion confirmation
+
+| Field | Entry |
+|---|---|
+| Tasks completed / reopened | Deletion checks the markers shown in the confirmation prompt inside the write transaction and refreshes the prompt if the affected markers changed. Keeping the markers detaches only associations to the deleted entry. Added two Room regression tests for these cases. |
+| Commit or PR links | [Mobile builds run 64](https://github.com/fahadrafan/MileageTracker/actions/runs/49081303081) passed on `b9746e1`, which includes both fixes for the earlier CI failure. This run predates the deletion confirmation changes. |
+| Tests run and results | CI passed `:app:assembleDebug`, `:app:testDebugUnitTest`, `:shared:testAndroidHostTest`, and the iOS simulator build. For the new local changes, Kotlin 2.2.10 compiled the affected Android sources and Room test source directly against cached project dependencies. `git diff --check` passed. The owner's Android run compiled shared source and stopped during device-test dex packaging because generated state pointed at the old `Documents/GitHub` checkout path. The stale project Gradle state and shared build outputs were moved aside for a clean retry. The session's Gradle file-lock socket is still denied, so the Room regression tests have not run. |
+| Blockers / approved deviations | Git metadata remains read-only. Placement ADR approval and Android device evidence remain open. |
+| Next unchecked task | Run the Room suite on Android and cover anchor edits and deletion cases that require explicit replacement placement. |
 | Exit review / approval | Pending. |
 
 ## 10. Acceptance and regression checklist

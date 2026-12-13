@@ -108,9 +108,13 @@ class RefuellingGapMutationService(
      */
     suspend fun deleteFuelEntry(
         entryId: Long,
-        choice: FuelEntryGapDeletionChoice? = null
+        choice: FuelEntryGapDeletionChoice? = null,
+        confirmedGaps: List<RefuellingGap>? = null
     ): FuelEntryDeletionResult = database.useWriterConnection { writer ->
         writer.immediateTransaction {
+            if (choice == FuelEntryGapDeletionChoice.CANCEL) {
+                return@immediateTransaction FuelEntryDeletionResult.Cancelled
+            }
             val entry = fuelDao.getEntryById(entryId)
                 ?: return@immediateTransaction FuelEntryDeletionResult.Deleted
             val gaps = gapDao.getForVehicle(entry.vehicleId)
@@ -121,11 +125,8 @@ class RefuellingGapMutationService(
                 }
                 .map { it.toDomain() }
 
-            if (gaps.isNotEmpty() && choice == null) {
+            if (gaps.isNotEmpty() && (choice == null || gaps != confirmedGaps)) {
                 return@immediateTransaction FuelEntryDeletionResult.NeedsGapDecision(gaps)
-            }
-            if (choice == FuelEntryGapDeletionChoice.CANCEL) {
-                return@immediateTransaction FuelEntryDeletionResult.Cancelled
             }
 
             if (choice == FuelEntryGapDeletionChoice.DELETE_GAPS) {
@@ -146,7 +147,7 @@ class RefuellingGapMutationService(
                         gap.copy(
                             leftFuelEntryId = if (gap.leftFuelEntryId == entryId) previousId else gap.leftFuelEntryId,
                             rightFuelEntryId = if (gap.rightFuelEntryId == entryId) nextId else gap.rightFuelEntryId,
-                            associatedFuelEntryId = null
+                            associatedFuelEntryId = gap.associatedFuelEntryId?.takeUnless { it == entryId }
                         ).toEntity()
                     )
                 }
