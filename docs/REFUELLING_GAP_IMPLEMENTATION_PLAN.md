@@ -1,6 +1,6 @@
 # Fuel Garage — Refuelling Gap implementation plan
 
-**Status:** Requirements agreed; Android implementation subject to Android Gate 0 readiness.
+**Status:** Owner authorized Android implementation on 2026-12-11; Gate 0 evidence remains open but does not block this work. iOS sign-off and distribution are deferred.
 **Platforms:** Android only; retain existing shared Kotlin/Compose structure where practical.
 **Related:** [2.0 roadmap](FUEL_GARAGE_2.0_ROADMAP.md), [iOS migration](IOS_MIGRATION_PLAN.md), [backup and restore](backup-restore.md).
 
@@ -8,7 +8,7 @@
 
 Allow users to declare missing or uncertain refuelling history without fabricating purchases or invalidating unaffected mileage. Typical cases include forgotten entries, lending a vehicle and servicing. Preserve offline-first operation, existing records, normal entry workflow and shared business rules. No lending/pause mode, estimated missing purchases, coverage percentage (anywhere in UI), maintenance alerts or automatic mechanical diagnosis.
 
-This is a documentation-only plan. Do not begin production code, schema changes or feature implementation branches before Gate 0 in the roadmap is signed off. Link implementation issues/PRs to the Android readiness tracking issue; record Android build, physical-device CRUD, migration and backup evidence. Phase 7 completion was reported by the owner, not independently certified. Rebase the implementation plan against the accepted current Android baseline and coordinate schema/backup ownership with Workstreams 1, 3 and 5; do not reorder the existing workstreams without approval.
+Owner decision, 2026-12-11: begin the Android Refuelling Gap implementation without waiting for Gate 0 sign-off. This is an explicit scope exception to the earlier implementation prohibition. Keep outstanding Android build, migration, backup and device evidence visible as release/readiness work; do not imply that Gate 0 passed. iOS sign-off, parity and distribution are deferred. Coordinate schema/backup ownership with Workstreams 1, 3 and 5; this feature is the active implementation priority by owner direction.
 
 ## 2. Current baseline and impact
 
@@ -108,7 +108,7 @@ These instructions apply to every human or coding agent implementing this plan, 
 
 - Read the entire plan, linked roadmap, migration gate evidence and applicable repository instructions before changing code. Do not treat merging this documentation PR as authorisation to implement.
 - At session start, inspect the current branch, checklist, prior commits/PRs and recorded evidence. Reconcile discrepancies; do not assume a checked task remains valid after subsequent changes.
-- Follow the approved phase sequence and dependencies. Do not start dependent implementation until the preceding phase exit checklist is complete and reviewed. Stop at the Android readiness gate until sign-off is recorded.
+- Follow the approved phase sequence and dependencies. The owner-approved 2026-12-11 exception allows this implementation to proceed while Gate 0 evidence remains open; do not represent the gate as passed, and do not release without the required Android readiness and release review.
 - Tick a task by changing `- [ ]` to `- [x]` only when its implementation and applicable verification are complete. Update this document in the same commit or PR as the work; never mark a task complete merely because code was written, a test was planned, or a PR was opened.
 - Leave blocked, skipped, partially implemented or unverified tasks unchecked. Record the reason, remaining work and required evidence. If verification later fails, reopen the checkbox and update the phase status.
 - Record test commands, results, relevant commit/PR links and device evidence in the phase evidence log below. Distinguish automated tests from manual checks; never claim a test ran when it did not. Do not put private user data in evidence.
@@ -121,26 +121,26 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 
 | Phase | Status | Evidence / blocker |
 |---|---|---|
-| 0 — Architecture validation | Not started | Await Gate 0 sign-off |
-| 1 — Database and repository | Not started | Depends on Phase 0 |
-| 2 — Mileage calculation engine | Not started | Depends on Phase 1 |
-| 3 — Add, edit and history UI | Not started | Depends on Phase 2 |
+| 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
+| 1 — Database and repository | In progress | Initial Android debug build succeeded; Room schema 5 generated; repository operations and migration tests remain open |
+| 2 — Mileage calculation engine | In progress | Initial gap-aware calculation and reactive caller changes are present; latest edits have not been rebuilt or tested |
+| 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
 | 6 — Testing and release | Not started | Depends on Phase 5 |
 
 ### 9.3 Phase 0 — Architecture validation
 
-- [ ] Verify and link Gate 0 sign-off, accepted shared architecture, Android builds, physical-device CRUD and migration/backup evidence.
+- [x] Record the owner-approved exception to proceed without Gate 0 sign-off; keep Android build, physical-device CRUD, migration and backup evidence open as readiness/release work.
 - [ ] Revalidate current shared source, callers, schemas and supported released versions; establish regression baseline.
-- [ ] Review and approve placement, ordering, insertion, detachment and ambiguity ADR; resolve engineering defaults in Section 11.
+- [ ] Review and approve [ADR 001](adr/ADR-001-refuelling-gap-placement.md) for placement, ordering, insertion, detachment and ambiguity; resolve engineering defaults in Section 11.
 - [ ] Agree roadmap sequencing, schema and backup ownership/version coordination with other workstreams.
 - [ ] Prepare calculation, chronology, migration and backup fixtures and test strategy for Android.
 - [ ] Phase exit: record evidence, resolve blocking decisions and obtain review before Phase 1.
 
 ### 9.4 Phase 1 — Database and repository
 
-- [ ] Implement shared RefuellingGap domain model, entity, DAO and repository with stable IDs and vehicle isolation.
+- [x] Implement shared RefuellingGap domain model, entity, DAO and repository with stable IDs and vehicle isolation. Android `:app:assembleDebug` succeeded with this persistence slice, and Room generated schema version 5.
 - [ ] Implement approved boundary/anchor representation, optional metadata and validation.
 - [ ] Implement atomic combined fuel/gap create, edit, move, detach and delete operations; preserve markers by default and cascade vehicle deletion only as specified.
 - [ ] Add non-destructive Room migration, export and commit schema snapshots; preserve existing records without inferred gaps.
@@ -201,7 +201,59 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 
 ### 9.10 Phase evidence and handoff log
 
-Append dated entries as work progresses; no implementation evidence exists yet. Use this template (repeat per phase/session):
+Append dated entries as work progresses. Use this template (repeat per phase/session):
+
+#### Phase 0 — 2026-12-11
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 0 — 2026-12-11 — Codex |
+| Tasks completed / reopened | Owner-approved Gate 0 exception recorded. Initial source and tracking review completed; full Phase 0 caller/evidence audit and ADR approval remain open. |
+| Commit or PR links | None. |
+| Tests run and results | No tests run. Android compile attempt could not start: Gradle wrapper could not create its distribution lock under the read-only `/Users/faha/.gradle`; direct Gradle invocation then failed initializing its file-lock service because the sandbox denied socket access. This is an environment limitation, not a reported source compile failure. |
+| Device / manual evidence | None reviewed. |
+| Blockers / approved deviations | Owner explicitly authorized implementation without Gate 0 sign-off and deferred iOS requirements. This is an approved scope exception, not a claim that Gate 0 passed. Current shared Room source is database version 4 with `exportSchema = true`, and schema snapshots 3 and 4 are checked in. `DatabaseBuilder` registers migrations 1→3, 2→3 and 3→4, with no destructive fallback visible in the inspected builder. `MileageCalculator` is the sole statistics/mileage engine; `DashboardViewModel` observes the fuel-entry Flow for selected-vehicle statistics, while gap changes will need to join that reactive source. The local source includes persistence migration and backup tests, but their results and physical-device CRUD evidence have not been reviewed. GitHub issue #8 is closed, but its title/body still describe the superseded iOS gate and leave migration, backup and device checks unchecked. Initial placement decisions are documented in proposed ADR 001 pending review. |
+| Next unchecked task | Review ADR 001; complete current-baseline audit; implement and validate repository placement/transaction rules. |
+| Exit review / approval | Owner authorized implementation without Gate 0 sign-off on 2026-12-11; Phase 0 review remains pending. |
+
+#### Phase 1 — 2026-12-11 (in progress)
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 1 — 2026-12-11 — Codex |
+| Tasks completed / reopened | Initial shared gap model/entity, DAO/repository, Room 4→5 migration and write-transaction service added; normal Add/Edit Fuel save is routed through the service so an existing attached gap is retained and repositioned with its fuel entry. Phase 1 tasks remain unchecked pending validation and remaining operations. |
+| Commit or PR links | None; `.git/index.lock` creation was denied by the read-only `.git` sandbox permission. |
+| Tests run and results | No tests run. Android compile could not initialize Gradle due the read-only Gradle home and sandbox socket restriction recorded above. |
+| Device / manual evidence | None. |
+| Blockers / approved deviations | Version 5 schema export has not been generated because Gradle could not start. Migration, CRUD and placement tests still need to be added and run. Standalone history UI, explicit fuel-deletion choices, gap-aware calculations, dashboard, backup compatibility and ADR review are outstanding. |
+| Next unchecked task | Finish transactional repository/service behavior and generate/verify the Room schema 5 snapshot. |
+| Exit review / approval | Pending. |
+
+#### Phase 1 — 2026-12-13 update
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 1 — 2026-12-13 — Codex (owner supplied build result) |
+| Tasks completed / reopened | Phase 1 checklist item 1 checked: shared gap domain model, entity, DAO and repository compiled; Android `:app:assembleDebug` succeeded and Room generated schema `5.json`. Remaining Phase 1 items stay open pending migration/repository tests and complete mutation behavior. |
+| Commit or PR links | None; changes remain uncommitted because this session has read-only access to `.git`. |
+| Tests run and results | Owner reported `./gradlew :app:assembleDebug` — BUILD SUCCESSFUL (52 tasks; 14 executed, 38 up-to-date). No tests were run. Existing Kotlin expect/actual and deprecated API warnings were reported. |
+| Device / manual evidence | None. |
+| Blockers / approved deviations | Compile evidence is now available. Migration and CRUD tests, atomic fuel/gap mutation review, explicit affected-gap deletion handling, and standalone history UI are still open. |
+| Next unchecked task | Complete repository/service mutation rules and add migration/repository validation coverage. |
+| Exit review / approval | Pending. |
+
+#### Cross-phase implementation update — 2026-12-13
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phases 2–3 — 2026-12-13 — Codex |
+| Tasks completed / reopened | Added an initial gap-aware `MileageCalculator` path with ordered anchor events, interval IDs/date/cost, and valid-interval cost/km aggregation. Updated `DashboardViewModel` to observe fuel and gap flows for selected dashboard stats and home-vehicle mileage. Added history deletion preview and keep-gap/delete-gap/cancel handling. These are partial implementations, not phase-complete. |
+| Commit or PR links | None; `.git` remains read-only in this session. |
+| Tests run and results | No tests run. The owner-reported `:app:assembleDebug` success preceded these edits, so it does not verify this update. |
+| Device / manual evidence | None. |
+| Blockers / approved deviations | Current calculator/dashboard/history edits still need an Android build. The anomaly suggestion, dashboard tooltip UI, Additional inputs, standalone gap CRUD UI, complete history marker rendering and backup compatibility remain unimplemented. Earlier phases are still open; no phase exit review has passed. |
+| Next unchecked task | Build the latest tree, then complete migration/repository and calculator validation before expanding UI workflows. |
+| Exit review / approval | Pending. |
 
 | Field | Entry |
 |---|---|
@@ -216,7 +268,7 @@ Append dated entries as work progresses; no implementation evidence exists yet. 
 
 ## 10. Acceptance and regression checklist
 
-- [ ] Gate 0 sign-off linked; architecture and placement ADR accepted; no premature implementation.
+- [ ] Android readiness evidence reviewed before release; owner-approved implementation exception recorded; architecture and placement ADR accepted.
 - [ ] Existing gap-free mileage/average fixtures unchanged for valid inputs; cost/km deliberately corrected and documented.
 - [ ] Standalone, associated partial/full, retrospective, multiple, overlapping and edge-of-history gaps work; unknown dates/odometers accepted.
 - [ ] First full tank is baseline only; second valid full tank restores mileage; intervening partials counted; new gap resets; no false recovery from zero distance.

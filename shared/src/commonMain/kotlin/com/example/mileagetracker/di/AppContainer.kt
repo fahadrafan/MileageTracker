@@ -5,8 +5,11 @@ import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.repository.RoomFuelRepository
+import com.example.mileagetracker.data.repository.RoomRefuellingGapRepository
+import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomVehicleRepository
 import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
 
 class AppContainer(
@@ -15,6 +18,14 @@ class AppContainer(
 ) {
     val vehicleRepository: VehicleRepository = RoomVehicleRepository(database.vehicleDao())
     val fuelRepository: FuelRepository = RoomFuelRepository(database.fuelEntryDao())
+    val refuellingGapRepository: RefuellingGapRepository =
+        RoomRefuellingGapRepository(database.refuellingGapDao())
+    val refuellingGapMutationService = RefuellingGapMutationService(
+        database,
+        database.refuellingGapDao(),
+        database.fuelEntryDao(),
+        database.vehicleDao()
+    )
     val preferencesRepository = UserPreferencesRepository(database, loadInitialSettings)
     val backupAndRestoreManager = BackupAndRestoreManager(
         database,

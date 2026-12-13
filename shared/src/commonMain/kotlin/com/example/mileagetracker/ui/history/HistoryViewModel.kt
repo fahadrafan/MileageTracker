@@ -2,19 +2,29 @@ package com.example.mileagetracker.ui.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
+import com.example.mileagetracker.data.repository.FuelEntryDeletionResult
+import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class HistoryViewModel(
     private val repository: FuelRepository,
     private val vehicleRepository: VehicleRepository,
+    private val gapMutationService: RefuellingGapMutationService,
     private val vehicleId: Long
 ) : ViewModel() {
+
+    private val _pendingGapDeletion = MutableStateFlow<PendingGapDeletion?>(null)
+    val pendingGapDeletion: StateFlow<PendingGapDeletion?> = _pendingGapDeletion.asStateFlow()
 
     val entries: StateFlow<List<FuelEntry>> =
         repository
@@ -27,21 +37,41 @@ class HistoryViewModel(
 
     fun deleteEntry(entryId: Long) {
         viewModelScope.launch {
-            repository.deleteEntry(entryId)
-            val latestEntry = repository.getLatestEntry(vehicleId)
-
-            if (latestEntry != null) {
-                vehicleRepository.updateFuelDefaults(
-                    vehicleId,
-                    latestEntry.amountPaid,
-                    latestEntry.fuelPrice
-                )
-            } else {
-                vehicleRepository.updateFuelDefaults(
-                    vehicleId,
-                    0.0,
-                    0.0)
+            when (val result = gapMutationService.deleteFuelEntry(entryId)) {
+                is FuelEntryDeletionResult.NeedsGapDecision -> {
+                    _pendingGapDeletion.value = PendingGapDeletion(entryId, result.affectedGaps)
+                }
+                FuelEntryDeletionResult.Deleted -> refreshFuelDefaults()
+                FuelEntryDeletionResult.Cancelled -> Unit
             }
         }
     }
+
+    fun resolveGapDeletion(choice: FuelEntryGapDeletionChoice) {
+        val pending = _pendingGapDeletion.value ?: return
+        viewModelScope.launch {
+            when (gapMutationService.deleteFuelEntry(pending.entryId, choice)) {
+                FuelEntryDeletionResult.Deleted -> {
+                    _pendingGapDeletion.value = null
+                    refreshFuelDefaults()
+                }
+                FuelEntryDeletionResult.Cancelled -> _pendingGapDeletion.value = null
+                is FuelEntryDeletionResult.NeedsGapDecision -> Unit
+            }
+        }
+    }
+
+    private suspend fun refreshFuelDefaults() {
+        val latestEntry = repository.getLatestEntry(vehicleId)
+        vehicleRepository.updateFuelDefaults(
+            vehicleId,
+            latestEntry?.amountPaid ?: 0.0,
+            latestEntry?.fuelPrice ?: 0.0
+        )
+    }
 }
+
+data class PendingGapDeletion(
+    val fuelEntryId: Long,
+    val affectedGaps: List<RefuellingGap>
+)

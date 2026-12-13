@@ -26,6 +26,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
@@ -48,6 +49,7 @@ fun HistoryScreen(
     val currency = settings.currency
 
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val pendingGapDeletion by viewModel.pendingGapDeletion.collectAsStateWithLifecycle()
 
     val entryNumbers = remember(entries) {
         historyEntryNumbers(entries)
@@ -111,6 +113,50 @@ fun HistoryScreen(
                 ) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    if (pendingGapDeletion != null) {
+        val prompt = pendingGapDeletion!!
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.CANCEL)
+            },
+            title = { Text("Refuelling gaps use this entry") },
+            text = {
+                Column {
+                    Text("Choose what to do with the affected missing-history markers:")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    prompt.affectedGaps.forEachIndexed { index, gap ->
+                        val reason = gap.reason?.name?.lowercase()?.replace('_', ' ')
+                            ?.replaceFirstChar { it.uppercase() } ?: "No reason selected"
+                        Text("${index + 1}. $reason${gap.notes?.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()}")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Removing a gap can change verified mileage by including intervals with incomplete history.")
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        onClick = {
+                            viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.KEEP_GAPS)
+                        }
+                    ) { Text("Delete entry, keep gaps") }
+                    TextButton(
+                        onClick = {
+                            viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.DELETE_GAPS)
+                        }
+                    ) { Text("Delete entry and gaps") }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.CANCEL)
+                    }
+                ) { Text("Cancel") }
             }
         )
     }

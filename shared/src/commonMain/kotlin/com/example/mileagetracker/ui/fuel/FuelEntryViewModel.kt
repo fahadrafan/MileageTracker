@@ -16,6 +16,7 @@ import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +24,8 @@ import kotlinx.coroutines.launch
 
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
-    private val vehicleRepository: VehicleRepository
+    private val vehicleRepository: VehicleRepository,
+    private val gapMutationService: RefuellingGapMutationService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FuelEntryUiState())
@@ -392,11 +394,7 @@ class FuelEntryViewModel(
                 fuelQuantity = state.fuelQuantity.toDouble(),
                 fullTank = state.fullTank
             )
-            if (editingEntryId == null) {
-                fuelRepository.addFuelEntry(fuelEntry)
-            } else {
-                fuelRepository.updateEntry(fuelEntry)
-            }
+            gapMutationService.saveFuelEntry(fuelEntry)
 
             vehicleRepository.updateFuelDefaults(
                 vehicleId,
