@@ -122,8 +122,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | Phase | Status | Evidence / blocker |
 |---|---|---|
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
-| 1 — Database and repository | In progress | Initial Android debug build succeeded; Room schema 5 generated; repository operations and migration tests remain open |
-| 2 — Mileage calculation engine | In progress | Initial gap-aware calculation and reactive caller changes are present; latest edits have not been rebuilt or tested |
+| 1 — Database and repository | In progress | Room schema 5 is checked in. SQLite migration checks passed. Room migration and mutation tests still need an Android run. |
+| 2 — Mileage calculation engine | In progress | Initial gap-aware calculation and reactive caller changes are present. The handoff records 30 passing host tests after two local fixes. A fresh Android build remains open. |
 | 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
@@ -255,16 +255,17 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Next unchecked task | Build the latest tree, then complete migration/repository and calculator validation before expanding UI workflows. |
 | Exit review / approval | Pending. |
 
+#### Phase 1 and CI follow-up — 2026-12-13
+
 | Field | Entry |
 |---|---|
-| Phase / date / agent | Pending |
-| Tasks completed / reopened | Pending |
-| Commit or PR links | Pending |
-| Tests run and results | Pending |
-| Device / manual evidence | Pending |
-| Blockers / approved deviations | Pending |
-| Next unchecked task | Pending |
-| Exit review / approval | Pending |
+| Tasks completed / reopened | Added Room coverage for the v4 upgrade and vehicle cascade, plus rollback coverage when a combined fuel/gap save attempts to reuse another vehicle's gap. Existing gap updates through the combined save now require an association with the saved fuel entry. Existing fuel entries retain their original vehicle. |
+| Commit or PR links | [Mobile builds run](https://github.com/fahadrafan/MileageTracker/actions/runs/49069757769) for `6adff03`. Android and iOS compilation both stopped at `HistoryViewModel.kt:53` because `PendingGapDeletion.entryId` does not exist. The working tree already uses `fuelEntryId` and contains the corrected cost/km expectation. Both fixes still need to reach GitHub. |
+| Tests run and results | Applied the production 4→5 SQL to an in-memory SQLite database built from the exported v4 schema. Existing vehicle, fuel and settings rows matched before and after. Gap history started empty. The gap table, index and vehicle-delete cascade matched the v5 schema. `git diff --check` passed. The Android CI command stopped before compilation because Gradle could not open its file-lock socket. The new Room tests have not run. |
+| Device / manual evidence | ADB could not start its socket in this session. No Android device evidence was collected. |
+| Blockers / approved deviations | The local Git metadata probe still fails with `Operation not permitted`. The ADR and Android readiness reviews remain open. |
+| Next unchecked task | Run the Android build, host tests and Room tests, then review anchor movement and deletion behavior against ADR 001. |
+| Exit review / approval | Pending. |
 
 ## 10. Acceptance and regression checklist
 

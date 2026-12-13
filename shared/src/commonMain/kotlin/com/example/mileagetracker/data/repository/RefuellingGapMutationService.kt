@@ -35,6 +35,8 @@ class RefuellingGapMutationService(
                 val entryId = if (entry.id == 0L) {
                     fuelDao.insert(entry.toEntity())
                 } else {
+                    val existing = requireNotNull(fuelDao.getEntryById(entry.id)) { "Fuel entry not found." }
+                    require(existing.vehicleId == entry.vehicleId) { "A fuel entry cannot change vehicles." }
                     fuelDao.updateEntry(entry.toEntity())
                     entry.id
                 }
@@ -49,6 +51,11 @@ class RefuellingGapMutationService(
                 val existingAssociated = gapDao.getForVehicle(entry.vehicleId)
                     .filter { it.associatedFuelEntryId == entryId }
                     .map { it.toDomain() }
+                if (gapBeforeEntry != null && gapBeforeEntry.id != 0L) {
+                    require(existingAssociated.any { it.id == gapBeforeEntry.id }) {
+                        "Only a gap already attached to this fuel entry can be updated here."
+                    }
+                }
                 val gapsToSave = existingAssociated.associateBy { it.id }.toMutableMap().apply {
                     gapBeforeEntry?.let { put(it.id, it) }
                 }.values

@@ -5,8 +5,12 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.data.entity.RefuellingGap
 import com.example.mileagetracker.data.entity.Vehicle
+import com.example.mileagetracker.data.preferences.StoredSettings
+import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomFuelRepository
+import com.example.mileagetracker.data.repository.toDomain
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.history.historyEntryNumbers
@@ -15,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -193,30 +198,8 @@ class FuelGarageDatabaseTest {
     fun upgradesAndroidV3DatabaseWithItsOriginalIdentityHash() = runBlocking {
         withTestDatabaseFile { file ->
             file.driver.open(file.path).use { connection ->
-                connection.execSQL(
-                    """
-                    CREATE TABLE vehicles (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
-                        registrationNumber TEXT NOT NULL, fuelType TEXT NOT NULL, type TEXT NOT NULL,
-                        lastAmountPaid REAL NOT NULL, lastFuelPrice REAL NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL(
-                    """
-                    CREATE TABLE fuel_entries (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
-                        dateMillis INTEGER NOT NULL, odometerKm REAL NOT NULL, amountPaid REAL NOT NULL,
-                        fuelPrice REAL NOT NULL, fuelQuantity REAL NOT NULL, fullTank INTEGER NOT NULL,
-                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL("CREATE INDEX index_fuel_entries_vehicleId ON fuel_entries(vehicleId)")
-                connection.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                connection.createV3AndV4FuelTables()
                 connection.execSQL("INSERT INTO room_master_table VALUES (42, 'b9a77938a86103dd837e4af1f67a2c72')")
-                connection.execSQL("INSERT INTO vehicles VALUES (5, 'Car', 'CAR-123', 'DIESEL', 'CAR', 50, 5)")
-                connection.execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
                 connection.execSQL("PRAGMA user_version = 3")
             }
 
@@ -226,8 +209,105 @@ class FuelGarageDatabaseTest {
                 assertEquals(FuelType.DIESEL, vehicle?.fuelType)
                 assertEquals(entry(id = 1), database.fuelEntryDao().getEntryById(1))
                 assertNull(database.settingsDao().read())
+                assertTrue(database.refuellingGapDao().getAll().isEmpty())
             }
         }
+    }
+
+    @Test
+    fun upgradesV4WithoutChangingExistingDataOrInferringGaps() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.driver.open(file.path).use { connection ->
+                connection.createV3AndV4FuelTables()
+                // Match the checked-in Room schema for version 4.
+                connection.execSQL(
+                    """
+                    CREATE TABLE app_settings (
+                        id INTEGER NOT NULL PRIMARY KEY, theme_mode TEXT NOT NULL,
+                        distance_unit TEXT NOT NULL, fuel_unit TEXT NOT NULL, currency TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("INSERT INTO room_master_table VALUES (42, '4669addb857c7d0ae02b8da9972abe81')")
+                connection.execSQL("INSERT INTO app_settings VALUES (1, 'DARK', 'KM', 'LITRES', 'INR')")
+                connection.execSQL("PRAGMA user_version = 4")
+            }
+
+            file.open().useDatabase { database ->
+                val vehicle = Vehicle(
+                    id = 5, name = "Car", registrationNumber = "CAR-123", fuelType = FuelType.DIESEL,
+                    type = VehicleType.CAR, lastAmountPaid = 50.0, lastFuelPrice = 5.0
+                )
+                assertEquals(vehicle, database.vehicleDao().getVehicleById(5))
+                assertEquals(entry(id = 1), database.fuelEntryDao().getEntryById(1))
+                assertEquals(
+                    StoredSettings(themeMode = "DARK", distanceUnit = "KM", fuelUnit = "LITRES", currency = "INR"),
+                    database.settingsDao().read()
+                )
+                assertTrue(database.refuellingGapDao().getAll().isEmpty())
+
+                val gapId = database.refuellingGapDao().insert(RefuellingGap(vehicleId = 5, rightFuelEntryId = 1))
+                assertEquals(1L, database.refuellingGapDao().getById(gapId)?.rightFuelEntryId)
+                database.vehicleDao().deleteVehicle(5)
+                assertNull(database.refuellingGapDao().getById(gapId))
+            }
+        }
+    }
+
+    @Test
+    fun combinedSaveRollsBackIfItTriesToReuseAnotherVehiclesGap() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val vehicles = database.vehicleDao()
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                vehicles.insert(Vehicle(id = 6, name = "Bike", type = VehicleType.BIKE))
+                val carEntry = entry(id = 1)
+                fuel.insert(carEntry)
+                fuel.insert(entry(id = 2).copy(vehicleId = 6))
+                val bikeGap = RefuellingGap(id = 3, vehicleId = 6, rightFuelEntryId = 2, associatedFuelEntryId = 2)
+                gaps.insert(bikeGap)
+
+                assertFailsWith<IllegalArgumentException> {
+                    mutations.saveFuelEntry(
+                        carEntry.copy(odometerKm = 1_200.0).toDomain(),
+                        bikeGap.toDomain().copy(vehicleId = 5)
+                    )
+                }
+
+                assertEquals(carEntry, fuel.getEntryById(carEntry.id))
+                assertEquals(listOf(bikeGap), gaps.getAll())
+            }
+        }
+    }
+
+    // The two exported schemas use identical vehicle and fuel-entry table definitions.
+    private fun SQLiteConnection.createV3AndV4FuelTables() {
+        execSQL(
+            """
+            CREATE TABLE vehicles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                registrationNumber TEXT NOT NULL, fuelType TEXT NOT NULL, type TEXT NOT NULL,
+                lastAmountPaid REAL NOT NULL, lastFuelPrice REAL NOT NULL
+            )
+            """.trimIndent()
+        )
+        execSQL(
+            """
+            CREATE TABLE fuel_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                dateMillis INTEGER NOT NULL, odometerKm REAL NOT NULL, amountPaid REAL NOT NULL,
+                fuelPrice REAL NOT NULL, fuelQuantity REAL NOT NULL, fullTank INTEGER NOT NULL,
+                FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        execSQL("CREATE INDEX index_fuel_entries_vehicleId ON fuel_entries(vehicleId)")
+        execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        execSQL("INSERT INTO vehicles VALUES (5, 'Car', 'CAR-123', 'DIESEL', 'CAR', 50, 5)")
+        execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
     }
 
     private fun entry(id: Long, odometer: Double = 1_000.0) = FuelEntry(
