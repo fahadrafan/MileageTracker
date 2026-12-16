@@ -1,0 +1,262 @@
+package com.example.mileagetracker.data.repository
+
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import com.example.mileagetracker.data.dao.FuelEntryDao
+import com.example.mileagetracker.data.dao.RefuellingGapDao
+import com.example.mileagetracker.data.dao.VehicleDao
+import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
+import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacement
+import com.example.mileagetracker.domain.model.GapPlacementReview
+import com.example.mileagetracker.domain.model.GapPlacementSelection
+import com.example.mileagetracker.domain.model.RefuellingGap
+
+enum class FuelEntryGapDeletionChoice {
+    KEEP_GAPS,
+    DELETE_GAPS,
+    CANCEL
+}
+
+sealed interface FuelEntryDeletionResult {
+    data object Deleted : FuelEntryDeletionResult
+    data object Cancelled : FuelEntryDeletionResult
+    data class NeedsGapDecision(val affectedGaps: List<RefuellingGap>) : FuelEntryDeletionResult
+    data class NeedsGapPlacement(val review: GapPlacementReview) : FuelEntryDeletionResult
+}
+
+class GapPlacementRequired(val review: GapPlacementReview) : IllegalStateException("Choose where to keep the refuelling gaps.")
+
+class FuelChronologyReviewRequired(val result: ChronologyValidationResult) :
+    IllegalStateException("Review the fuel entry chronology.")
+
+/** Validates placement and wraps gap mutations in a single Room write transaction. */
+class RefuellingGapMutationService(
+    private val database: FuelGarageDatabase,
+    private val gapDao: RefuellingGapDao,
+    private val fuelDao: FuelEntryDao,
+    private val vehicleDao: VehicleDao
+) {
+    /** Saves a fuel entry and any gap attached immediately before it as one write. */
+    suspend fun saveFuelEntry(
+        entry: FuelEntry,
+        gapBeforeEntry: RefuellingGap? = null,
+        selection: GapPlacementSelection? = null,
+        allowRetrospectiveInsert: Boolean = false
+    ): Long =
+        database.useWriterConnection { writer ->
+            writer.immediateTransaction {
+                val currentEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId).map { it.toDomain() }
+                val currentGaps = gapDao.getForVehicle(entry.vehicleId).map { it.toDomain() }
+                val existingIndex = currentEntries.indexOfFirst { it.id == entry.id }
+                if (entry.id != 0L) {
+                    require(existingIndex >= 0) { "Fuel entry not found on this vehicle." }
+                }
+                val chronology = ChronologyValidator.validate(
+                    entries = currentEntries,
+                    dateMillis = entry.dateMillis,
+                    odometerKm = entry.odometerKm,
+                    editingEntryId = entry.id.takeIf { it != 0L }
+                )
+                if (chronology.type == ValidationType.HARD_BLOCK ||
+                    chronology.type == ValidationType.SOFT_WARNING && !allowRetrospectiveInsert
+                ) {
+                    throw FuelChronologyReviewRequired(chronology)
+                }
+                val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
+                    .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
+                val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
+                val gapsToPlace = when {
+                    currentEntries.isEmpty() -> currentGaps
+                    existingIndex >= 0 && existingIndex != proposedIndex -> currentGaps.filter { it.references(entry.id) }
+                    else -> emptyList()
+                }
+                val review = GapPlacementReview(gapsToPlace, proposedEntries)
+                if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)
+
+                val existingAssociated = currentGaps.filter { it.associatedFuelEntryId == entry.id }
+                if (gapBeforeEntry != null && gapBeforeEntry.id != 0L) {
+                    require(existingAssociated.any { it.id == gapBeforeEntry.id }) {
+                        "Only a gap already attached to this fuel entry can be updated here."
+                    }
+                }
+                val entryId = if (entry.id == 0L) {
+                    fuelDao.insert(entry.toEntity())
+                } else {
+                    fuelDao.updateEntry(entry.toEntity())
+                    entry.id
+                }
+
+                for (gap in gapsToPlace) {
+                    val placement = checkNotNull(selection).placementsByGapId.getValue(gap.id)
+                    val source = gapBeforeEntry?.takeIf { it.id == gap.id } ?: gap
+                    require(source.vehicleId == entry.vehicleId) { "A gap cannot change vehicles." }
+                    val placed = source.at(
+                        GapPlacement(
+                            placement.leftEntryId?.let { if (it == 0L) entryId else it },
+                            placement.rightEntryId?.let { if (it == 0L) entryId else it }
+                        ),
+                        association = gap.associatedFuelEntryId
+                    )
+                    validate(placed, placementChanged = true)
+                    gapDao.update(placed.toEntity())
+                }
+                gapBeforeEntry?.takeUnless { draft -> gapsToPlace.any { it.id == draft.id } }?.let { gap ->
+                    require(gap.vehicleId == entry.vehicleId) { "Gap and fuel entry must belong to the same vehicle." }
+                    val original = existingAssociated.firstOrNull { it.id == gap.id }
+                    val leftEntryId = if (original != null) original.leftFuelEntryId else {
+                        val savedEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId)
+                        savedEntries.getOrNull(savedEntries.indexOfFirst { it.id == entryId } - 1)?.id
+                    }
+                    val placed = gap.at(GapPlacement(leftEntryId, entryId), association = entryId)
+                    validate(placed, placementChanged = original == null)
+                    if (placed.id == 0L) gapDao.insert(placed.toEntity())
+                    else gapDao.update(placed.toEntity())
+                }
+
+                entryId
+            }
+        }
+
+    suspend fun add(gap: RefuellingGap): Long = database.useWriterConnection { writer ->
+        writer.immediateTransaction {
+            validate(gap, placementChanged = true)
+            gapDao.insert(gap.toEntity())
+        }
+    }
+
+    suspend fun update(gap: RefuellingGap) = database.useWriterConnection { writer ->
+        writer.immediateTransaction {
+            val existing = requireNotNull(gapDao.getById(gap.id)) { "Refuelling gap not found." }
+            require(existing.vehicleId == gap.vehicleId) { "A refuelling gap cannot change vehicles." }
+            validate(
+                gap,
+                placementChanged = existing.leftFuelEntryId != gap.leftFuelEntryId ||
+                    existing.rightFuelEntryId != gap.rightFuelEntryId
+            )
+            gapDao.update(gap.toEntity())
+        }
+    }
+
+    suspend fun delete(gapId: Long) = database.useWriterConnection { writer ->
+        writer.immediateTransaction {
+            gapDao.delete(gapId)
+        }
+    }
+
+    /**
+     * Preview and delete are separate calls so the UI can show every affected marker
+     * before the owner chooses to keep them, remove them, or cancel.
+     */
+    suspend fun deleteFuelEntry(
+        entryId: Long,
+        choice: FuelEntryGapDeletionChoice? = null,
+        confirmedGaps: List<RefuellingGap>? = null,
+        selection: GapPlacementSelection? = null
+    ): FuelEntryDeletionResult = database.useWriterConnection { writer ->
+        writer.immediateTransaction {
+            if (choice == FuelEntryGapDeletionChoice.CANCEL) {
+                return@immediateTransaction FuelEntryDeletionResult.Cancelled
+            }
+            val entry = fuelDao.getEntryById(entryId)
+                ?: return@immediateTransaction FuelEntryDeletionResult.Deleted
+            val gaps = gapDao.getForVehicle(entry.vehicleId)
+                .map { it.toDomain() }
+                .filter { it.references(entryId) }
+
+            if (gaps.isNotEmpty() && (choice == null || gaps != confirmedGaps)) {
+                return@immediateTransaction FuelEntryDeletionResult.NeedsGapDecision(gaps)
+            }
+
+            if (choice == FuelEntryGapDeletionChoice.DELETE_GAPS) {
+                gaps.forEach { gapDao.delete(it.id) }
+            } else if (choice == FuelEntryGapDeletionChoice.KEEP_GAPS && gaps.isNotEmpty()) {
+                val entries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId).map { it.toDomain() }
+                val placements = GapPlacementReview(emptyList(), entries).placements
+                val ambiguous = gaps.filter { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) !in placements }
+                val remaining = entries.filterNot { it.id == entryId }
+                val review = GapPlacementReview(ambiguous, remaining)
+                if (ambiguous.isNotEmpty() && !review.accepts(selection)) {
+                    return@immediateTransaction FuelEntryDeletionResult.NeedsGapPlacement(review)
+                }
+                val index = entries.indexOfFirst { it.id == entryId }
+                val previousId = entries.getOrNull(index - 1)?.id
+                val nextId = entries.getOrNull(index + 1)?.id
+                for (gap in gaps) {
+                    val placement = if (gap in ambiguous) checkNotNull(selection).placementsByGapId.getValue(gap.id)
+                    else GapPlacement(
+                        if (gap.leftFuelEntryId == entryId) previousId else gap.leftFuelEntryId,
+                        if (gap.rightFuelEntryId == entryId) nextId else gap.rightFuelEntryId
+                    )
+                    gapDao.update(gap.at(placement).toEntity())
+                }
+            }
+
+            fuelDao.deleteEntry(entryId)
+            FuelEntryDeletionResult.Deleted
+        }
+    }
+
+    private fun GapPlacementReview.accepts(selection: GapPlacementSelection?): Boolean =
+        selection?.review == this &&
+            selection.placementsByGapId.keys == gaps.map { it.id }.toSet() &&
+            selection.placementsByGapId.values.all { it in placements }
+
+    private fun RefuellingGap.references(entryId: Long): Boolean =
+        leftFuelEntryId == entryId || rightFuelEntryId == entryId || associatedFuelEntryId == entryId
+
+    private fun RefuellingGap.at(placement: GapPlacement, association: Long? = associatedFuelEntryId): RefuellingGap = copy(
+        leftFuelEntryId = placement.leftEntryId,
+        rightFuelEntryId = placement.rightEntryId,
+        associatedFuelEntryId = association?.takeIf { it == placement.rightEntryId }
+    )
+
+    private suspend fun validate(gap: RefuellingGap, placementChanged: Boolean) {
+        require(gap.id >= 0) { "Gap ID must be nonnegative." }
+        require(vehicleDao.getVehicleById(gap.vehicleId) != null) { "Vehicle not found." }
+        require(gap.startOdometerKm == null || gap.startOdometerKm.isFinite() && gap.startOdometerKm >= 0.0) {
+            "Start odometer must be finite and nonnegative."
+        }
+        require(gap.endOdometerKm == null || gap.endOdometerKm.isFinite() && gap.endOdometerKm >= 0.0) {
+            "End odometer must be finite and nonnegative."
+        }
+        require(
+            gap.startOdometerKm == null || gap.endOdometerKm == null ||
+                gap.startOdometerKm <= gap.endOdometerKm
+        ) { "Start odometer cannot be greater than end odometer." }
+        require(
+            gap.associatedFuelEntryId == null || gap.associatedFuelEntryId == gap.rightFuelEntryId
+        ) { "An associated gap must be placed immediately before its fuel entry." }
+
+        val entries = fuelDao.getEntriesForVehicleChronology(gap.vehicleId)
+        if (entries.isEmpty()) {
+            require(gap.leftFuelEntryId == null && gap.rightFuelEntryId == null) {
+                "A gap on an empty history cannot reference fuel entries."
+            }
+            return
+        }
+
+        val indexById = entries.mapIndexed { index, entry -> entry.id to index }.toMap()
+        val leftIndex = gap.leftFuelEntryId?.let { indexById[it] }
+        val rightIndex = gap.rightFuelEntryId?.let { indexById[it] }
+        require(gap.leftFuelEntryId == null || leftIndex != null) { "Left placement anchor is missing or belongs to another vehicle." }
+        require(gap.rightFuelEntryId == null || rightIndex != null) { "Right placement anchor is missing or belongs to another vehicle." }
+        require(gap.leftFuelEntryId != null || gap.rightFuelEntryId != null) {
+            "Choose a placement in the existing history."
+        }
+
+        if (leftIndex != null && rightIndex != null) {
+            require(leftIndex < rightIndex) { "Gap anchors are out of chronological order." }
+            if (placementChanged) {
+                require(rightIndex == leftIndex + 1) { "Choose an adjacent placement boundary." }
+            }
+        } else if (placementChanged && leftIndex == null) {
+            require(rightIndex == 0) { "A before-history gap must anchor to the first entry." }
+        } else if (placementChanged && rightIndex == null) {
+            require(leftIndex == entries.lastIndex) { "An after-history gap must anchor to the latest entry." }
+        }
+    }
+}

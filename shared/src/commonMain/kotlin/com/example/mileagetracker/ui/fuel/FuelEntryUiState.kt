@@ -1,6 +1,18 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.VehicleType
+
+enum class FuelEntryWarningKind {
+    UNUSUAL_VALUES,
+    RETROSPECTIVE_INSERT
+}
+
+data class FuelEntryWarning(
+    val kind: FuelEntryWarningKind,
+    val title: String,
+    val message: String
+)
 
 data class FuelEntryUiState(
     val refillDateText: String = "",
@@ -22,7 +34,6 @@ data class FuelEntryUiState(
     val amountPaidWarning: String? = null,
     val fuelPriceWarning: String? = null,
     val fuelQuantityWarning: String? = null,
-    val softWarningTitle: String = "Save Entry?",
-    val softWarningMessage: String = "This entry will be inserted between existing records.\n\nSave anyway?",
-    val showSoftWarningDialog: Boolean = false
+    val saveWarning: FuelEntryWarning? = null,
+    val gapPlacementReview: GapPlacementReview? = null
 )

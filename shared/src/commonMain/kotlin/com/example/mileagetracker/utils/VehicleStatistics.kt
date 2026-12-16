@@ -1,5 +1,12 @@
 package com.example.mileagetracker.utils
 
+enum class MileageRecoveryState {
+    NO_VERIFIED_MILEAGE,
+    VERIFIED,
+    GAP_AWAITING_BASELINE,
+    GAP_AWAITING_VERIFICATION
+}
+
 data class VehicleStatistics(
     val estimatedMileage: Double = 0.0,
     val lastVerifiedMileage: Double = 0.0,
@@ -11,8 +18,11 @@ data class VehicleStatistics(
     val fuelEntryCount: Int = 0,
     val fullTankCount: Int = 0,
     val lastRefuelDate: Long = 0L,
+    val lastVerifiedDateMillis: Long? = null,
     val lastRefuelCost: Double = 0.0,
     val lastRefuelLitres: Double = 0.0,
     val lastRefuelFullTank: Boolean = false,
-    val lastOdometerKm: Double = 0.0
+    val lastOdometerKm: Double = 0.0,
+    val hasRefuellingGaps: Boolean = false,
+    val mileageRecoveryState: MileageRecoveryState = MileageRecoveryState.NO_VERIFIED_MILEAGE
 )

@@ -42,7 +42,9 @@ The following is the approved order. Feature implementation and release target A
 
 ### Refuelling Gap — additional Android enhancement
 
-See the [Refuelling Gap implementation plan](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) for agreed requirements, shared calculation changes, dashboard tooltips, migration and acceptance tests. This enhancement is subject to the same Gate 0 tracking issue and implementation prohibition as Workstreams 1–5. Its relative delivery order remains to be agreed; coordinate schema and backup changes with Workstreams 1, 3 and 5. The advisory entry-time anomaly suggestion is limited to missing-refuelling review, not the excluded maintenance or efficiency-drop alerts. The plan explicitly corrects cost/km for all vehicles while preserving the arithmetic verified-mileage average.
+See the [Refuelling Gap implementation plan](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) for requirements, shared calculation changes, dashboard tooltips, migration and acceptance tests. Owner direction dated 2026-12-11 makes Refuelling Gap the active Android implementation priority and authorizes it to proceed before Gate 0 sign-off; iOS sign-off and distribution are deferred. Coordinate schema and backup changes with Workstreams 1, 3 and 5. The advisory entry-time anomaly suggestion is limited to missing-refuelling review, not the excluded maintenance or efficiency-drop alerts. The plan explicitly corrects cost/km for all vehicles while preserving the arithmetic verified-mileage average.
+
+**Owner decision, 2026-12-11:** Refuelling Gap implementation may proceed without waiting for Gate 0 sign-off; iOS sign-off and distribution are deferred. This is an explicit exception to the implementation prohibition above for this enhancement. Gate 0 Android build, migration, backup and physical-device evidence remains required readiness/release work and must not be reported as complete until reviewed.
 
 ### Shared Add Fuel / Edit Fuel layout
 

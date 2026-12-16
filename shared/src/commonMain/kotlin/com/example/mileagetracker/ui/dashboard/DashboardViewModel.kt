@@ -6,27 +6,32 @@ import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.MileageCalculator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class DashboardViewModel(
     private val vehicleRepository: VehicleRepository,
-    private val fuelRepository: FuelRepository
+    private val fuelRepository: FuelRepository,
+    private val refuellingGapRepository: RefuellingGapRepository? = null
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DashboardUiState())
     private var statisticsJob: Job? = null
+    private var vehicleMileageJob: Job? = null
     private var vehicleDeletionJob: Job? = null
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
@@ -40,22 +45,7 @@ class DashboardViewModel(
             _uiState.value =
                 _uiState.value.copy(vehicles = vehicles, selectedVehicle = selectedVehicle)
 
-            viewModelScope.launch {
-                val mileageMap = mutableMapOf<Long, Double>()
-                vehicles.forEach { vehicle ->
-                    val entries = fuelRepository.getFuelEntriesForVehicle(vehicle.id).first()
-                    if (entries.isNotEmpty()) {
-                        mileageMap[vehicle.id] =
-                            MileageCalculator
-                                .calculateStatistics(entries)
-                                .lastVerifiedMileage
-                    }
-                }
-                _uiState.value =
-                    _uiState.value.copy(
-                        vehicleMileageMap = mileageMap
-                    )
-            }
+            observeVehicleMileages(vehicles)
 
             selectedVehicle?.let { observeStatistics(it.id) }
         }
@@ -180,10 +170,12 @@ class DashboardViewModel(
     private fun observeStatistics(vehicleId: Long) {
         statisticsJob?.cancel()
         statisticsJob = viewModelScope.launch {
-            fuelRepository
-                .getFuelEntriesForVehicle(vehicleId)
-                .collectLatest { entries ->
-                    val stats = MileageCalculator.calculateStatistics(entries)
+            combine(
+                fuelRepository.getFuelEntriesForVehicle(vehicleId),
+                refuellingGapRepository?.observeForVehicle(vehicleId) ?: flowOf(emptyList())
+            ) { entries, gaps -> entries to gaps }
+                .collectLatest { (entries, gaps) ->
+                    val stats = MileageCalculator.calculateStatistics(entries, gaps)
 
                     _uiState.value = _uiState.value.copy(
                         statistics = stats,
@@ -192,6 +184,32 @@ class DashboardViewModel(
                             .take(3),
                     )
                 }
+        }
+    }
+
+    private fun observeVehicleMileages(vehicles: List<Vehicle>) {
+        vehicleMileageJob?.cancel()
+        if (vehicles.isEmpty()) {
+            _uiState.update { it.copy(vehicleMileageMap = emptyMap()) }
+            return
+        }
+
+        val mileageFlows = vehicles.map { vehicle ->
+            combine(
+                fuelRepository.getFuelEntriesForVehicle(vehicle.id),
+                refuellingGapRepository?.observeForVehicle(vehicle.id) ?: flowOf(emptyList())
+            ) { entries, gaps ->
+                val mileage = if (entries.isEmpty()) null
+                else MileageCalculator.calculateStatistics(entries, gaps).lastVerifiedMileage
+                vehicle.id to mileage
+            }
+        }
+        vehicleMileageJob = viewModelScope.launch {
+            combine(*mileageFlows.toTypedArray()) { results ->
+                results.mapNotNull { (vehicleId, mileage) -> mileage?.let { vehicleId to it } }.toMap()
+            }.collect { mileageMap ->
+                _uiState.update { it.copy(vehicleMileageMap = mileageMap) }
+            }
         }
     }
 

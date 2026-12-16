@@ -2,7 +2,10 @@ package com.example.mileagetracker.data.repository
 
 import com.example.mileagetracker.data.entity.FuelEntry as FuelEntryEntity
 import com.example.mileagetracker.data.entity.Vehicle as VehicleEntity
+import com.example.mileagetracker.data.entity.RefuellingGap as RefuellingGapEntity
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.Vehicle
 
 internal fun FuelEntryEntity.toDomain() = FuelEntry(
@@ -45,4 +48,30 @@ internal fun Vehicle.toEntity() = VehicleEntity(
     type = type,
     lastAmountPaid = lastAmountPaid,
     lastFuelPrice = lastFuelPrice
+)
+
+internal fun RefuellingGapEntity.toDomain() = RefuellingGap(
+    id = id,
+    vehicleId = vehicleId,
+    leftFuelEntryId = leftFuelEntryId,
+    rightFuelEntryId = rightFuelEntryId,
+    associatedFuelEntryId = associatedFuelEntryId,
+    dateMillis = dateMillis,
+    startOdometerKm = startOdometerKm,
+    endOdometerKm = endOdometerKm,
+    reason = reasonCode?.let { code -> RefuellingGapReason.entries.firstOrNull { it.name == code } },
+    notes = notes
+)
+
+internal fun RefuellingGap.toEntity() = RefuellingGapEntity(
+    id = id,
+    vehicleId = vehicleId,
+    leftFuelEntryId = leftFuelEntryId,
+    rightFuelEntryId = rightFuelEntryId,
+    associatedFuelEntryId = associatedFuelEntryId,
+    dateMillis = dateMillis,
+    startOdometerKm = startOdometerKm,
+    endOdometerKm = endOdometerKm,
+    reasonCode = reason?.name,
+    notes = notes
 )

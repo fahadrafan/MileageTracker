@@ -7,15 +7,19 @@ import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.preferences.model.Currency
-import com.example.mileagetracker.domain.fuel.ChronologyValidator
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
 import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
+import com.example.mileagetracker.data.repository.GapPlacementRequired
+import com.example.mileagetracker.data.repository.RefuellingGapMutationService
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,13 +27,15 @@ import kotlinx.coroutines.launch
 
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
-    private val vehicleRepository: VehicleRepository
+    private val vehicleRepository: VehicleRepository,
+    private val gapMutationService: RefuellingGapMutationService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FuelEntryUiState())
     private var editingEntryId: Long? = null
     private var isEditMode = false
-    private var bypassSoftWarning = false
+    private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
+    private var saveJob: Job? = null
     private val fuelCalculator = FuelCalculator()
 
     val uiState: StateFlow<FuelEntryUiState> = _uiState.asStateFlow()
@@ -228,6 +234,25 @@ class FuelEntryViewModel(
 
     fun saveFuel(vehicleId: Long) {
         val state = _uiState.value
+        if (saveJob?.isActive == true || state.saveWarning != null || state.gapPlacementReview != null) return
+        confirmedWarnings = emptySet()
+        saveFuel(vehicleId, selection = null)
+    }
+
+    fun confirmGapPlacement(vehicleId: Long, selection: GapPlacementSelection) {
+        if (_uiState.value.gapPlacementReview != selection.review) return
+        _uiState.value = _uiState.value.copy(gapPlacementReview = null)
+        saveFuel(vehicleId, selection)
+    }
+
+    fun cancelGapPlacement() {
+        confirmedWarnings = emptySet()
+        _uiState.value = _uiState.value.copy(gapPlacementReview = null)
+    }
+
+    private fun saveFuel(vehicleId: Long, selection: GapPlacementSelection?) {
+        val state = _uiState.value
+        if (saveJob?.isActive == true || state.saveSuccessful) return
 
         val dateMillis = parseLocalDate(state.refillDateText)
         val dateError = when {
@@ -321,19 +346,21 @@ class FuelEntryViewModel(
 
         val activeWarnings = listOfNotNull(odometerWarn, amountWarn, priceWarn, quantityWarn, mileageWarn)
 
-        if (activeWarnings.isNotEmpty() && !bypassSoftWarning) {
+        if (activeWarnings.isNotEmpty() && FuelEntryWarningKind.UNUSUAL_VALUES !in confirmedWarnings) {
             _uiState.value = _uiState.value.copy(
-                softWarningTitle = "Unusual Fuel Entry",
-                softWarningMessage = "Some values seem higher than usual:\n\n• " +
+                saveWarning = FuelEntryWarning(
+                    kind = FuelEntryWarningKind.UNUSUAL_VALUES,
+                    title = "Unusual Fuel Entry",
+                    message = "Some values seem higher than usual:\n\n• " +
                         activeWarnings.joinToString("\n• ") +
-                        "\n\nDo you want to save anyway?",
-                showSoftWarningDialog = true
+                        "\n\nDo you want to save anyway?"
+                )
             )
             return
         }
 
 
-        viewModelScope.launch {
+        saveJob = viewModelScope.launch {
 
             _uiState.value = _uiState.value.copy(
                 dateError = null,
@@ -342,45 +369,6 @@ class FuelEntryViewModel(
                 fuelPriceError = null,
                 chronologyError = null
             )
-
-            val chronologyResult = ChronologyValidator.validate(
-                entries = fuelRepository.getEntriesForVehicleChronology(vehicleId),
-                dateMillis = dateMillis,
-                odometerKm = state.odometer.toDouble(),
-                editingEntryId = editingEntryId
-            )
-
-            if (chronologyResult.type == ValidationType.HARD_BLOCK) {
-                println("HARD BLOCK: ${chronologyResult.conflictEntryNumber}")
-                val dateText =
-                    chronologyResult.conflictDateMillis
-                        ?.let { formatLocalDate(it) } ?: ""
-                _uiState.value =
-                    _uiState.value.copy(
-                        chronologyError =
-                            """
-                            This entry conflicts with:
-
-                            Entry #${chronologyResult.conflictEntryNumber}
-                            $dateText
-                            ${chronologyResult.conflictOdometerKm?.toInt()} km
-
-                            Please edit or delete the conflicting entry first.
-                            """.trimIndent()
-                    )
-                return@launch
-            }
-            if (
-                chronologyResult.type == ValidationType.SOFT_WARNING &&
-                !bypassSoftWarning
-            ) {
-                _uiState.value =
-                    _uiState.value.copy(
-                        showSoftWarningDialog = true
-                    )
-
-                return@launch
-            }
 
             val fuelEntry = FuelEntry(
                 id = editingEntryId ?: 0,
@@ -392,10 +380,41 @@ class FuelEntryViewModel(
                 fuelQuantity = state.fuelQuantity.toDouble(),
                 fullTank = state.fullTank
             )
-            if (editingEntryId == null) {
-                fuelRepository.addFuelEntry(fuelEntry)
-            } else {
-                fuelRepository.updateEntry(fuelEntry)
+            try {
+                gapMutationService.saveFuelEntry(
+                    fuelEntry,
+                    selection = selection,
+                    allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings
+                )
+            } catch (required: FuelChronologyReviewRequired) {
+                val chronology = required.result
+                if (chronology.type == ValidationType.HARD_BLOCK) {
+                    val dateText = chronology.conflictDateMillis?.let { formatLocalDate(it) }.orEmpty()
+                    _uiState.value = _uiState.value.copy(
+                        chronologyError =
+                            """
+                            This entry conflicts with:
+
+                            Entry #${chronology.conflictEntryNumber}
+                            $dateText
+                            ${chronology.conflictOdometerKm?.toInt()} km
+
+                            Please edit or delete the conflicting entry first.
+                            """.trimIndent()
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        saveWarning = FuelEntryWarning(
+                            kind = FuelEntryWarningKind.RETROSPECTIVE_INSERT,
+                            title = "Earlier Fuel Entry",
+                            message = "This reading falls before an existing fuel entry. Do you want to save anyway?"
+                        )
+                    )
+                }
+                return@launch
+            } catch (required: GapPlacementRequired) {
+                _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
+                return@launch
             }
 
             vehicleRepository.updateFuelDefaults(
@@ -403,7 +422,7 @@ class FuelEntryViewModel(
                 state.amountPaid.toDouble(),
                 state.fuelPrice.toDouble()
             )
-            bypassSoftWarning = false
+            confirmedWarnings = emptySet()
             _uiState.value = _uiState.value.copy(saveSuccessful = true)
         }
     }
@@ -511,17 +530,14 @@ class FuelEntryViewModel(
     }
 
     fun dismissSoftWarningDialog() {
-        _uiState.value =
-            _uiState.value.copy(
-                showSoftWarningDialog = false
-            )
+        confirmedWarnings = emptySet()
+        _uiState.value = _uiState.value.copy(saveWarning = null)
     }
 
-    fun confirmSoftWarningSave(
-        vehicleId: Long
-    ) {
-        bypassSoftWarning = true
-        dismissSoftWarningDialog()
-        saveFuel(vehicleId)
+    fun confirmSoftWarningSave(vehicleId: Long, warning: FuelEntryWarning) {
+        if (_uiState.value.saveWarning !== warning) return
+        confirmedWarnings = confirmedWarnings + warning.kind
+        _uiState.value = _uiState.value.copy(saveWarning = null)
+        saveFuel(vehicleId, selection = null)
     }
 }

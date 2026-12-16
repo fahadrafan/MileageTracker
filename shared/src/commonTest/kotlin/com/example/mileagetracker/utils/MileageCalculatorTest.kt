@@ -108,7 +108,7 @@ class MileageCalculatorTest {
         assertEquals(500.0, stats.totalDistance, 0.001)
         assertEquals(110.0, stats.totalSpent, 0.001)
         assertEquals(55.0, stats.fuelConsumed, 0.001)
-        assertEquals(110.0 / 500.0, stats.costPerKm, 0.001)
+        assertEquals(60.0 / 500.0, stats.costPerKm, 0.001)
         assertEquals(2, stats.fuelEntryCount)
         assertEquals(2, stats.fullTankCount)
         assertEquals(2000L, stats.lastRefuelDate)

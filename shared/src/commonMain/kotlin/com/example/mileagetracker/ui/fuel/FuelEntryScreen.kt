@@ -32,6 +32,7 @@ import com.example.mileagetracker.ui.components.screen.FGScreen
 import com.example.mileagetracker.ui.components.topbar.FGTopBar
 import com.example.mileagetracker.ui.components.section.FGSectionHeader
 import com.example.mileagetracker.ui.components.dialogs.FGDialog
+import com.example.mileagetracker.ui.components.dialogs.GapPlacementDialog
 import com.example.mileagetracker.ui.components.buttons.FGPrimaryButton
 import com.example.mileagetracker.ui.components.buttons.FGSecondaryButton
 import com.example.mileagetracker.ui.components.fields.FGSwitch
@@ -65,25 +66,24 @@ fun FuelEntryScreen(
         }
     }
 
-    if (uiState.showSoftWarningDialog) {
-
+    uiState.saveWarning?.let { warning ->
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissSoftWarningDialog()
             },
 
             title = {
-                Text(uiState.softWarningTitle)
+                Text(warning.title)
             },
 
             text = {
-                Text(uiState.softWarningMessage)
+                Text(warning.message)
             },
 
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.confirmSoftWarningSave(vehicleId)
+                        viewModel.confirmSoftWarningSave(vehicleId, warning)
                     }
                 ) {
                     Text("Save Anyway")
@@ -99,6 +99,15 @@ fun FuelEntryScreen(
                     Text("Edit Entry")
                 }
             }
+        )
+    }
+
+    uiState.gapPlacementReview?.let { review ->
+        GapPlacementDialog(
+            review = review,
+            distanceUnit = distanceUnit,
+            onCancel = viewModel::cancelGapPlacement,
+            onConfirm = { viewModel.confirmGapPlacement(vehicleId, it) }
         )
     }
 

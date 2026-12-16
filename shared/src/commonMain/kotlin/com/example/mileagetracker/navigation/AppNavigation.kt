@@ -47,7 +47,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
         composable<Home> {
 
             val viewModel = viewModel {
-                DashboardViewModel(container.vehicleRepository, container.fuelRepository)
+                DashboardViewModel(
+                    container.vehicleRepository,
+                    container.fuelRepository,
+                    container.refuellingGapRepository
+                )
             }
 
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -123,7 +127,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             val (vehicleId) = backStackEntry.toRoute<Dashboard>()
 
             val viewModel = viewModel {
-                DashboardViewModel(container.vehicleRepository, container.fuelRepository)
+                DashboardViewModel(
+                    container.vehicleRepository,
+                    container.fuelRepository,
+                    container.refuellingGapRepository
+                )
             }
 
             LaunchedEffect(vehicleId) {
@@ -166,7 +174,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             val (vehicleId, initialOdometer) = backStackEntry.toRoute<AddFuel>()
 
             val viewModel = viewModel {
-                FuelEntryViewModel(container.fuelRepository, container.vehicleRepository).apply {
+                FuelEntryViewModel(
+                    container.fuelRepository,
+                    container.vehicleRepository,
+                    container.refuellingGapMutationService
+                ).apply {
                     loadVehicleDefaults(vehicleId, initialOdometer)
                 }
             }
@@ -185,7 +197,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             val (vehicleId, entryId) = backStackEntry.toRoute<EditFuel>()
 
             val viewModel = viewModel {
-                FuelEntryViewModel(container.fuelRepository, container.vehicleRepository).apply {
+                FuelEntryViewModel(
+                    container.fuelRepository,
+                    container.vehicleRepository,
+                    container.refuellingGapMutationService
+                ).apply {
                     loadEntryForEdit(entryId)
                 }
             }
@@ -205,7 +221,12 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             val (vehicleId) = backStackEntry.toRoute<History>()
 
             val historyViewModel = viewModel {
-                HistoryViewModel(container.fuelRepository, container.vehicleRepository, vehicleId)
+                HistoryViewModel(
+                    container.fuelRepository,
+                    container.vehicleRepository,
+                    container.refuellingGapMutationService,
+                    vehicleId
+                )
             }
             HistoryScreen(
                 settings = settings.value,

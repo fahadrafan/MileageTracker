@@ -21,6 +21,30 @@ internal val databaseMigrations = arrayOf<Migration>(
                 """.trimIndent()
             )
         }
+    },
+    object : Migration(4, 5) {
+        override fun migrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                """
+                CREATE TABLE refuelling_gaps (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    vehicleId INTEGER NOT NULL,
+                    leftFuelEntryId INTEGER,
+                    rightFuelEntryId INTEGER,
+                    associatedFuelEntryId INTEGER,
+                    dateMillis INTEGER,
+                    startOdometerKm REAL,
+                    endOdometerKm REAL,
+                    reasonCode TEXT,
+                    notes TEXT,
+                    FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            connection.execSQL(
+                "CREATE INDEX index_refuelling_gaps_vehicleId ON refuelling_gaps(vehicleId)"
+            )
+        }
     }
 )
 
