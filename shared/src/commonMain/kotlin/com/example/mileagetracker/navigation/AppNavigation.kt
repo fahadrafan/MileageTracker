@@ -177,7 +177,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 FuelEntryViewModel(
                     container.fuelRepository,
                     container.vehicleRepository,
-                    container.refuellingGapMutationService
+                    container.refuellingGapMutationService,
+                    container.refuellingGapRepository
                 ).apply {
                     loadVehicleDefaults(vehicleId, initialOdometer)
                 }
@@ -200,7 +201,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 FuelEntryViewModel(
                     container.fuelRepository,
                     container.vehicleRepository,
-                    container.refuellingGapMutationService
+                    container.refuellingGapMutationService,
+                    container.refuellingGapRepository
                 ).apply {
                     loadEntryForEdit(entryId)
                 }
@@ -225,7 +227,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.fuelRepository,
                     container.vehicleRepository,
                     container.refuellingGapMutationService,
-                    vehicleId
+                    vehicleId,
+                    container.refuellingGapRepository
                 )
             }
             HistoryScreen(

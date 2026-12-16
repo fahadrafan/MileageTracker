@@ -6,15 +6,19 @@ import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
 import com.example.mileagetracker.data.repository.FuelEntryDeletionResult
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,15 +26,27 @@ class HistoryViewModel(
     private val repository: FuelRepository,
     private val vehicleRepository: VehicleRepository,
     private val gapMutationService: RefuellingGapMutationService,
-    private val vehicleId: Long
+    private val vehicleId: Long,
+    private val refuellingGapRepository: RefuellingGapRepository? = null
 ) : ViewModel() {
 
     private val _pendingGapDeletion = MutableStateFlow<PendingGapDeletion?>(null)
     val pendingGapDeletion: StateFlow<PendingGapDeletion?> = _pendingGapDeletion.asStateFlow()
 
+    private val _gapError = MutableStateFlow<String?>(null)
+    val gapError: StateFlow<String?> = _gapError.asStateFlow()
+
     val entries: StateFlow<List<FuelEntry>> =
         repository
             .getFuelEntriesForVehicle(vehicleId)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
+
+    val gaps: StateFlow<List<RefuellingGap>> =
+        (refuellingGapRepository?.observeForVehicle(vehicleId) ?: flowOf(emptyList()))
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
@@ -79,6 +95,79 @@ class HistoryViewModel(
             latestEntry?.amountPaid ?: 0.0,
             latestEntry?.fuelPrice ?: 0.0
         )
+    }
+
+    fun addGap(
+        placement: GapPlacement,
+        dateMillis: Long?,
+        startOdometerKm: Double?,
+        endOdometerKm: Double?,
+        reason: RefuellingGapReason?,
+        notes: String?
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                gapMutationService.add(
+                    RefuellingGap(
+                        vehicleId = vehicleId,
+                        leftFuelEntryId = placement.leftEntryId,
+                        rightFuelEntryId = placement.rightEntryId,
+                        dateMillis = dateMillis,
+                        startOdometerKm = startOdometerKm,
+                        endOdometerKm = endOdometerKm,
+                        reason = reason,
+                        notes = notes?.trim()?.ifBlank { null }
+                    )
+                )
+            }.onFailure { error ->
+                _gapError.value = error.message ?: "Unable to save refuelling gap."
+            }
+        }
+    }
+
+    fun updateGap(
+        existing: RefuellingGap,
+        placement: GapPlacement,
+        dateMillis: Long?,
+        startOdometerKm: Double?,
+        endOdometerKm: Double?,
+        reason: RefuellingGapReason?,
+        notes: String?
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                gapMutationService.update(
+                    existing.copy(
+                        leftFuelEntryId = placement.leftEntryId,
+                        rightFuelEntryId = placement.rightEntryId,
+                        associatedFuelEntryId = existing.associatedFuelEntryId?.takeIf {
+                            it == placement.rightEntryId
+                        },
+                        dateMillis = dateMillis,
+                        startOdometerKm = startOdometerKm,
+                        endOdometerKm = endOdometerKm,
+                        reason = reason,
+                        notes = notes?.trim()?.ifBlank { null }
+                    )
+                )
+            }.onFailure { error ->
+                _gapError.value = error.message ?: "Unable to update refuelling gap."
+            }
+        }
+    }
+
+    fun deleteGap(gapId: Long) {
+        viewModelScope.launch {
+            runCatching {
+                gapMutationService.delete(gapId)
+            }.onFailure { error ->
+                _gapError.value = error.message ?: "Unable to remove refuelling gap."
+            }
+        }
+    }
+
+    fun clearGapError() {
+        _gapError.value = null
     }
 }
 

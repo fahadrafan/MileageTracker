@@ -1,17 +1,24 @@
 package com.example.mileagetracker.ui.fuel
 
 import com.example.mileagetracker.domain.model.GapPlacementReview
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.utils.MileageAnomalyCandidate
 
 enum class FuelEntryWarningKind {
     UNUSUAL_VALUES,
-    RETROSPECTIVE_INSERT
+    RETROSPECTIVE_INSERT,
+    MILEAGE_ANOMALY
 }
 
 data class FuelEntryWarning(
     val kind: FuelEntryWarningKind,
     val title: String,
     val message: String
+)
+
+data class MileageAnomalyReview(
+    val candidates: List<MileageAnomalyCandidate>
 )
 
 data class FuelEntryUiState(
@@ -22,6 +29,10 @@ data class FuelEntryUiState(
     val fuelPrice: String = "",
     val fuelQuantity: String = "",
     val fullTank: Boolean = false,
+    val isAdditionalInputsExpanded: Boolean = false,
+    val hasRefuellingGap: Boolean = false,
+    val gapReason: RefuellingGapReason? = null,
+    val gapNotes: String = "",
     val saveSuccessful: Boolean = false,
     val vehicleType: VehicleType = VehicleType.CAR,
     val dateError: String? = null,
@@ -35,5 +46,6 @@ data class FuelEntryUiState(
     val fuelPriceWarning: String? = null,
     val fuelQuantityWarning: String? = null,
     val saveWarning: FuelEntryWarning? = null,
+    val anomalyReview: MileageAnomalyReview? = null,
     val gapPlacementReview: GapPlacementReview? = null
 )

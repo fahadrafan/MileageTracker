@@ -45,7 +45,8 @@ class RefuellingGapMutationService(
         entry: FuelEntry,
         gapBeforeEntry: RefuellingGap? = null,
         selection: GapPlacementSelection? = null,
-        allowRetrospectiveInsert: Boolean = false
+        allowRetrospectiveInsert: Boolean = false,
+        removeAssociatedGap: Boolean = false
     ): Long =
         database.useWriterConnection { writer ->
             writer.immediateTransaction {
@@ -66,18 +67,24 @@ class RefuellingGapMutationService(
                 ) {
                     throw FuelChronologyReviewRequired(chronology)
                 }
+                val existingAssociated = currentGaps.filter { it.associatedFuelEntryId == entry.id }
+                val activeGaps = if (removeAssociatedGap) {
+                    val removedIds = existingAssociated.map { it.id }.toSet()
+                    currentGaps.filterNot { it.id in removedIds }
+                } else {
+                    currentGaps
+                }
                 val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
                     .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
                 val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
                 val gapsToPlace = when {
-                    currentEntries.isEmpty() -> currentGaps
-                    existingIndex >= 0 && existingIndex != proposedIndex -> currentGaps.filter { it.references(entry.id) }
+                    currentEntries.isEmpty() -> activeGaps
+                    existingIndex >= 0 && existingIndex != proposedIndex -> activeGaps.filter { it.references(entry.id) }
                     else -> emptyList()
                 }
                 val review = GapPlacementReview(gapsToPlace, proposedEntries)
                 if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)
 
-                val existingAssociated = currentGaps.filter { it.associatedFuelEntryId == entry.id }
                 if (gapBeforeEntry != null && gapBeforeEntry.id != 0L) {
                     require(existingAssociated.any { it.id == gapBeforeEntry.id }) {
                         "Only a gap already attached to this fuel entry can be updated here."
@@ -88,6 +95,9 @@ class RefuellingGapMutationService(
                 } else {
                     fuelDao.updateEntry(entry.toEntity())
                     entry.id
+                }
+                if (removeAssociatedGap) {
+                    existingAssociated.forEach { gapDao.delete(it.id) }
                 }
 
                 for (gap in gapsToPlace) {

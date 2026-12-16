@@ -19,15 +19,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.data.repository.FuelEntryGapDeletionChoice
 import com.example.mileagetracker.ui.components.dialogs.GapPlacementDialog
+import com.example.mileagetracker.ui.components.dialogs.HistoryGapDialog
+import com.example.mileagetracker.ui.components.dialogs.gapReasonLabel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
@@ -50,7 +55,23 @@ fun HistoryScreen(
     val currency = settings.currency
 
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val gaps by viewModel.gaps.collectAsStateWithLifecycle()
     val pendingGapDeletion by viewModel.pendingGapDeletion.collectAsStateWithLifecycle()
+    val gapError by viewModel.gapError.collectAsStateWithLifecycle()
+
+    val entriesAscending = remember(entries) {
+        entries.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
+    }
+    val entryIds = remember(entries) { entries.map(FuelEntry::id).toSet() }
+    val gapsAfterLatest = remember(gaps, entryIds) {
+        gaps.filter { it.rightFuelEntryId == null || it.rightFuelEntryId !in entryIds }
+            .sortedBy(RefuellingGap::id)
+    }
+    val gapsBeforeEntry = remember(gaps, entryIds) {
+        gaps.filter { it.rightFuelEntryId != null && it.rightFuelEntryId in entryIds }
+            .groupBy { it.rightFuelEntryId!! }
+            .mapValues { (_, list) -> list.sortedBy(RefuellingGap::id) }
+    }
 
     val entryNumbers = remember(entries) {
         historyEntryNumbers(entries)
@@ -63,6 +84,9 @@ fun HistoryScreen(
     }
 
     var entryToDelete by remember { mutableStateOf<FuelEntry?>(null) }
+    var showGapDialog by remember { mutableStateOf(false) }
+    var gapToEdit by remember { mutableStateOf<RefuellingGap?>(null) }
+    var gapToDelete by remember { mutableStateOf<RefuellingGap?>(null) }
 
     var showExtendedFab by remember {
         mutableStateOf(false)
@@ -170,6 +194,64 @@ fun HistoryScreen(
         )
     }
 
+    if (showGapDialog) {
+        HistoryGapDialog(
+            existingGap = gapToEdit,
+            entriesAscending = entriesAscending,
+            distanceUnit = distanceUnit,
+            onDismiss = {
+                showGapDialog = false
+                gapToEdit = null
+            },
+            onSave = { placement, dateMillis, startOdo, endOdo, reason, notes ->
+                val editing = gapToEdit
+                if (editing == null) {
+                    viewModel.addGap(placement, dateMillis, startOdo, endOdo, reason, notes)
+                } else {
+                    viewModel.updateGap(editing, placement, dateMillis, startOdo, endOdo, reason, notes)
+                }
+                showGapDialog = false
+                gapToEdit = null
+            }
+        )
+    }
+
+    gapToDelete?.let { gap ->
+        AlertDialog(
+            onDismissRequest = { gapToDelete = null },
+            title = { Text("Remove Refuelling Gap?") },
+            text = {
+                Text("Confirm that the missing refuelling data has been recovered or this marker was added by mistake. Mileage calculations will recalculate automatically.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteGap(gap.id)
+                        gapToDelete = null
+                    }
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { gapToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    gapError?.let { error ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearGapError,
+            title = { Text("Refuelling Gap Error") },
+            text = { Text(error) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearGapError) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -184,6 +266,16 @@ fun HistoryScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back"
                         )
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            gapToEdit = null
+                            showGapDialog = true
+                        }
+                    ) {
+                        Text("Add Gap")
                     }
                 }
             )
@@ -215,6 +307,18 @@ fun HistoryScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                items(gaps, key = { "gap-${it.id}" }) { gap ->
+                    RefuellingGapCard(
+                        gap = gap,
+                        distanceUnit = distanceUnit,
+                        onEditClick = {
+                            gapToEdit = gap
+                            showGapDialog = true
+                        },
+                        onDeleteClick = { gapToDelete = gap }
+                    )
+                }
+
                 item {
                     Spacer(
                         modifier = Modifier.height(4.dp)
@@ -268,6 +372,18 @@ fun HistoryScreen(
                     .padding(padding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                items(gapsAfterLatest, key = { "gap-after-${it.id}" }) { gap ->
+                    RefuellingGapCard(
+                        gap = gap,
+                        distanceUnit = distanceUnit,
+                        onEditClick = {
+                            gapToEdit = gap
+                            showGapDialog = true
+                        },
+                        onDeleteClick = { gapToDelete = gap }
+                    )
+                }
+
                 groupedEntries.forEach { (month, monthEntries) ->
 
                     stickyHeader {
@@ -287,16 +403,32 @@ fun HistoryScreen(
                         }
                     }
 
-                    items(monthEntries) { entry ->
-                        FuelEntryCard(
-                            entryNumber = entryNumbers[entry.id] ?: 0,
-                            entry = entry,
-                            distanceUnit = distanceUnit,
-                            fuelUnit = fuelUnit,
-                            currency = currency,
-                            onEditClick = { onEditEntry(entry) },
-                            onDeleteClick = { entryToDelete = entry }
-                        )
+                    monthEntries.forEach { entry ->
+                        item(key = "entry-${entry.id}") {
+                            FuelEntryCard(
+                                entryNumber = entryNumbers[entry.id] ?: 0,
+                                entry = entry,
+                                distanceUnit = distanceUnit,
+                                fuelUnit = fuelUnit,
+                                currency = currency,
+                                onEditClick = { onEditEntry(entry) },
+                                onDeleteClick = { entryToDelete = entry }
+                            )
+                        }
+                        items(
+                            items = gapsBeforeEntry[entry.id].orEmpty(),
+                            key = { gap -> "gap-before-${entry.id}-${gap.id}" }
+                        ) { gap ->
+                            RefuellingGapCard(
+                                gap = gap,
+                                distanceUnit = distanceUnit,
+                                onEditClick = {
+                                    gapToEdit = gap
+                                    showGapDialog = true
+                                },
+                                onDeleteClick = { gapToDelete = gap }
+                            )
+                        }
                     }
                 }
 
@@ -447,6 +579,109 @@ private fun FuelEntryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+        }
+    }
+}
+
+@Composable
+private fun RefuellingGapCard(
+    gap: RefuellingGap,
+    distanceUnit: DistanceUnit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Refuelling Gap",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    gap.reason?.let { reason ->
+                        Text(
+                            text = reason.gapReasonLabel(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Gap options"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit / Move") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEditClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove") },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteClick()
+                            }
+                        )
+                    }
+                }
+            }
+
+            gap.dateMillis?.let { date ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Date: ${formatLocalDate(date)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (gap.startOdometerKm != null || gap.endOdometerKm != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val range = listOfNotNull(
+                    gap.startOdometerKm?.let { formatDistance(it, distanceUnit) },
+                    gap.endOdometerKm?.let { formatDistance(it, distanceUnit) }
+                ).joinToString(" – ")
+                Text(
+                    text = "Odometer: $range",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            gap.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = notes,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 }
