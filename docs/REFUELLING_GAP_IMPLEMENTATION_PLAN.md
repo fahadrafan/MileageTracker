@@ -161,6 +161,7 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [ ] Update chart/estimated-mileage and statistics callers; prevent bridging gaps and ensure reactive recomputation on fuel/gap changes.
 - [ ] Implement advisory median anomaly logic (minimum five preceding valid records, deviation strictly greater than 40%, no automatic invalidation).
 - [ ] Test normal, retrospective, overlapping, repeated and edge gaps, invalid intervals, partial fills, multiple vehicles, cost/km fixtures and anomaly threshold boundaries.
+- [x] Verify that inserting a full tank between the anchors of an existing gap or moving an unrelated full tank into it preserves the anchors and excludes affected intervals from verified mileage.
 - [ ] Phase exit: pass shared calculation and regression tests; record evidence and obtain review.
 
 ### 9.6 Phase 3 — Add, edit and history UI
@@ -186,6 +187,8 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [ ] Phase exit: pass dashboard tests and record physical-device evidence/review.
 
 ### 9.8 Phase 5 — Backup and restore
+
+**Release blocker.** The current JSON export omits refuelling gaps. Import replaces vehicles and cascades deletion of their existing gaps, which can change verified mileage after restore. Complete the versioned backup and compatibility checks before releasing Refuelling Gap to users.
 
 - [ ] Extend versioned shared backup payload and mappers with gap IDs, placement and optional metadata; coordinate existing JSON/ZIP contracts.
 - [ ] Export a consistent snapshot and validate supported versions, duplicate IDs, references, boundaries and numbers before live mutation.
@@ -326,6 +329,10 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Owner decision | ADR 001 accepted after review against Sections 3–5 and 8. Gaps identify missing history without inventing purchases. Ambiguous edits and deletions require explicit placement. Mileage excludes intervals that cross gaps and preserves unaffected intervals. Backup compatibility requirements remain open for Phase 5. |
 | Phase exit | Reviewed the accepted placement rules against the Room schema, placement validation and transaction paths. Existing evidence includes 27 Android emulator tests and manual edit and deletion checks. The Android debug build and shared host-test task also succeeded on the current working tree. The controlled Save check remains open in Phase 3. |
 | Next unchecked task | Audit the existing shared mileage calculator and its callers against the Phase 2 contract, then add focused regression coverage. |
+
+#### Phase 2 — Insertion and edit within an existing gap
+
+The Android Room tests saved a new full tank and edited a separate full tank into an existing gap. Both cases preserved the saved boundary and verified mileage on either side. `:shared:connectedAndroidDeviceTest` passed 29 tests, including both new cases. `:shared:testAndroidHostTest` was up to date with 30 passing tests in the Gradle reports.
 
 ## 10. Acceptance and regression checklist
 

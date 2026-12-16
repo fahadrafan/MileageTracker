@@ -21,6 +21,7 @@ import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.history.historyEntryNumbers
+import com.example.mileagetracker.utils.MileageCalculator
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
@@ -395,6 +396,58 @@ class FuelGarageDatabaseTest {
     }
 
     @Test
+    fun insertingAFullTankBetweenGapAnchorsKeepsMileageExcluded() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, database.vehicleDao())
+                val originalGap = seedGapBetweenFullTanks(database)
+
+                val inserted = entry(id = 0, odometer = 10_200.0)
+                val insertedId = mutations.saveFuelEntry(inserted.toDomain(), allowRetrospectiveInsert = true)
+
+                val savedGaps = gaps.getForVehicle(originalGap.vehicleId)
+                val history = fuel.getEntriesForVehicleChronology(originalGap.vehicleId)
+                assertEquals(listOf(1L, 2L, insertedId, 3L, 4L), history.map { it.id })
+                assertEquals(inserted.copy(id = insertedId), history[2])
+                assertEquals(listOf(originalGap), savedGaps)
+                val verified = MileageCalculator.getVerifiedMileageRecords(
+                    history.map { it.toDomain() }, savedGaps.map { it.toDomain() }
+                )
+                assertEquals(listOf(1L to 2L, 3L to 4L), verified.map { it.startEntryId to it.endEntryId })
+            }
+        }
+    }
+
+    @Test
+    fun editingANonAnchorFullTankIntoAGapKeepsMileageExcluded() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, database.vehicleDao())
+                val originalGap = seedGapBetweenFullTanks(database)
+                val outside = entry(id = 5, odometer = 10_800.0)
+                fuel.insert(outside)
+
+                val moved = outside.copy(odometerKm = 10_200.0)
+                assertEquals(outside.id, mutations.saveFuelEntry(moved.toDomain()))
+
+                val savedGaps = gaps.getForVehicle(originalGap.vehicleId)
+                val history = fuel.getEntriesForVehicleChronology(originalGap.vehicleId)
+                assertEquals(listOf(1L, 2L, moved.id, 3L, 4L), history.map { it.id })
+                assertEquals(moved, history[2])
+                assertEquals(listOf(originalGap), savedGaps)
+                val verified = MileageCalculator.getVerifiedMileageRecords(
+                    history.map { it.toDomain() }, savedGaps.map { it.toDomain() }
+                )
+                assertEquals(listOf(1L to 2L, 3L to 4L), verified.map { it.startEntryId to it.endEntryId })
+            }
+        }
+    }
+
+    @Test
     fun keepingAGapAfterDeletingANonAdjacentAnchorRequiresPlacement() = runBlocking {
         withTestDatabaseFile { file ->
             file.open().useDatabase { database ->
@@ -588,6 +641,23 @@ class FuelGarageDatabaseTest {
         execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
         execSQL("INSERT INTO vehicles VALUES (5, 'Car', 'CAR-123', 'DIESEL', 'CAR', 50, 5)")
         execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
+    }
+
+    private suspend fun seedGapBetweenFullTanks(database: FuelGarageDatabase): RefuellingGap {
+        database.vehicleDao().insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+        database.fuelEntryDao().insertAll(
+            listOf(
+                entry(id = 1, odometer = 9_800.0),
+                entry(id = 2, odometer = 10_000.0),
+                entry(id = 3, odometer = 10_400.0),
+                entry(id = 4, odometer = 10_600.0)
+            )
+        )
+        val gap = RefuellingGap(
+            id = 1, vehicleId = 5, leftFuelEntryId = 2, rightFuelEntryId = 3, associatedFuelEntryId = 3
+        )
+        database.refuellingGapDao().insert(gap)
+        return gap
     }
 
     private fun entry(id: Long, odometer: Double = 1_000.0) = FuelEntry(
