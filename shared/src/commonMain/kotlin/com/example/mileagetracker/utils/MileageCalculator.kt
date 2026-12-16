@@ -2,6 +2,7 @@ package com.example.mileagetracker.utils
 
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.RefuellingGap
+import kotlin.math.abs
 
 data class VerifiedMileageResult(
     val startOdometer: Double,
@@ -13,6 +14,12 @@ data class VerifiedMileageResult(
     val startEntryId: Long,
     val endEntryId: Long,
     val endDateMillis: Long
+)
+
+data class MileageAnomalyCandidate(
+    val interval: VerifiedMileageResult,
+    val baselineMedianKmPerLitre: Double,
+    val relativeDeviation: Double
 )
 
 private data class IndexedFuelEntry(
@@ -234,4 +241,66 @@ object MileageCalculator {
         return if (fullTanksAfterGap == 0) MileageRecoveryState.GAP_AWAITING_BASELINE
         else MileageRecoveryState.GAP_AWAITING_VERIFICATION
     }
+
+    /**
+     * Detects valid intervals affected by [candidateEntry] whose mileage deviates by strictly
+     * more than 40% from the median of at least five strictly preceding valid intervals.
+     */
+    fun detectMileageAnomalies(
+        existingEntries: List<FuelEntry>,
+        candidateEntry: FuelEntry,
+        gaps: List<RefuellingGap> = emptyList()
+    ): List<MileageAnomalyCandidate> {
+        val syntheticId = if (candidateEntry.id != 0L) {
+            candidateEntry.id
+        } else {
+            (existingEntries.minOfOrNull { it.id }?.coerceAtMost(0L) ?: 0L) - 1L
+        }
+        val effectiveCandidate = candidateEntry.copy(id = syntheticId)
+        val simulatedEntries = if (candidateEntry.id != 0L && existingEntries.any { it.id == candidateEntry.id }) {
+            existingEntries.map { if (it.id == candidateEntry.id) effectiveCandidate else it }
+        } else {
+            existingEntries + effectiveCandidate
+        }
+
+        val ordered = simulatedEntries.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
+        val indexById = ordered.mapIndexed { index, entry -> entry.id to index }.toMap()
+        val candidateIndex = indexById[effectiveCandidate.id] ?: return emptyList()
+
+        val allRecords = getVerifiedMileageRecords(simulatedEntries, gaps)
+        if (allRecords.size < MIN_ANOMALY_BASELINE_RECORDS + 1) return emptyList()
+
+        return allRecords.mapIndexedNotNull { index, record ->
+            val startIndex = indexById[record.startEntryId] ?: return@mapIndexedNotNull null
+            val endIndex = indexById[record.endEntryId] ?: return@mapIndexedNotNull null
+            if (candidateIndex !in startIndex..endIndex) return@mapIndexedNotNull null
+
+            val preceding = allRecords.subList(0, index)
+            if (preceding.size < MIN_ANOMALY_BASELINE_RECORDS) return@mapIndexedNotNull null
+
+            val median = medianOf(preceding.map { it.mileageKmPerLitre })
+            if (!median.isFinite() || median <= 0.0) return@mapIndexedNotNull null
+
+            val deviation = abs(record.mileageKmPerLitre - median) / median
+            if (deviation.isFinite() && deviation > ANOMALY_DEVIATION_THRESHOLD) {
+                MileageAnomalyCandidate(
+                    interval = record,
+                    baselineMedianKmPerLitre = median,
+                    relativeDeviation = deviation
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun medianOf(values: List<Double>): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
+    }
+
+    private const val MIN_ANOMALY_BASELINE_RECORDS = 5
+    private const val ANOMALY_DEVIATION_THRESHOLD = 0.40
 }
