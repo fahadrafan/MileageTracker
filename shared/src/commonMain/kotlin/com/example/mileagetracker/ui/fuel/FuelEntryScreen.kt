@@ -27,9 +27,12 @@ import androidx.compose.material3.SelectableDates
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.domain.model.RefuellingGapReason
+import com.example.mileagetracker.ui.components.fields.FGDropdownField
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.components.screen.FGScreen
 import com.example.mileagetracker.ui.components.topbar.FGTopBar
+import com.example.mileagetracker.ui.components.section.AdditionalInputsSection
 import com.example.mileagetracker.ui.components.section.FGSectionHeader
 import com.example.mileagetracker.ui.components.dialogs.FGDialog
 import com.example.mileagetracker.ui.components.dialogs.GapPlacementDialog
@@ -38,6 +41,7 @@ import com.example.mileagetracker.ui.components.buttons.FGSecondaryButton
 import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.ui.theme.FGSuccess
+import com.example.mileagetracker.utils.formatDecimal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +101,35 @@ fun FuelEntryScreen(
                     }
                 ) {
                     Text("Edit Entry")
+                }
+            }
+        )
+    }
+
+    uiState.anomalyReview?.let { review ->
+        val first = review.candidates.firstOrNull()
+        val message = if (review.candidates.size == 1 && first != null) {
+            "Calculated mileage (${formatDecimal(first.interval.mileageKmPerLitre, 1)} km/L) differs significantly from your typical ${formatDecimal(first.baselineMedianKmPerLitre, 1)} km/L. If refuelling history is missing before this entry, you can mark a refuelling gap."
+        } else {
+            "${review.candidates.size} calculated intervals differ significantly from your typical mileage. Review the entry or mark a refuelling gap if refuelling history is missing."
+        }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissAnomalyReview,
+            title = { Text("Unusual Mileage") },
+            text = { Text(message) },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = viewModel::markRefuellingGapFromAnomaly) {
+                        Text("Mark refuelling gap")
+                    }
+                    TextButton(onClick = { viewModel.continueSaveAfterAnomaly(vehicleId) }) {
+                        Text("Continue anyway")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissAnomalyReview) {
+                    Text("Review entry")
                 }
             }
         )
@@ -403,6 +436,80 @@ fun FuelEntryScreen(
                 )
             }
 
+            var reasonExpanded by remember { mutableStateOf(false) }
+            AdditionalInputsSection(
+                expanded = uiState.isAdditionalInputsExpanded,
+                onToggle = viewModel::toggleAdditionalInputs,
+                hasPopulatedData = uiState.hasRefuellingGap ||
+                    uiState.gapReason != null ||
+                    uiState.gapNotes.isNotBlank()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.updateHasRefuellingGap(!uiState.hasRefuellingGap)
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FGSwitch(
+                        checked = uiState.hasRefuellingGap,
+                        onCheckedChange = viewModel::updateHasRefuellingGap
+                    )
+                    Spacer(modifier = Modifier.width(FGSpacing.MD))
+                    Column {
+                        Text(
+                            text = "Refuelling Gap",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            text = "Missing refuelling occurred before this entry.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (uiState.hasRefuellingGap) {
+                    FGDropdownField(
+                        value = uiState.gapReason?.label() ?: "No reason selected",
+                        expanded = reasonExpanded,
+                        onExpandedChange = { reasonExpanded = it },
+                        label = { Text("Reason (optional)") }
+                    ) {
+                        ExposedDropdownMenu(
+                            expanded = reasonExpanded,
+                            onDismissRequest = { reasonExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("No reason selected") },
+                                onClick = {
+                                    viewModel.updateGapReason(null)
+                                    reasonExpanded = false
+                                }
+                            )
+                            RefuellingGapReason.entries.forEach { reason ->
+                                DropdownMenuItem(
+                                    text = { Text(reason.label()) },
+                                    onClick = {
+                                        viewModel.updateGapReason(reason)
+                                        reasonExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    FGOutlinedTextField(
+                        value = uiState.gapNotes,
+                        onValueChange = viewModel::updateGapNotes,
+                        label = { Text("Notes (optional)") },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -423,4 +530,11 @@ fun FuelEntryScreen(
             }
         }
     }
+}
+
+private fun RefuellingGapReason.label(): String = when (this) {
+    RefuellingGapReason.FORGOT_TO_RECORD -> "Forgot to record"
+    RefuellingGapReason.VEHICLE_USED_BY_SOMEONE_ELSE -> "Vehicle used by someone else"
+    RefuellingGapReason.SERVICING -> "Servicing"
+    RefuellingGapReason.OTHER -> "Other"
 }

@@ -124,7 +124,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception and ADR 001 acceptance recorded. The remaining architecture checklist is open. |
 | 1 — Database and repository | Complete | ADR 001 accepted. Room migration and mutation coverage passed on the Android emulator, and both manual placement checks passed. The controlled Save check is tracked in Phase 3. |
 | 2 — Mileage calculation engine | Complete | `MileageCalculator` gap-aware intervals, `costPerKm`, `MileageRecoveryState`, `detectMileageAnomalies`, and `DashboardViewModel` reactive gap observation are implemented. `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. |
-| 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
+| 3 — Add, edit and history UI | In progress | `AdditionalInputsSection`, fuel form gap controls, anomaly review dialog, and History standalone/retrospective gap CRUD & timeline markers are implemented. `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed; emulator/device UI verification remains open. |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
 | 5 — Backup and restore | Not started | Depends on Phase 4 |
 | 6 — Testing and release | Not started | Depends on Phase 5 |
@@ -166,12 +166,12 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 
 ### 9.6 Phase 3 — Add, edit and history UI
 
-- [ ] Implement or reuse shared AdditionalInputsSection below primary inputs and above save actions, with inline chevron expansion and no unimplemented controls.
-- [ ] Implement default collapse, edit auto-expansion with existing data, populated indicator, retained draft state, accessibility and hidden-error expansion.
-- [ ] Add optional gap control, conditional reason/notes and explicit before-entry semantics; integrate atomic save.
-- [ ] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
-- [ ] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
-- [ ] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
+- [x] Implement or reuse shared AdditionalInputsSection below primary inputs and above save actions, with inline chevron expansion and no unimplemented controls.
+- [x] Implement default collapse, edit auto-expansion with existing data, populated indicator, retained draft state, accessibility and hidden-error expansion.
+- [x] Add optional gap control, conditional reason/notes and explicit before-entry semantics; integrate atomic save.
+- [x] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
+- [x] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
+- [x] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
 - [x] Verify that accepting unusual fuel values still requires separate confirmation for a retrospective insert.
 - [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running.
 - [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow.
@@ -349,6 +349,17 @@ The Android Room tests saved a new full tank and edited a separate full tank int
 #### Phase 3 — Fuel entry warning confirmations
 
 The Android regression test added a newer fuel entry while the unusual-values prompt was open. Accepting that prompt left the draft unsaved and opened the earlier-entry prompt. Repeating the original confirmation had no effect, and confirming the earlier-entry prompt saved the draft. `:app:assembleDebug`, `:shared:testAndroidHostTest` and `:shared:connectedAndroidDeviceTest` passed, with 30 host tests and 30 emulator tests.
+
+#### Phase 3 — 2026-12-16 UI implementation
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 3 — 2026-12-16 — Antigravity |
+| Tasks completed / reopened | Added `AdditionalInputsSection` with chevron toggle, populated indicator, and accessibility semantics. Wired optional Refuelling Gap switch/reason/notes, atomic save/removal (`RefuellingGapMutationService.saveFuelEntry`), and `MileageCalculator.detectMileageAnomalies` 3-option review dialog (`Review entry`, `Mark refuelling gap`, `Continue anyway`) into `FuelEntryViewModel` and `FuelEntryScreen`. Added standalone/retrospective gap CRUD (`HistoryGapDialog`), removal confirmation, and distinct `RefuellingGapCard` timeline markers into `HistoryViewModel` and `HistoryScreen` without changing fuel-entry numbering. |
+| Tests run and results | `./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest :app:assembleDebug` passed (38 shared host tests, 1 app unit test, 0 failures/skips; Android debug build succeeded). |
+| Blockers / approved deviations | Android emulator/device UI tests (controlled double-tap Save guard, form recreation, accessibility, and live history refresh) were not run in this session and remain open in Section 9.6. |
+| Next unchecked task | Verify the controlled second-tap Save guard and Phase 3 UI/accessibility workflows on the Android emulator, then proceed to Phase 4 (Dashboard and tooltips). |
+| Exit review / approval | Pending emulator/device UI verification. |
 
 ## 10. Acceptance and regression checklist
 

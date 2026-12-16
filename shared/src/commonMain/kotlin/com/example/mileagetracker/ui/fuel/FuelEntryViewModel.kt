@@ -13,9 +13,13 @@ import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacementSelection
+import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
 import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
@@ -28,12 +32,15 @@ import kotlinx.coroutines.launch
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
     private val vehicleRepository: VehicleRepository,
-    private val gapMutationService: RefuellingGapMutationService
+    private val gapMutationService: RefuellingGapMutationService,
+    private val refuellingGapRepository: RefuellingGapRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FuelEntryUiState())
     private var editingEntryId: Long? = null
+    private var existingAssociatedGapId: Long? = null
     private var isEditMode = false
+    private var hasUserToggledAdditionalInputs = false
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
     private val fuelCalculator = FuelCalculator()
@@ -232,9 +239,32 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(fullTank = value)
     }
 
+    fun toggleAdditionalInputs() {
+        hasUserToggledAdditionalInputs = true
+        _uiState.value = _uiState.value.copy(
+            isAdditionalInputsExpanded = !_uiState.value.isAdditionalInputsExpanded
+        )
+    }
+
+    fun updateHasRefuellingGap(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(hasRefuellingGap = enabled)
+    }
+
+    fun updateGapReason(reason: RefuellingGapReason?) {
+        _uiState.value = _uiState.value.copy(gapReason = reason)
+    }
+
+    fun updateGapNotes(notes: String) {
+        _uiState.value = _uiState.value.copy(gapNotes = notes)
+    }
+
     fun saveFuel(vehicleId: Long) {
         val state = _uiState.value
-        if (saveJob?.isActive == true || state.saveWarning != null || state.gapPlacementReview != null) return
+        if (saveJob?.isActive == true ||
+            state.saveWarning != null ||
+            state.anomalyReview != null ||
+            state.gapPlacementReview != null
+        ) return
         confirmedWarnings = emptySet()
         saveFuel(vehicleId, selection = null)
     }
@@ -380,11 +410,33 @@ class FuelEntryViewModel(
                 fuelQuantity = state.fuelQuantity.toDouble(),
                 fullTank = state.fullTank
             )
+            if (!state.hasRefuellingGap && FuelEntryWarningKind.MILEAGE_ANOMALY !in confirmedWarnings) {
+                val existingEntries = fuelRepository.getEntriesForVehicleChronology(vehicleId)
+                val existingGaps = refuellingGapRepository?.getForVehicle(vehicleId).orEmpty()
+                val anomalies = MileageCalculator.detectMileageAnomalies(existingEntries, fuelEntry, existingGaps)
+                if (anomalies.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(anomalyReview = MileageAnomalyReview(anomalies))
+                    return@launch
+                }
+            }
+            val gapBeforeEntry = if (state.hasRefuellingGap) {
+                RefuellingGap(
+                    id = existingAssociatedGapId ?: 0L,
+                    vehicleId = vehicleId,
+                    associatedFuelEntryId = editingEntryId,
+                    reason = state.gapReason,
+                    notes = state.gapNotes.trim().ifBlank { null }
+                )
+            } else {
+                null
+            }
             try {
                 gapMutationService.saveFuelEntry(
                     fuelEntry,
+                    gapBeforeEntry = gapBeforeEntry,
                     selection = selection,
-                    allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings
+                    allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
+                    removeAssociatedGap = !state.hasRefuellingGap && existingAssociatedGapId != null
                 )
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
@@ -469,8 +521,11 @@ class FuelEntryViewModel(
 
             val entry = fuelRepository.getEntryById(entryId) ?: return@launch
             val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
+            val attachedGap = refuellingGapRepository?.getForVehicle(entry.vehicleId)
+                ?.firstOrNull { it.associatedFuelEntryId == entry.id }
             isEditMode = true
             editingEntryId = entry.id
+            existingAssociatedGapId = attachedGap?.id
             _uiState.value =
                 _uiState.value.copy(
                     vehicleType = vehicle?.type ?: VehicleType.CAR,
@@ -479,7 +534,15 @@ class FuelEntryViewModel(
                     amountPaid = entry.amountPaid.toString(),
                     fuelPrice = entry.fuelPrice.toString(),
                     fuelQuantity = formatDecimal(entry.fuelQuantity, 2, forInput = true),
-                    fullTank = entry.fullTank
+                    fullTank = entry.fullTank,
+                    hasRefuellingGap = attachedGap != null,
+                    gapReason = attachedGap?.reason,
+                    gapNotes = attachedGap?.notes.orEmpty(),
+                    isAdditionalInputsExpanded = if (hasUserToggledAdditionalInputs) {
+                        _uiState.value.isAdditionalInputsExpanded
+                    } else {
+                        attachedGap != null
+                    }
                 )
             reevaluateWarnings()
         }
@@ -538,6 +601,28 @@ class FuelEntryViewModel(
         if (_uiState.value.saveWarning !== warning) return
         confirmedWarnings = confirmedWarnings + warning.kind
         _uiState.value = _uiState.value.copy(saveWarning = null)
+        saveFuel(vehicleId, selection = null)
+    }
+
+    fun dismissAnomalyReview() {
+        confirmedWarnings = emptySet()
+        _uiState.value = _uiState.value.copy(anomalyReview = null)
+    }
+
+    fun markRefuellingGapFromAnomaly() {
+        confirmedWarnings = emptySet()
+        hasUserToggledAdditionalInputs = true
+        _uiState.value = _uiState.value.copy(
+            anomalyReview = null,
+            hasRefuellingGap = true,
+            isAdditionalInputsExpanded = true
+        )
+    }
+
+    fun continueSaveAfterAnomaly(vehicleId: Long) {
+        if (_uiState.value.anomalyReview == null) return
+        confirmedWarnings = confirmedWarnings + FuelEntryWarningKind.MILEAGE_ANOMALY
+        _uiState.value = _uiState.value.copy(anomalyReview = null)
         saveFuel(vehicleId, selection = null)
     }
 }
