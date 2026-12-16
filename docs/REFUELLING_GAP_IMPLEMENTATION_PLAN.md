@@ -121,8 +121,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 
 | Phase | Status | Evidence / blocker |
 |---|---|---|
-| 0 — Architecture validation | In progress | Owner-approved Gate 0 exception recorded; architecture and placement decisions remain to be finalized |
-| 1 — Database and repository | In progress | All 24 Android emulator tests passed on `6ae45dd`. Three new chronology and concurrency tests compile and await an emulator run. |
+| 0 — Architecture validation | In progress | Owner-approved Gate 0 exception and ADR 001 acceptance recorded. The remaining architecture checklist is open. |
+| 1 — Database and repository | Complete | ADR 001 accepted. Room migration and mutation coverage passed on the Android emulator, and both manual placement checks passed. The controlled Save check is tracked in Phase 3. |
 | 2 — Mileage calculation engine | In progress | Android debug build and host tests passed on `6ae45dd`. Focused calculation coverage remains open. |
 | 3 — Add, edit and history UI | In progress | Fuel deletion keep/delete/cancel flow is partially wired; gap entry and history workflows remain open |
 | 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
@@ -133,7 +133,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 
 - [x] Record the owner-approved exception to proceed without Gate 0 sign-off; keep Android build, physical-device CRUD, migration and backup evidence open as readiness/release work.
 - [ ] Revalidate current shared source, callers, schemas and supported released versions; establish regression baseline.
-- [ ] Review and approve [ADR 001](adr/ADR-001-refuelling-gap-placement.md) for placement, ordering, insertion, detachment and ambiguity; resolve engineering defaults in Section 11.
+- [x] Review and approve [ADR 001](adr/ADR-001-refuelling-gap-placement.md) for placement, ordering, insertion, detachment and ambiguity.
+- [ ] Resolve the remaining engineering defaults in Section 11.
 - [ ] Agree roadmap sequencing, schema and backup ownership/version coordination with other workstreams.
 - [ ] Prepare calculation, chronology, migration and backup fixtures and test strategy for Android.
 - [ ] Phase exit: record evidence, resolve blocking decisions and obtain review before Phase 1.
@@ -141,11 +142,15 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 ### 9.4 Phase 1 — Database and repository
 
 - [x] Implement shared RefuellingGap domain model, entity, DAO and repository with stable IDs and vehicle isolation. Android `:app:assembleDebug` succeeded with this persistence slice, and Room generated schema version 5.
-- [ ] Implement approved boundary/anchor representation, optional metadata and validation.
-- [ ] Implement atomic combined fuel/gap create, edit, move, detach and delete operations; preserve markers by default and cascade vehicle deletion only as specified.
+- [x] Implement approved boundary/anchor representation, optional metadata and validation.
+- [x] Implement atomic combined fuel/gap create, edit, move, detach and delete operations; preserve markers by default and cascade vehicle deletion only as specified.
 - [x] Add non-destructive Room migration, export and commit schema snapshots; preserve existing records without inferred gaps. Schemas 3–5 are checked in, and the Android emulator verified upgrades from the historical v1/v2 fixtures and v3/v4 layouts.
-- [ ] Add migration tests from supported released schemas and repository tests for edge boundaries, cross-vehicle references, duplicate taps, concurrent mutations and anchor changes.
-- [ ] Phase exit: verify persistence and migration tests, record evidence and obtain review.
+- [x] Verify historical migrations, cross-vehicle rollback, duplicate saves, retrospective date validation, and concurrent anchor deletion in the Android emulator suite.
+- [x] Verify first-entry placement, moved and deleted anchors, and stale gap confirmations in the Android emulator suite.
+- [x] Verify gap placement when editing and deleting a fuel entry through the Android UI.
+- [x] Phase exit: verify persistence and migration tests and record the ADR review and test evidence.
+
+The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-edit-and-history-ui). The Room regression already verifies that overlapping saves produce one fuel entry and one attached gap.
 
 ### 9.5 Phase 2 — Mileage calculation engine
 
@@ -166,6 +171,7 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 - [ ] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
 - [ ] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
 - [ ] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
+- [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running.
 - [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow.
 - [ ] Phase exit: pass workflow tests and record UI evidence/review.
 
@@ -306,6 +312,21 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 | Blockers / approved deviations | The session denied the Git metadata write probe, Gradle's file-lock socket and ADB's listener. The new Room tests and Android build still need to run. Phase 1 checklist items remain open pending those results and the placement review. |
 | Next unchecked task | Run `./gradlew :app:assembleDebug :shared:testAndroidHostTest :shared:connectedAndroidDeviceTest` with the Android emulator running. Exercise the placement dialog and review ADR 001 before closing Phase 1. |
 
+#### Phase 1 — 2026-12-16 Android verification
+
+| Field | Entry |
+|---|---|
+| Commit | `11725fe` on `refuelling-gap`. |
+| Tests run and results | The owner ran `./gradlew :app:assembleDebug :shared:testAndroidHostTest :shared:connectedAndroidDeviceTest` successfully. The local reports show 30 passing shared host tests from the existing Gradle results and 27 passing tests from the December 16 run on `Medium_Phone_API_37.0`, including all three new Room regressions. The emulator report has zero failures, errors or skips. |
+| Manual Save check | The owner attempted a rapid double tap. The first save completed before the second tap. The Room regression verified overlapping writes. A UI test with a controlled in-flight save would exercise the repeated-tap guard directly. |
+| Manual placement fixture | The first edit attempt hit chronology validation because the imported timestamps include a time of day and the edit form parses the displayed date at local midnight. On QA Gap Edit, move the 10,200 km entry to 10,600 km and set the date to 02-Jun-24. On QA Gap Delete, confirm the initial Delete Fuel Entry prompt for 20,400 km, then choose Delete entry, keep gaps. Verify the seed rows exist before either test. |
+| Manual placement follow-up | The owner observed the QA Gap Edit boundary change from fuel entry IDs 9011–9012 to 9011–9013, consistent with confirmed placement before 10,400 km. The QA Gap Delete dialog remains unverified. Check separately for the gap on vehicle 902 and its 20,400 km anchor before retrying. |
+| Placement dialog wording | Changed the options to show both odometer readings for a gap between fill-ups, with dates below. The prompt explains that mileage calculations skip intervals crossing a gap. For QA Gap Edit, choose the range from 10,000 km to 10,400 km. Direct Kotlin compilation and the Android debug build passed. The revised dialog still needs an emulator check. |
+| Manual deletion placement | The owner confirmed the 20,000–20,200 km range in the revised dialog. A read-only emulator database check confirmed that the 20,400 km entry was removed, the other three entries remained, and the gap was saved between entries 9021 and 9022. |
+| Owner decision | ADR 001 accepted after review against Sections 3–5 and 8. Gaps identify missing history without inventing purchases. Ambiguous edits and deletions require explicit placement. Mileage excludes intervals that cross gaps and preserves unaffected intervals. Backup compatibility requirements remain open for Phase 5. |
+| Phase exit | Reviewed the accepted placement rules against the Room schema, placement validation and transaction paths. Existing evidence includes 27 Android emulator tests and manual edit and deletion checks. The Android debug build and shared host-test task also succeeded on the current working tree. The controlled Save check remains open in Phase 3. |
+| Next unchecked task | Audit the existing shared mileage calculator and its callers against the Phase 2 contract, then add focused regression coverage. |
+
 ## 10. Acceptance and regression checklist
 
 - [ ] Android readiness evidence reviewed before release; owner-approved implementation exception recorded; architecture and placement ADR accepted.
@@ -328,4 +349,4 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 
 Placement ambiguity is the largest integrity risk: fail conservatively and require explicit clarification. Atomic mutations and restore prevent orphan markers. Version negotiation with already released apps is a release blocker if safe rejection cannot be demonstrated. Anomaly detection can produce false positives; advisory only. Popup behavior differs by platform; device evidence required. Avoid permanent warning on valid averages. Coordinate with attachment/backup schema changes and avoid parallel migration numbering.
 
-Engineering defaults proposed here (not separately approved): anchor representation/tie-break, conservative insertion policy, exact anomaly comparison window and consolidated retrospective prompt, retaining fuel-entry-only distance span, phase estimates and component naming. Review these at Phase 0; they do not override agreed product requirements. No builds or runtime tests were performed for this documentation PR.
+ADR 001 records approval of anchor representation, ordering and conservative insertion policy. Remaining proposed defaults cover the anomaly comparison window and consolidated retrospective prompt, the fuel-entry-only distance span, phase estimates and component naming. Review them against the agreed product requirements.

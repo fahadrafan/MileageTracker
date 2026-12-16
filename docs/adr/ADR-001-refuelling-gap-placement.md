@@ -1,6 +1,6 @@
 # ADR 001: Refuelling gap placement and persistence
 
-- **Status:** Proposed for the initial implementation; owner review pending. Validate with migration and ordering tests before release.
+- **Status:** Accepted by the product owner on 2026-12-16 after checking alignment with the Refuelling Gap implementation plan.
 - **Scope:** Android feature, persisted in the existing shared Room database. iOS parity and distribution remain deferred.
 
 ## Context

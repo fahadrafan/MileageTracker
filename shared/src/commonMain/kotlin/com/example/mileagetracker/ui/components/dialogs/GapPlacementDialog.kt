@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,27 +37,27 @@ fun GapPlacementDialog(
 ) {
     val selections = remember(review) { mutableStateMapOf<Long, GapPlacement>() }
     val entriesById = review.entries.associateBy { it.id }
-    val numberedLabels = review.entries.mapIndexed { index, entry ->
-        entry.id to "entry #${index + 1} (${formatDistance(entry.odometerKm, distanceUnit)}, ${formatLocalDate(entry.dateMillis)})"
-    }.toMap()
+    val readingsById = entriesById.mapValues { (_, entry) -> formatDistance(entry.odometerKm, distanceUnit) }
     val labels = review.placements.associateWith { placement ->
-        val right = placement.rightEntryId?.let(entriesById::getValue)
-        val left = placement.leftEntryId?.let(entriesById::getValue)
+        val left = placement.leftEntryId?.let(readingsById::getValue)
+        val right = placement.rightEntryId?.let(readingsById::getValue)
         when {
-            right != null -> "Before ${numberedLabels.getValue(right.id)}"
-            left != null -> "After ${numberedLabels.getValue(left.id)}"
-            else -> "Empty history"
+            left != null && right != null -> "$left – $right"
+            right != null -> "Before $right"
+            left != null -> "After $left"
+            else -> "Keep gap with no recorded fill-ups"
         }
     }
+    val multipleGaps = review.gaps.size > 1
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Place refuelling gaps") },
+        title = { Text("Where are fuel records missing?") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Choose where each gap belongs after this change.")
+                Text("This change affects where fuel records are missing. Mileage calculations skip intervals that cross a gap.")
                 review.gaps.forEachIndexed { index, gap ->
                     var expanded by remember(review, gap.id) { mutableStateOf(false) }
                     gap.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
@@ -64,12 +65,25 @@ fun GapPlacementDialog(
                         value = selections[gap.id]?.let(labels::getValue).orEmpty(),
                         expanded = expanded,
                         onExpandedChange = { expanded = it },
-                        label = { Text(if (review.gaps.size == 1) "Gap position" else "Gap ${index + 1} position") }
+                        label = { Text(if (multipleGaps) "Missing records ${index + 1}" else "Missing fuel records") }
                     ) {
                         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             labels.forEach { (placement, label) ->
+                                val dates = listOfNotNull(placement.leftEntryId, placement.rightEntryId)
+                                    .map { formatLocalDate(entriesById.getValue(it).dateMillis) }
+                                    .distinct()
                                 DropdownMenuItem(
-                                    text = { Text(label) },
+                                    text = {
+                                        Column {
+                                            Text(label)
+                                            if (dates.isNotEmpty()) {
+                                                Text(
+                                                    dates.joinToString(" – "),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        }
+                                    },
                                     onClick = {
                                         selections[gap.id] = placement
                                         expanded = false
@@ -85,7 +99,7 @@ fun GapPlacementDialog(
             TextButton(
                 enabled = selections.size == review.gaps.size,
                 onClick = { onConfirm(GapPlacementSelection(review, selections.toMap())) }
-            ) { Text("Confirm placement") }
+            ) { Text(if (multipleGaps) "Keep gaps here" else "Keep gap here") }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
     )
