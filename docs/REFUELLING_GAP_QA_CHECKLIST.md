@@ -1,6 +1,6 @@
 # Fuel Garage — Refuelling Gap Manual QA Checklist (Release Blocker)
 
-**Status:** Open — execute on a physical Android device or emulator after all implementation phases are complete, before release approval.  
+**Status:** Open — execute on a physical Android device or emulator after all implementation phases are complete, before release approval.
 **Related:** [Refuelling Gap implementation plan](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) (Section 9.6 & Section 9.9 Phase 6).
 
 ---

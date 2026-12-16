@@ -505,6 +505,13 @@ class BackupPersistenceTest {
                     refuellingGaps = listOf(
                         BackupRefuellingGap(1, 5, leftFuelEntryId = 1, startOdometerKm = -1.0)
                     )
+                ),
+                // Associated entry on a vehicle with no fuel entries
+                baseV2.copy(
+                    vehicles = listOf(vehicle1, vehicle2.copy(id = 7, name = "Empty")),
+                    refuellingGaps = listOf(
+                        BackupRefuellingGap(1, 7, associatedFuelEntryId = 1)
+                    )
                 )
             )
 
@@ -515,6 +522,35 @@ class BackupPersistenceTest {
                 assertEquals(original, container.backupAndRestoreManager.exportJson())
             }
         }
+    }
+
+    @Test
+    fun v2NonAdjacentSpanningGapRoundTripsAfterEntryInsertion() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val entries = listOf(
+            BackupFuelEntry(1, 5, 1700000000000, 1000.0, 500.0, 100.0, 5.0, true),
+            BackupFuelEntry(10, 5, 1700043200000, 1250.0, 250.0, 100.0, 2.5, false),
+            BackupFuelEntry(2, 5, 1700086400000, 1500.0, 500.0, 100.0, 5.0, true)
+        )
+        val spanningGap = BackupRefuellingGap(
+            id = 20,
+            vehicleId = 5,
+            leftFuelEntryId = 1,
+            rightFuelEntryId = 2
+        )
+        val payload = fixture.copy(
+            version = BackupVersion.CURRENT,
+            fuelEntries = entries,
+            refuellingGaps = listOf(spanningGap)
+        )
+        val jsonText = backupJson.encodeToString(payload)
+
+        val exported = withTestBackup { container ->
+            container.backupAndRestoreManager.restore(jsonText)
+            container.backupAndRestoreManager.exportJson()
+        }
+        val decoded = backupJson.decodeFromString<BackupData>(exported)
+        assertEquals(listOf(spanningGap), decoded.refuellingGaps)
     }
 
     private inline fun <T> withTestBackup(block: (AppContainer) -> T): T {
