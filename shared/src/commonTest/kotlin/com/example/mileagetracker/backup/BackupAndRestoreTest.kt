@@ -2,6 +2,8 @@ package com.example.mileagetracker.backup
 
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.preferences.AppSettings
@@ -69,6 +71,27 @@ class BackupAndRestoreTest {
     }
 
     @Test
+    fun refuellingGapToBackupMapping_roundtripsCorrectly() {
+        val gap = RefuellingGap(
+            id = 55L,
+            vehicleId = 10L,
+            leftFuelEntryId = 100L,
+            rightFuelEntryId = 101L,
+            associatedFuelEntryId = 101L,
+            dateMillis = 1700000000000L,
+            startOdometerKm = 50000.0,
+            endOdometerKm = 50400.0,
+            reason = RefuellingGapReason.SERVICING,
+            notes = "Annual service"
+        )
+
+        val backupGap = gap.toBackup()
+        val restoredGap = backupGap.toEntity()
+
+        assertEquals(gap, restoredGap)
+    }
+
+    @Test
     fun backupData_jsonSerializationAndDeserialization_succeeds() {
         val data = BackupData(
             version = BackupVersion.CURRENT,
@@ -78,7 +101,17 @@ class BackupAndRestoreTest {
             fuelEntries = listOf(
                 BackupFuelEntry(100L, 1L, 1700000000000L, 12000.0, 50.0, 1.5, 33.33, true)
             ),
-            settings = BackupSettings(ThemeMode.SYSTEM, DistanceUnit.KM, FuelUnit.LITRES, Currency.USD)
+            settings = BackupSettings(ThemeMode.SYSTEM, DistanceUnit.KM, FuelUnit.LITRES, Currency.USD),
+            refuellingGaps = listOf(
+                BackupRefuellingGap(
+                    id = 10L,
+                    vehicleId = 1L,
+                    leftFuelEntryId = 100L,
+                    rightFuelEntryId = null,
+                    reason = RefuellingGapReason.FORGOT_TO_RECORD,
+                    notes = "Missed one fill"
+                )
+            )
         )
 
         val jsonString = backupJson.encodeToString(BackupData.serializer(), data)
@@ -89,12 +122,14 @@ class BackupAndRestoreTest {
         assertEquals(data.vehicles[0].name, decodedData.vehicles[0].name)
         assertEquals(data.fuelEntries.size, decodedData.fuelEntries.size)
         assertEquals(data.settings.currency, decodedData.settings.currency)
+        assertEquals(data.refuellingGaps, decodedData.refuellingGaps)
     }
 
     @Test
     fun backupVersion_isSupported_validatesVersionCorrectly() {
         assertTrue(BackupVersion.isSupported(1))
+        assertTrue(BackupVersion.isSupported(2))
         assertFalse(BackupVersion.isSupported(0))
-        assertFalse(BackupVersion.isSupported(2))
+        assertFalse(BackupVersion.isSupported(3))
     }
 }

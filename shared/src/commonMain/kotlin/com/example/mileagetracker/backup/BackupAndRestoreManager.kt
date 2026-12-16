@@ -5,9 +5,11 @@ import androidx.room.immediateTransaction
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
@@ -18,6 +20,7 @@ class BackupAndRestoreManager(
     private val vehicleRepository: VehicleRepository,
     private val fuelRepository: FuelRepository,
     private val preferencesRepository: UserPreferencesRepository,
+    private val refuellingGapRepository: RefuellingGapRepository? = null,
     private val json: Json = backupJson
 ) {
     suspend fun exportJson(): String {
@@ -31,7 +34,8 @@ class BackupAndRestoreManager(
                     version = BackupVersion.CURRENT,
                     vehicles = vehicles.map { it.toBackup() },
                     fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
-                    settings = preferencesRepository.readInitializedSettings().toBackup()
+                    settings = preferencesRepository.readInitializedSettings().toBackup(),
+                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() }
                 )
             }
         }
@@ -90,29 +94,29 @@ class BackupAndRestoreManager(
             throw UnsupportedBackupVersionError(backup.version)
         }
 
+        if (backup.version == BackupVersion.LEGACY_V1 && backup.refuellingGaps.isNotEmpty()) {
+            throw InvalidBackupFileError()
+        }
+
         if (backup.vehicles.isEmpty()) {
             throw EmptyRestoreDataError()
         }
 
-        val vehicleIds = backup.vehicles.map { it.id }.toSet()
-        val entryIds = backup.fuelEntries.map { it.id }.toSet()
-        if (0L in vehicleIds || vehicleIds.size != backup.vehicles.size ||
-            0L in entryIds || entryIds.size != backup.fuelEntries.size ||
-            backup.fuelEntries.any { it.vehicleId !in vehicleIds }
-        ) {
-            throw InvalidBackupFileError()
-        }
+        validateBackupPayload(backup)
 
         val vehicles = backup.vehicles.map { it.toEntity() }
         val entries = backup.fuelEntries.map { it.toEntity() }
+        val gaps = backup.refuellingGaps.map { it.toEntity() }
         val settings = backup.settings.toAppSettings()
         try {
             database.useWriterConnection<Unit> { writer ->
                 writer.immediateTransaction {
+                    refuellingGapRepository?.deleteAll()
                     fuelRepository.deleteAllEntries()
                     vehicleRepository.deleteAllVehicles()
                     vehicleRepository.addVehicles(vehicles)
                     fuelRepository.addFuelEntries(entries)
+                    refuellingGapRepository?.insertAll(gaps)
                     preferencesRepository.restoreSettings(settings)
                 }
             }
@@ -122,6 +126,88 @@ class BackupAndRestoreManager(
             throw RestoreFailedError(error)
         }
     }
+
+    private fun validateBackupPayload(backup: BackupData) {
+        val vehicleIds = backup.vehicles.map { it.id }.toSet()
+        val entryIds = backup.fuelEntries.map { it.id }.toSet()
+        val gapIds = backup.refuellingGaps.map { it.id }.toSet()
+
+        if (0L in vehicleIds || vehicleIds.size != backup.vehicles.size ||
+            0L in entryIds || entryIds.size != backup.fuelEntries.size ||
+            0L in gapIds || gapIds.size != backup.refuellingGaps.size
+        ) {
+            throw InvalidBackupFileError()
+        }
+
+        val hasInvalidVehicle = backup.vehicles.any { vehicle ->
+            vehicle.id < 0L ||
+                !vehicle.lastAmountPaid.isFiniteNonNegative() ||
+                !vehicle.lastFuelPrice.isFiniteNonNegative()
+        }
+        val hasInvalidEntry = backup.fuelEntries.any { entry ->
+            entry.id < 0L ||
+                entry.vehicleId !in vehicleIds ||
+                !entry.odometerKm.isFiniteNonNegative() ||
+                !entry.amountPaid.isFiniteNonNegative() ||
+                !entry.fuelPrice.isFiniteNonNegative() ||
+                !entry.fuelQuantity.isFiniteNonNegative()
+        }
+        if (hasInvalidVehicle || hasInvalidEntry) {
+            throw InvalidBackupFileError()
+        }
+
+        val entriesByVehicle = backup.fuelEntries
+            .map { it.toEntity() }
+            .groupBy { it.vehicleId }
+            .mapValues { (_, list) ->
+                list.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
+            }
+        val indexByVehicleAndId = entriesByVehicle.mapValues { (_, list) ->
+            list.mapIndexed { index, entry -> entry.id to index }.toMap()
+        }
+
+        for (gap in backup.refuellingGaps) {
+            if (gap.id < 0L || gap.vehicleId !in vehicleIds) {
+                throw InvalidBackupFileError()
+            }
+            if (gap.startOdometerKm != null && !gap.startOdometerKm.isFiniteNonNegative()) {
+                throw InvalidBackupFileError()
+            }
+            if (gap.endOdometerKm != null && !gap.endOdometerKm.isFiniteNonNegative()) {
+                throw InvalidBackupFileError()
+            }
+            if (gap.startOdometerKm != null && gap.endOdometerKm != null &&
+                gap.startOdometerKm > gap.endOdometerKm
+            ) {
+                throw InvalidBackupFileError()
+            }
+            if (gap.associatedFuelEntryId != null && gap.associatedFuelEntryId != gap.rightFuelEntryId) {
+                throw InvalidBackupFileError()
+            }
+
+            val vehicleEntries = entriesByVehicle[gap.vehicleId].orEmpty()
+            if (vehicleEntries.isEmpty()) {
+                if (gap.leftFuelEntryId != null || gap.rightFuelEntryId != null) {
+                    throw InvalidBackupFileError()
+                }
+                continue
+            }
+
+            if (gap.leftFuelEntryId == null && gap.rightFuelEntryId == null) {
+                throw InvalidBackupFileError()
+            }
+
+            val indexMap = indexByVehicleAndId[gap.vehicleId].orEmpty()
+            val leftIndex = gap.leftFuelEntryId?.let { indexMap[it] ?: throw InvalidBackupFileError() }
+            val rightIndex = gap.rightFuelEntryId?.let { indexMap[it] ?: throw InvalidBackupFileError() }
+
+            if (leftIndex != null && rightIndex != null && leftIndex >= rightIndex) {
+                throw InvalidBackupFileError()
+            }
+        }
+    }
+
+    private fun Double.isFiniteNonNegative(): Boolean = isFinite() && this >= 0.0
 
     private fun vehicleCsvPrefix(vehicle: Vehicle): String {
         return listOf(

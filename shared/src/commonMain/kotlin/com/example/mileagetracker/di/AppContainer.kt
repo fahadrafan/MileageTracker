@@ -31,6 +31,7 @@ class AppContainer(
         database,
         vehicleRepository,
         fuelRepository,
-        preferencesRepository
+        preferencesRepository,
+        refuellingGapRepository
     )
 }

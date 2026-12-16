@@ -13,6 +13,9 @@ interface RefuellingGapDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(gap: RefuellingGap): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(gaps: List<RefuellingGap>)
+
     @Update
     suspend fun update(gap: RefuellingGap)
 

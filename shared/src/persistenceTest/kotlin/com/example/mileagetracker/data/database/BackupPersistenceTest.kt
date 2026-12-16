@@ -2,12 +2,16 @@ package com.example.mileagetracker.data.database
 
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.backup.BackupData
+import com.example.mileagetracker.backup.BackupFuelEntry
+import com.example.mileagetracker.backup.BackupRefuellingGap
+import com.example.mileagetracker.backup.BackupVersion
 import com.example.mileagetracker.backup.EmptyRestoreDataError
 import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.RestoreFailedError
 import com.example.mileagetracker.backup.UnsupportedBackupVersionError
 import com.example.mileagetracker.backup.backupJson
 import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.preferences.AppSettings
@@ -35,9 +39,14 @@ class BackupPersistenceTest {
         val exported = withTestBackup { container ->
             container.backupAndRestoreManager.restore(v1Fixture)
             assertEquals(importedSettings, container.preferencesRepository.getSettingsSnapshot())
+            assertTrue(container.refuellingGapRepository.getAll().isEmpty())
             container.backupAndRestoreManager.exportJson()
         }
-        assertEquals(Json.parseToJsonElement(v1Fixture), Json.parseToJsonElement(exported))
+        val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
+            version = BackupVersion.CURRENT,
+            refuellingGaps = emptyList()
+        )
+        assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(exported)
             assertEquals(exported, container.backupAndRestoreManager.exportJson())
@@ -358,6 +367,153 @@ class BackupPersistenceTest {
                 container.backupAndRestoreManager.restore(emptyVehicles)
             }
             assertEquals(original, container.backupAndRestoreManager.exportJson())
+        }
+    }
+
+    @Test
+    fun v2BackupWithGapsRoundTripsAndRecomputesStatistics() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val mainVehicle = fixture.vehicles.single()
+        val emptyVehicle = mainVehicle.copy(id = 6, name = "Empty Bike", registrationNumber = "BIKE-06")
+        val entries = listOf(
+            BackupFuelEntry(1, 5, 1700000000000, 1000.0, 500.0, 100.0, 5.0, true),
+            BackupFuelEntry(2, 5, 1700086400000, 1250.0, 500.0, 100.0, 5.0, true),
+            BackupFuelEntry(3, 5, 1700172800000, 1600.0, 600.0, 100.0, 6.0, true),
+            BackupFuelEntry(4, 5, 1700259200000, 1900.0, 600.0, 100.0, 6.0, true)
+        )
+        val gaps = listOf(
+            BackupRefuellingGap(
+                id = 10,
+                vehicleId = 5,
+                leftFuelEntryId = 2,
+                rightFuelEntryId = 3,
+                associatedFuelEntryId = 3,
+                dateMillis = 1700130000000,
+                startOdometerKm = 1260.0,
+                endOdometerKm = 1580.0,
+                reason = RefuellingGapReason.SERVICING,
+                notes = "60k service"
+            ),
+            BackupRefuellingGap(
+                id = 11,
+                vehicleId = 6,
+                leftFuelEntryId = null,
+                rightFuelEntryId = null,
+                reason = RefuellingGapReason.FORGOT_TO_RECORD,
+                notes = "Standalone gap"
+            )
+        )
+        val v2Backup = fixture.copy(
+            version = BackupVersion.CURRENT,
+            vehicles = listOf(mainVehicle, emptyVehicle),
+            fuelEntries = entries,
+            refuellingGaps = gaps
+        )
+        val v2Json = backupJson.encodeToString(v2Backup)
+
+        val exported = withTestBackup { container ->
+            container.backupAndRestoreManager.restore(v2Json)
+            val restoredEntries = container.fuelRepository.getAllEntriesList().filter { it.vehicleId == 5L }
+            val restoredGaps = container.refuellingGapRepository.getForVehicle(5L)
+            val stats = MileageCalculator.calculateStatistics(restoredEntries, restoredGaps)
+            assertTrue(stats.hasRefuellingGaps)
+            assertEquals(50.0, stats.lastVerifiedMileage, 0.0001)
+            assertEquals(50.0, stats.averageVerifiedMileage, 0.0001)
+            container.backupAndRestoreManager.exportJson()
+        }
+
+        val decodedExport = backupJson.decodeFromString<BackupData>(exported)
+        assertEquals(BackupVersion.CURRENT, decodedExport.version)
+        assertEquals(v2Backup.vehicles, decodedExport.vehicles)
+        assertEquals(v2Backup.fuelEntries, decodedExport.fuelEntries)
+        assertEquals(v2Backup.refuellingGaps, decodedExport.refuellingGaps)
+        assertEquals(v2Backup.settings, decodedExport.settings)
+    }
+
+    @Test
+    fun v2GapValidationRejectsCorruptAndInvalidReferencesWithoutMutatingData() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val vehicle1 = fixture.vehicles.single()
+        val vehicle2 = vehicle1.copy(id = 6, name = "Second")
+        val entry1 = BackupFuelEntry(1, 5, 1700000000000, 1000.0, 50.0, 5.0, 10.0, true)
+        val entry2 = BackupFuelEntry(2, 5, 1700086400000, 1200.0, 50.0, 5.0, 10.0, true)
+        val entryOtherVehicle = BackupFuelEntry(3, 6, 1700086400000, 500.0, 50.0, 5.0, 10.0, true)
+        val baseV2 = fixture.copy(
+            version = BackupVersion.CURRENT,
+            vehicles = listOf(vehicle1, vehicle2),
+            fuelEntries = listOf(entry1, entry2, entryOtherVehicle)
+        )
+
+        withTestBackup { container ->
+            container.backupAndRestoreManager.restore(v1Fixture)
+            val original = container.backupAndRestoreManager.exportJson()
+
+            val invalidPayloads = listOf(
+                // v1 claiming gaps
+                fixture.copy(
+                    version = BackupVersion.LEGACY_V1,
+                    refuellingGaps = listOf(BackupRefuellingGap(1, 5, leftFuelEntryId = 1))
+                ),
+                // Duplicate gap IDs
+                baseV2.copy(
+                    refuellingGaps = listOf(
+                        BackupRefuellingGap(1, 5, leftFuelEntryId = 1, rightFuelEntryId = 2),
+                        BackupRefuellingGap(1, 5, leftFuelEntryId = 2)
+                    )
+                ),
+                // Zero gap ID
+                baseV2.copy(
+                    refuellingGaps = listOf(BackupRefuellingGap(0, 5, leftFuelEntryId = 1))
+                ),
+                // Dangling vehicleId
+                baseV2.copy(
+                    refuellingGaps = listOf(BackupRefuellingGap(1, 999))
+                ),
+                // Cross-vehicle leftFuelEntryId
+                baseV2.copy(
+                    refuellingGaps = listOf(BackupRefuellingGap(1, 5, leftFuelEntryId = 3))
+                ),
+                // Dangling rightFuelEntryId
+                baseV2.copy(
+                    refuellingGaps = listOf(BackupRefuellingGap(1, 5, rightFuelEntryId = 999))
+                ),
+                // Out-of-order boundary (left >= right)
+                baseV2.copy(
+                    refuellingGaps = listOf(BackupRefuellingGap(1, 5, leftFuelEntryId = 2, rightFuelEntryId = 1))
+                ),
+                // Associated entry mismatch
+                baseV2.copy(
+                    refuellingGaps = listOf(
+                        BackupRefuellingGap(1, 5, leftFuelEntryId = 1, rightFuelEntryId = 2, associatedFuelEntryId = 1)
+                    )
+                ),
+                // startOdometerKm > endOdometerKm
+                baseV2.copy(
+                    refuellingGaps = listOf(
+                        BackupRefuellingGap(
+                            1,
+                            5,
+                            leftFuelEntryId = 1,
+                            rightFuelEntryId = 2,
+                            startOdometerKm = 1200.0,
+                            endOdometerKm = 1100.0
+                        )
+                    )
+                ),
+                // Negative odometer
+                baseV2.copy(
+                    refuellingGaps = listOf(
+                        BackupRefuellingGap(1, 5, leftFuelEntryId = 1, startOdometerKm = -1.0)
+                    )
+                )
+            )
+
+            invalidPayloads.forEach { payload ->
+                assertFailsWith<InvalidBackupFileError> {
+                    container.backupAndRestoreManager.restore(backupJson.encodeToString(payload))
+                }
+                assertEquals(original, container.backupAndRestoreManager.exportJson())
+            }
         }
     }
 
