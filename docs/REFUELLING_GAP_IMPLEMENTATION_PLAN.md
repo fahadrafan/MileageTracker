@@ -172,6 +172,7 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [ ] Implement standalone and retrospective history placement, optional metadata, distinct markers and unchanged fuel-entry numbering.
 - [ ] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
 - [ ] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
+- [x] Verify that accepting unusual fuel values still requires separate confirmation for a retrospective insert.
 - [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running.
 - [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow.
 - [ ] Phase exit: pass workflow tests and record UI evidence/review.
@@ -333,6 +334,10 @@ Append dated entries as work progresses. Use this template (repeat per phase/ses
 #### Phase 2 — Insertion and edit within an existing gap
 
 The Android Room tests saved a new full tank and edited a separate full tank into an existing gap. Both cases preserved the saved boundary and verified mileage on either side. `:shared:connectedAndroidDeviceTest` passed 29 tests, including both new cases. `:shared:testAndroidHostTest` was up to date with 30 passing tests in the Gradle reports.
+
+#### Phase 3 — Fuel entry warning confirmations
+
+The Android regression test added a newer fuel entry while the unusual-values prompt was open. Accepting that prompt left the draft unsaved and opened the earlier-entry prompt. Repeating the original confirmation had no effect, and confirming the earlier-entry prompt saved the draft. `:app:assembleDebug`, `:shared:testAndroidHostTest` and `:shared:connectedAndroidDeviceTest` passed, with 30 host tests and 30 emulator tests.
 
 ## 10. Acceptance and regression checklist
 

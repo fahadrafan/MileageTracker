@@ -34,7 +34,7 @@ class FuelEntryViewModel(
     private val _uiState = MutableStateFlow(FuelEntryUiState())
     private var editingEntryId: Long? = null
     private var isEditMode = false
-    private var bypassSoftWarning = false
+    private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
     private val fuelCalculator = FuelCalculator()
 
@@ -232,7 +232,12 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(fullTank = value)
     }
 
-    fun saveFuel(vehicleId: Long) = saveFuel(vehicleId, selection = null)
+    fun saveFuel(vehicleId: Long) {
+        val state = _uiState.value
+        if (saveJob?.isActive == true || state.saveWarning != null || state.gapPlacementReview != null) return
+        confirmedWarnings = emptySet()
+        saveFuel(vehicleId, selection = null)
+    }
 
     fun confirmGapPlacement(vehicleId: Long, selection: GapPlacementSelection) {
         if (_uiState.value.gapPlacementReview != selection.review) return
@@ -241,7 +246,7 @@ class FuelEntryViewModel(
     }
 
     fun cancelGapPlacement() {
-        bypassSoftWarning = false
+        confirmedWarnings = emptySet()
         _uiState.value = _uiState.value.copy(gapPlacementReview = null)
     }
 
@@ -341,13 +346,15 @@ class FuelEntryViewModel(
 
         val activeWarnings = listOfNotNull(odometerWarn, amountWarn, priceWarn, quantityWarn, mileageWarn)
 
-        if (activeWarnings.isNotEmpty() && !bypassSoftWarning) {
+        if (activeWarnings.isNotEmpty() && FuelEntryWarningKind.UNUSUAL_VALUES !in confirmedWarnings) {
             _uiState.value = _uiState.value.copy(
-                softWarningTitle = "Unusual Fuel Entry",
-                softWarningMessage = "Some values seem higher than usual:\n\n• " +
+                saveWarning = FuelEntryWarning(
+                    kind = FuelEntryWarningKind.UNUSUAL_VALUES,
+                    title = "Unusual Fuel Entry",
+                    message = "Some values seem higher than usual:\n\n• " +
                         activeWarnings.joinToString("\n• ") +
-                        "\n\nDo you want to save anyway?",
-                showSoftWarningDialog = true
+                        "\n\nDo you want to save anyway?"
+                )
             )
             return
         }
@@ -377,7 +384,7 @@ class FuelEntryViewModel(
                 gapMutationService.saveFuelEntry(
                     fuelEntry,
                     selection = selection,
-                    allowRetrospectiveInsert = bypassSoftWarning
+                    allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings
                 )
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
@@ -397,9 +404,11 @@ class FuelEntryViewModel(
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        showSoftWarningDialog = true,
-                        softWarningTitle = "Earlier Fuel Entry",
-                        softWarningMessage = "This reading falls before an existing fuel entry. Do you want to save anyway?"
+                        saveWarning = FuelEntryWarning(
+                            kind = FuelEntryWarningKind.RETROSPECTIVE_INSERT,
+                            title = "Earlier Fuel Entry",
+                            message = "This reading falls before an existing fuel entry. Do you want to save anyway?"
+                        )
                     )
                 }
                 return@launch
@@ -413,7 +422,7 @@ class FuelEntryViewModel(
                 state.amountPaid.toDouble(),
                 state.fuelPrice.toDouble()
             )
-            bypassSoftWarning = false
+            confirmedWarnings = emptySet()
             _uiState.value = _uiState.value.copy(saveSuccessful = true)
         }
     }
@@ -521,17 +530,14 @@ class FuelEntryViewModel(
     }
 
     fun dismissSoftWarningDialog() {
-        _uiState.value =
-            _uiState.value.copy(
-                showSoftWarningDialog = false
-            )
+        confirmedWarnings = emptySet()
+        _uiState.value = _uiState.value.copy(saveWarning = null)
     }
 
-    fun confirmSoftWarningSave(
-        vehicleId: Long
-    ) {
-        bypassSoftWarning = true
-        dismissSoftWarningDialog()
-        saveFuel(vehicleId)
+    fun confirmSoftWarningSave(vehicleId: Long, warning: FuelEntryWarning) {
+        if (_uiState.value.saveWarning !== warning) return
+        confirmedWarnings = confirmedWarnings + warning.kind
+        _uiState.value = _uiState.value.copy(saveWarning = null)
+        saveFuel(vehicleId, selection = null)
     }
 }

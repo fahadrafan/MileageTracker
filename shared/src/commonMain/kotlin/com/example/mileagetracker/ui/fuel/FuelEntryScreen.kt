@@ -66,25 +66,24 @@ fun FuelEntryScreen(
         }
     }
 
-    if (uiState.showSoftWarningDialog) {
-
+    uiState.saveWarning?.let { warning ->
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissSoftWarningDialog()
             },
 
             title = {
-                Text(uiState.softWarningTitle)
+                Text(warning.title)
             },
 
             text = {
-                Text(uiState.softWarningMessage)
+                Text(warning.message)
             },
 
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.confirmSoftWarningSave(vehicleId)
+                        viewModel.confirmSoftWarningSave(vehicleId, warning)
                     }
                 ) {
                     Text("Save Anyway")
