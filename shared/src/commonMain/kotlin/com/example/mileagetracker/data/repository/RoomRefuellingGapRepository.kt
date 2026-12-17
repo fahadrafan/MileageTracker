@@ -19,4 +19,14 @@ class RoomRefuellingGapRepository(
 
     override suspend fun getById(gapId: Long): RefuellingGap? = dao.getById(gapId)?.toDomain()
 
+    override suspend fun insertAll(gaps: List<RefuellingGap>) {
+        if (gaps.isNotEmpty()) {
+            dao.insertAll(gaps.map { it.toEntity() })
+        }
+    }
+
+    override suspend fun deleteAll() {
+        dao.deleteAll()
+    }
+
 }

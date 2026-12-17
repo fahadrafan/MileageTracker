@@ -2,6 +2,8 @@ package com.example.mileagetracker.backup
 
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.preferences.AppSettings
@@ -16,7 +18,8 @@ data class BackupData(
     val version: Int,
     val vehicles: List<BackupVehicle>,
     val fuelEntries: List<BackupFuelEntry>,
-    val settings: BackupSettings
+    val settings: BackupSettings,
+    val refuellingGaps: List<BackupRefuellingGap> = emptyList()
 )
 
 @Serializable
@@ -43,6 +46,20 @@ data class BackupFuelEntry(
 )
 
 @Serializable
+data class BackupRefuellingGap(
+    val id: Long,
+    val vehicleId: Long,
+    val leftFuelEntryId: Long? = null,
+    val rightFuelEntryId: Long? = null,
+    val associatedFuelEntryId: Long? = null,
+    val dateMillis: Long? = null,
+    val startOdometerKm: Double? = null,
+    val endOdometerKm: Double? = null,
+    val reason: RefuellingGapReason? = null,
+    val notes: String? = null
+)
+
+@Serializable
 data class BackupSettings(
     val themeMode: ThemeMode,
     val distanceUnit: DistanceUnit,
@@ -64,6 +81,32 @@ fun FuelEntry.toBackup() = BackupFuelEntry(
 
 fun BackupFuelEntry.toEntity() = FuelEntry(
     id, vehicleId, dateMillis, odometerKm, amountPaid, fuelPrice, fuelQuantity, fullTank
+)
+
+fun RefuellingGap.toBackup() = BackupRefuellingGap(
+    id = id,
+    vehicleId = vehicleId,
+    leftFuelEntryId = leftFuelEntryId,
+    rightFuelEntryId = rightFuelEntryId,
+    associatedFuelEntryId = associatedFuelEntryId,
+    dateMillis = dateMillis,
+    startOdometerKm = startOdometerKm,
+    endOdometerKm = endOdometerKm,
+    reason = reason,
+    notes = notes
+)
+
+fun BackupRefuellingGap.toEntity() = RefuellingGap(
+    id = id,
+    vehicleId = vehicleId,
+    leftFuelEntryId = leftFuelEntryId,
+    rightFuelEntryId = rightFuelEntryId,
+    associatedFuelEntryId = associatedFuelEntryId,
+    dateMillis = dateMillis,
+    startOdometerKm = startOdometerKm,
+    endOdometerKm = endOdometerKm,
+    reason = reason,
+    notes = notes
 )
 
 fun AppSettings.toBackup() = BackupSettings(themeMode, distanceUnit, fuelUnit, currency)

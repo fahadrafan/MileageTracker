@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.delay
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
+import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipAnchor
+import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipContent
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
@@ -109,11 +111,28 @@ fun DashboardScreen(
         mutableStateOf<Long?>(null)
     }
 
+    var activeStatTooltip by remember {
+        mutableStateOf<DashboardTooltipKey?>(null)
+    }
+
+    var statTooltipNonce by remember {
+        mutableStateOf(0)
+    }
+
     LaunchedEffect(activeTooltipEntryId) {
         if (activeTooltipEntryId != null) {
             delay(5000)
             activeTooltipEntryId = null
         }
+    }
+
+    LaunchedEffect(
+        uiState.selectedVehicle?.id,
+        stats.mileageRecoveryState,
+        stats.hasRefuellingGaps,
+        stats.averageVerifiedMileage
+    ) {
+        activeStatTooltip = null
     }
 
     var showDriveCalculatorDialog by remember {
@@ -595,13 +614,8 @@ fun DashboardScreen(
                             }
                         )
 
-                        if (stats.fuelEntryCount > 0 && stats.estimatedMileage <= 0) {
+                        heroMileageHelperText(stats)?.let { helperText ->
                             Spacer(modifier = Modifier.height(6.dp))
-                            val helperText = when (stats.fullTankCount) {
-                                0 -> "Add 2 Full Tank entries to calculate mileage"
-                                1 -> "Add 1 more Full Tank entry to calculate mileage"
-                                else -> "Add Full Tank entries to calculate mileage"
-                            }
                             Text(
                                 text = helperText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -627,35 +641,73 @@ fun DashboardScreen(
             }
 
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val averageTooltip = averageMileageTooltipContent(stats)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     StatCard(
                         title = "Average Mileage",
                         value = formatMileage(
                             stats.averageVerifiedMileage,
                             distanceUnit
                         ),
-                        modifier = Modifier.weight(1f)
+                        tooltipContent = averageTooltip,
+                        tooltipExpanded = activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE,
+                        tooltipReopenNonce = statTooltipNonce,
+                        onTooltipToggle = {
+                            if (activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE) {
+                                activeStatTooltip = null
+                            } else {
+                                activeStatTooltip = DashboardTooltipKey.AVERAGE_MILEAGE
+                                statTooltipNonce += 1
+                            }
+                        },
+                        onTooltipDismiss = {
+                            if (activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE) {
+                                activeStatTooltip = null
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     StatCard(
                         title = "Cost/km",
-                        value = formatCurrency(
-                            stats.costPerKm,
-                            currency
-                        ),
-                        modifier = Modifier.weight(1f)
+                        value = if (stats.costPerKm > 0.0) {
+                            formatCurrency(
+                                stats.costPerKm,
+                                currency
+                            )
+                        } else {
+                            "—"
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
 
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val incompleteHistoryNote = if (stats.hasRefuellingGaps) "Incomplete history" else null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     StatCard(
                         title = "Distance Covered",
                         value = formatDistance(
                             stats.totalDistance,
                             distanceUnit
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     StatCard(
                         title = "Total Fuel",
@@ -663,20 +715,33 @@ fun DashboardScreen(
                             stats.fuelConsumed,
                             fuelUnit
                         ),
-                        modifier = Modifier.weight(1f)
+                        subtitle = incompleteHistoryNote,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
 
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val incompleteHistoryNote = if (stats.hasRefuellingGaps) "Incomplete history" else null
+                val lastVerifiedTooltip = lastVerifiedTooltipContent(stats)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     StatCard(
                         title = "Total Spent",
                         value = formatCurrency(
                             stats.totalSpent,
                             currency
                         ),
-                        modifier = Modifier.weight(1f)
+                        subtitle = incompleteHistoryNote,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     StatCard(
                         title = "Last Verified",
@@ -684,7 +749,26 @@ fun DashboardScreen(
                             stats.lastVerifiedMileage,
                             distanceUnit
                         ),
-                        modifier = Modifier.weight(1f)
+                        subtitle = stats.lastVerifiedDateMillis?.let { formatLocalDate(it) },
+                        tooltipContent = lastVerifiedTooltip,
+                        tooltipExpanded = activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED,
+                        tooltipReopenNonce = statTooltipNonce,
+                        onTooltipToggle = {
+                            if (activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED) {
+                                activeStatTooltip = null
+                            } else {
+                                activeStatTooltip = DashboardTooltipKey.LAST_VERIFIED
+                                statTooltipNonce += 1
+                            }
+                        },
+                        onTooltipDismiss = {
+                            if (activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED) {
+                                activeStatTooltip = null
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -847,21 +931,46 @@ fun DashboardScreen(
 private fun StatCard(
     title: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    tooltipContent: FGInfoTooltipContent? = null,
+    tooltipExpanded: Boolean = false,
+    tooltipReopenNonce: Int = 0,
+    onTooltipToggle: (() -> Unit)? = null,
+    onTooltipDismiss: (() -> Unit)? = null
 ) {
 
     Card(modifier = modifier) {
 
         Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                if (tooltipContent != null && onTooltipToggle != null && onTooltipDismiss != null) {
+                    FGInfoTooltipAnchor(
+                        metricLabel = title,
+                        content = tooltipContent,
+                        expanded = tooltipExpanded,
+                        reopenNonce = tooltipReopenNonce,
+                        onToggle = onTooltipToggle,
+                        onDismiss = onTooltipDismiss
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -869,6 +978,16 @@ private fun StatCard(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall
             )
+
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

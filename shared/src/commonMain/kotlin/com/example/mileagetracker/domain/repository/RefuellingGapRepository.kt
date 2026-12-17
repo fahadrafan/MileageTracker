@@ -8,4 +8,6 @@ interface RefuellingGapRepository {
     suspend fun getForVehicle(vehicleId: Long): List<RefuellingGap>
     suspend fun getAll(): List<RefuellingGap>
     suspend fun getById(gapId: Long): RefuellingGap?
+    suspend fun insertAll(gaps: List<RefuellingGap>)
+    suspend fun deleteAll()
 }

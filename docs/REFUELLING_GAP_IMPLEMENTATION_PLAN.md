@@ -124,9 +124,9 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception and ADR 001 acceptance recorded. The remaining architecture checklist is open. |
 | 1 — Database and repository | Complete | ADR 001 accepted. Room migration and mutation coverage passed on the Android emulator, and both manual placement checks passed. The controlled Save check is tracked in Phase 3. |
 | 2 — Mileage calculation engine | Complete | `MileageCalculator` gap-aware intervals, `costPerKm`, `MileageRecoveryState`, `detectMileageAnomalies`, and `DashboardViewModel` reactive gap observation are implemented. `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. |
-| 3 — Add, edit and history UI | In progress | `AdditionalInputsSection`, fuel form gap controls, anomaly review dialog, and History standalone/retrospective gap CRUD & timeline markers are implemented. `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed; emulator/device UI verification remains open. |
-| 4 — Dashboard and tooltips | Not started | Depends on Phase 3 |
-| 5 — Backup and restore | Not started | Depends on Phase 4 |
+| 3 — Add, edit and history UI | In progress | Implementation complete (`AdditionalInputsSection`, fuel form gap controls, anomaly review, and History gap CRUD & markers). `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. Emulator/device UI & accessibility QA deferred to Phase 6 release blocker ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
+| 4 — Dashboard and tooltips | In progress | Implementation complete (`FGInfoTooltipAnchor`, `DashboardTooltips`, and `DashboardScreen` updates for 4-color Last Verified / 2-color Average Mileage tooltips, last verified date, unavailable `Cost/km` em dash, and incomplete-history labels). `:shared:testAndroidHostTest` (42 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. Device/emulator UI, accessibility, rotation, and safe-area QA deferred to Phase 6 release blocker ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
+| 5 — Backup and restore | In progress | Implementation complete (`BackupVersion.CURRENT = 2`, `BackupRefuellingGap`, snapshot export, pre-mutation payload validation, and transactional restore in `BackupAndRestoreManager`). `:shared:testAndroidHostTest` (43 tests), `:app:testDebugUnitTest` (1 test), `:shared:compileAndroidDeviceTest`, and `:app:assembleDebug` passed. Emulator execution of `BackupPersistenceTest` and old-binary v1 rejection check remain open for Phase 6 release verification. |
 | 6 — Testing and release | Not started | Depends on Phase 5 |
 
 ### 9.3 Phase 0 — Architecture validation
@@ -173,37 +173,37 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [x] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
 - [x] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
 - [x] Verify that accepting unusual fuel values still requires separate confirmation for a retrospective insert.
-- [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running.
-- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow.
-- [ ] Phase exit: pass workflow tests and record UI evidence/review.
+- [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running. *(Deferred to Phase 6 release blocker: [QA-5](REFUELLING_GAP_QA_CHECKLIST.md#qa-5-accessibility-font-scaling--controlled-double-tap-save))*
+- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow. *(Deferred to Phase 6 release blocker: [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md))*
+- [ ] Phase exit: pass workflow tests and record UI evidence/review. *(Pending Phase 6 QA execution)*
 
 ### 9.7 Phase 4 — Dashboard and tooltips
 
-- [ ] Implement reactive per-vehicle dashboard state, last verified date, unavailable em dash and incomplete-history messaging without coverage or permanent banner.
-- [ ] Implement Last Verified Mileage four-colour state matrix and exact tooltip messages from Section 7.
-- [ ] Implement Average Mileage green/grey only, including excluded-interval message when gaps exist.
-- [ ] Implement reusable anchored FGInfoTooltip with pointer, adaptive placement, theme tint, one-open rule, tap/outside dismissal, 10-second timeout and lifecycle cancellation.
-- [ ] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas.
-- [ ] Test Android, including recovery without prior verified records, vehicle switching and no false recovery.
-- [ ] Phase exit: pass dashboard tests and record physical-device evidence/review.
+- [x] Implement reactive per-vehicle dashboard state, last verified date, unavailable em dash and incomplete-history messaging without coverage or permanent banner.
+- [x] Implement Last Verified Mileage four-colour state matrix and exact tooltip messages from Section 7.
+- [x] Implement Average Mileage green/grey only, including excluded-interval message when gaps exist.
+- [x] Implement reusable anchored FGInfoTooltip with pointer, adaptive placement, theme tint, one-open rule, tap/outside dismissal, 10-second timeout and lifecycle cancellation.
+- [ ] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas. *(Deferred to Phase 6 release blocker: [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md))*
+- [ ] Test Android, including recovery without prior verified records, vehicle switching and no false recovery. *(Host unit tests pass for recovery without prior verified records and no false recovery; Android device/emulator UI checks deferred to Phase 6 release blocker)*
+- [ ] Phase exit: pass dashboard tests and record physical-device evidence/review. *(Pending Phase 6 QA execution)*
 
 ### 9.8 Phase 5 — Backup and restore
 
 **Release blocker.** The current JSON export omits refuelling gaps. Import replaces vehicles and cascades deletion of their existing gaps, which can change verified mileage after restore. Complete the versioned backup and compatibility checks before releasing Refuelling Gap to users.
 
-- [ ] Extend versioned shared backup payload and mappers with gap IDs, placement and optional metadata; coordinate existing JSON/ZIP contracts.
-- [ ] Export a consistent snapshot and validate supported versions, duplicate IDs, references, boundaries and numbers before live mutation.
-- [ ] Restore vehicle/fuel/gap data transactionally with applicable settings/files rollback and preserve ID mapping.
-- [ ] Verify legacy backups restore with empty gaps and new backups round-trip across Android.
-- [ ] Verify actual released old binaries safely reject unsupported payloads; if not, block incompatible export/release pending approved strategy.
-- [ ] Test corrupt data, unsupported versions, rollback, process death and reactive refresh after restore.
-- [ ] Phase exit: pass compatibility and failure-injection tests; record evidence and obtain review.
+- [x] Extend versioned shared backup payload and mappers with gap IDs, placement and optional metadata; coordinate existing JSON/ZIP contracts.
+- [x] Export a consistent snapshot and validate supported versions, duplicate IDs, references, boundaries and numbers before live mutation.
+- [x] Restore vehicle/fuel/gap data transactionally with applicable settings/files rollback and preserve ID mapping.
+- [ ] Verify legacy backups restore with empty gaps and new backups round-trip across Android. *(Unit tests pass; `BackupPersistenceTest` compiled and queued for Android emulator/device execution in Phase 6)*
+- [ ] Verify actual released old binaries safely reject unsupported payloads; if not, block incompatible export/release pending approved strategy. *(Confirmed in source that v1 `BackupVersion.isSupported` only accepts `1`; physical old-binary check open for Phase 6)*
+- [ ] Test corrupt data, unsupported versions, rollback, process death and reactive refresh after restore. *(Validation/rollback tests added to `BackupPersistenceTest` and compiled; emulator execution and process-death check open for Phase 6)*
+- [ ] Phase exit: pass compatibility and failure-injection tests; record evidence and obtain review. *(Pending Phase 6 emulator/device execution)*
 
 ### 9.9 Phase 6 — Testing and release
 
 - [ ] Execute and reconcile every Section 10 acceptance and regression item; reopen any failed earlier task.
 - [ ] Run shared and platform regression suites and Android builds; record commands and results.
-- [ ] Validate core workflows on physical Android devices, including accessibility, themes, tooltips, migration and backup interchange.
+- [ ] Validate core workflows on physical Android devices, including accessibility, themes, tooltips, migration and backup interchange (execute [Refuelling Gap Manual QA Checklist](REFUELLING_GAP_QA_CHECKLIST.md) as a final release blocker, including the deferred Phase 3 UI/double-tap checks).
 - [ ] Review data integrity, unresolved blockers and approved deviations; confirm no coverage display, fabricated purchases or unintended feature changes.
 - [ ] Prepare release notes explaining gap recovery, excluded intervals and corrected cost/km.
 - [ ] Obtain required owner/release review and confirm Android is ready; do not release without approval.
@@ -356,10 +356,32 @@ The Android regression test added a newer fuel entry while the unusual-values pr
 |---|---|
 | Phase / date / agent | Phase 3 — 2026-12-16 — Antigravity |
 | Tasks completed / reopened | Added `AdditionalInputsSection` with chevron toggle, populated indicator, and accessibility semantics. Wired optional Refuelling Gap switch/reason/notes, atomic save/removal (`RefuellingGapMutationService.saveFuelEntry`), and `MileageCalculator.detectMileageAnomalies` 3-option review dialog (`Review entry`, `Mark refuelling gap`, `Continue anyway`) into `FuelEntryViewModel` and `FuelEntryScreen`. Added standalone/retrospective gap CRUD (`HistoryGapDialog`), removal confirmation, and distinct `RefuellingGapCard` timeline markers into `HistoryViewModel` and `HistoryScreen` without changing fuel-entry numbering. |
-| Tests run and results | `./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest :app:assembleDebug` passed (38 shared host tests, 1 app unit test, 0 failures/skips; Android debug build succeeded). |
+| Tests run and results | `./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest :app:assembleDebug :shared:assembleAndroidDeviceTest` passed (38 shared host tests, 1 app unit test, 0 failures/skips; Android debug and device-test APKs built, including `FuelEntryDoubleTapSaveTest`). |
 | Blockers / approved deviations | Android emulator/device UI tests (controlled double-tap Save guard, form recreation, accessibility, and live history refresh) were not run in this session and remain open in Section 9.6. |
 | Next unchecked task | Verify the controlled second-tap Save guard and Phase 3 UI/accessibility workflows on the Android emulator, then proceed to Phase 4 (Dashboard and tooltips). |
 | Exit review / approval | Pending emulator/device UI verification. |
+
+#### Phase 4 — 2026-12-16 Dashboard and tooltips implementation
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 4 — 2026-12-16 — Antigravity |
+| Tasks completed / reopened | Created `FGInfoTooltipAnchor` (`ui/components/tooltip/FGInfoTooltip.kt`) with anchored speech-bubble `Popup`, triangular pointer, above/below adaptive placement, safe-edge horizontal clamping, theme-aware AMBER/BLUE/GREEN/GREY palettes, fade transition, 48dp touch target, `LiveRegionMode.Polite` semantics, one-open-at-a-time dismissal, and 10-second accessibility-aware auto-dismiss timer. Added `DashboardTooltips.kt` implementing the Section 7 Last Verified Mileage 4-color matrix, Average Mileage 2-color matrix (with excluded-interval note when gaps exist), and recovery-aware hero helper text. Updated `DashboardScreen.kt` to wire both tooltips, dismiss on vehicle switch or state change, show `lastVerifiedDateMillis`, display `—` for unavailable `Cost/km`, and label `Total Fuel` / `Total Spent` with `Incomplete history` when gaps exist. Added 4 unit tests in `DashboardTooltipsTest.kt`. |
+| Tests run and results | `./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest :app:assembleDebug` passed (42 shared host tests including 4 new `DashboardTooltipsTest` cases, 1 app unit test, 0 failures/skips; Android debug APK built). |
+| Blockers / approved deviations | Physical-device / emulator UI verification (screen reader, contrast, font scaling, reduced motion, accessibility timeout, rotation, safe areas, and live vehicle-switch UI check) is deferred to Phase 6 ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
+| Next unchecked task | Proceed to Phase 5 (Backup and restore) or execute Phase 4/6 device UI & accessibility QA. |
+| Exit review / approval | Pending physical-device UI verification. |
+
+#### Phase 5 — 2026-12-16 Backup and restore implementation
+
+| Field | Entry |
+|---|---|
+| Phase / date / agent | Phase 5 — 2026-12-16 — Antigravity |
+| Tasks completed / reopened | Bumped `BackupVersion.CURRENT` to `2` (`LEGACY_V1 = 1`; `isSupported` accepts `1` and `2` so released v1 builds reject v2 payloads). Added `BackupRefuellingGap` and mappers to `BackupData.kt`. Added `insertAll` / `deleteAll` to `RefuellingGapDao` / `RefuellingGapRepository` / `RoomRefuellingGapRepository`. Updated `BackupAndRestoreManager` (wired in `AppContainer`) to snapshot `refuellingGaps` during export, validate v1-gap absence, unique/non-zero IDs, same-vehicle/ordered anchor references, `associatedFuelEntryId == rightFuelEntryId`, finite non-negative numbers, and `startOdometerKm <= endOdometerKm` before mutation, and restore vehicles/entries/gaps/settings in a single `immediateTransaction`. Added unit and persistence tests in `BackupAndRestoreTest.kt` and `BackupPersistenceTest.kt`. |
+| Tests run and results | `./gradlew :shared:testAndroidHostTest :app:testDebugUnitTest :app:assembleDebug` and `./gradlew :shared:compileAndroidDeviceTest` passed (43 shared host tests including 6 `BackupAndRestoreTest` cases, 1 app unit test, 0 failures/skips; Android debug and device-test sources compiled). |
+| Blockers / approved deviations | `BackupPersistenceTest` (`connectedAndroidDeviceTest`), physical old-binary v1 rejection check, and process-death restore check were not executed on an emulator/device in this session and remain open in Section 9.8 / Phase 6. |
+| Next unchecked task | Run `:shared:connectedAndroidDeviceTest` on an Android emulator/device and proceed to Phase 6 (Testing and release). |
+| Exit review / approval | Pending emulator/device persistence verification and old-binary check. |
 
 ## 10. Acceptance and regression checklist
 
