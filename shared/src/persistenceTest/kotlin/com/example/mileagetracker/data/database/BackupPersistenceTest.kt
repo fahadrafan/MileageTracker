@@ -553,6 +553,32 @@ class BackupPersistenceTest {
         assertEquals(listOf(spanningGap), decoded.refuellingGaps)
     }
 
+    @Test
+    fun v2OneSidedGapAnchoredToNonEdgeEntryRoundTripsCleanly() = runBlocking {
+        val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+        val entries = listOf(
+            BackupFuelEntry(1, 5, 1700000000000, 1000.0, 500.0, 100.0, 5.0, true),
+            BackupFuelEntry(2, 5, 1700086400000, 1200.0, 500.0, 100.0, 5.0, true)
+        )
+        val oneSidedGaps = listOf(
+            BackupRefuellingGap(id = 21, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = null),
+            BackupRefuellingGap(id = 22, vehicleId = 5, leftFuelEntryId = null, rightFuelEntryId = 2)
+        )
+        val payload = fixture.copy(
+            version = BackupVersion.CURRENT,
+            fuelEntries = entries,
+            refuellingGaps = oneSidedGaps
+        )
+        val jsonText = backupJson.encodeToString(payload)
+
+        val exported = withTestBackup { container ->
+            container.backupAndRestoreManager.restore(jsonText)
+            container.backupAndRestoreManager.exportJson()
+        }
+        val decoded = backupJson.decodeFromString<BackupData>(exported)
+        assertEquals(oneSidedGaps, decoded.refuellingGaps)
+    }
+
     private inline fun <T> withTestBackup(block: (AppContainer) -> T): T {
         val file = TestDatabase()
         try {
