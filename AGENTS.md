@@ -290,6 +290,14 @@ Ideas:
 
 # Development Workflow
 
+## Agent skills (Codex, Antigravity, OpenCode)
+
+All agents must use the canonical repository skills in `.agents/skills/<name>/SKILL.md`. Before planning, editing or reviewing, identify applicable skills and load them through the native skill mechanism or read their files directly if discovery is unavailable. Do not load unrelated skills. See [skill routing and setup](docs/AGENT_SKILLS.md).
+
+New feature work targets Android; preserve existing iOS implementation and assess shared-code compatibility. Do not expand iOS-specific scope without owner approval. Existing approval gates remain mandatory. In final handoffs and PRs report skills used, checks run, results, checklist updates and blockers. Never claim a skill was loaded or a test passed without evidence.
+
+
+
 Before major changes:
 
 1.  Inspect existing architecture.
