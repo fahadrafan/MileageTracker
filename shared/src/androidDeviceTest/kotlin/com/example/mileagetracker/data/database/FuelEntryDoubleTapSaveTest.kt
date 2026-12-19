@@ -1,11 +1,9 @@
 package com.example.mileagetracker.data.database
 
-import com.example.mileagetracker.data.dao.FuelEntryDao
-import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.entity.Vehicle
-import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import com.example.mileagetracker.utils.formatLocalDate
 import com.example.mileagetracker.utils.parseLocalDate
@@ -25,25 +23,27 @@ class FuelEntryDoubleTapSaveTest {
             file.open().useDatabase { database ->
                 val container = AppContainer(database)
                 val realFuelDao = database.fuelEntryDao()
-                val insertStarted = CompletableDeferred<Unit>()
-                val releaseInsert = CompletableDeferred<Unit>()
-                val slowFuelDao = object : FuelEntryDao by realFuelDao {
-                    override suspend fun insert(entry: FuelEntry): Long {
-                        insertStarted.complete(Unit)
-                        releaseInsert.await()
-                        return realFuelDao.insert(entry)
+                val saveInFlight = CompletableDeferred<Unit>()
+                val releaseSave = CompletableDeferred<Unit>()
+                val slowVehicleRepository = object : VehicleRepository by container.vehicleRepository {
+                    override suspend fun updateFuelDefaults(
+                        vehicleId: Long,
+                        amountPaid: Double,
+                        fuelPrice: Double
+                    ) {
+                        saveInFlight.complete(Unit)
+                        releaseSave.await()
+                        container.vehicleRepository.updateFuelDefaults(
+                            vehicleId,
+                            amountPaid,
+                            fuelPrice
+                        )
                     }
                 }
-                val slowMutations = RefuellingGapMutationService(
-                    database = database,
-                    gapDao = database.refuellingGapDao(),
-                    fuelDao = slowFuelDao,
-                    vehicleDao = database.vehicleDao()
-                )
                 val model = FuelEntryViewModel(
                     fuelRepository = container.fuelRepository,
-                    vehicleRepository = container.vehicleRepository,
-                    gapMutationService = slowMutations,
+                    vehicleRepository = slowVehicleRepository,
+                    gapMutationService = container.refuellingGapMutationService,
                     refuellingGapRepository = container.refuellingGapRepository
                 )
                 val vehicleId = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
@@ -59,14 +59,14 @@ class FuelEntryDoubleTapSaveTest {
                     model.saveFuel(vehicleId)
                 }
 
-                withTimeout(5_000) { insertStarted.await() }
+                withTimeout(5_000) { saveInFlight.await() }
 
                 // Second tap while the first save is still in flight must be ignored.
                 withContext(Dispatchers.Main) {
                     model.saveFuel(vehicleId)
                 }
 
-                releaseInsert.complete(Unit)
+                releaseSave.complete(Unit)
                 withTimeout(5_000) { model.uiState.first { it.saveSuccessful } }
 
                 assertEquals(1, realFuelDao.getEntriesForVehicleChronology(vehicleId).size)

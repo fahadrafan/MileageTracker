@@ -309,7 +309,11 @@ class BackupPersistenceTest {
             assertFalse("futureVehicleTag" in exported)
             assertFalse("futureNote" in exported)
             assertFalse("futureFlag" in exported)
-            assertEquals(Json.parseToJsonElement(v1Fixture), Json.parseToJsonElement(exported))
+            val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
+                version = BackupVersion.CURRENT,
+                refuellingGaps = emptyList()
+            )
+            assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         }
     }
 
