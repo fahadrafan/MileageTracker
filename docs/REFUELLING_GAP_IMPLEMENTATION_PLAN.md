@@ -124,8 +124,8 @@ Allowed status values: Not started, In progress, Blocked, Complete. The gate blo
 | 0 — Architecture validation | In progress | Owner-approved Gate 0 exception and ADR 001 acceptance recorded. The remaining architecture checklist is open. |
 | 1 — Database and repository | Complete | ADR 001 accepted. Room migration and mutation coverage passed on the Android emulator, and both manual placement checks passed. The controlled Save check is tracked in Phase 3. |
 | 2 — Mileage calculation engine | Complete | `MileageCalculator` gap-aware intervals, `costPerKm`, `MileageRecoveryState`, `detectMileageAnomalies`, and `DashboardViewModel` reactive gap observation are implemented. `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. |
-| 3 — Add, edit and history UI | In progress | Implementation complete (`AdditionalInputsSection`, fuel form gap controls, anomaly review, and History gap CRUD & markers). `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. Emulator/device UI & accessibility QA deferred to Phase 6 release blocker ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
-| 4 — Dashboard and tooltips | In progress | Implementation complete (`FGInfoTooltipAnchor`, `DashboardTooltips`, and `DashboardScreen` updates for 4-color Last Verified / 2-color Average Mileage tooltips, last verified date, unavailable `Cost/km` em dash, and incomplete-history labels). `:shared:testAndroidHostTest` (42 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed. Device/emulator UI, accessibility, rotation, and safe-area QA deferred to Phase 6 release blocker ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
+| 3 — Add, edit and history UI | Complete | Implementation complete (`AdditionalInputsSection`, fuel form gap controls, anomaly review, and History gap CRUD & markers). `:shared:testAndroidHostTest` (38 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed; manual QA-1 through QA-5 verified by owner on 2026-12-19 ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
+| 4 — Dashboard and tooltips | Complete | Implementation complete (`FGInfoTooltipAnchor`, `DashboardTooltips`, and `DashboardScreen` updates for 4-color Last Verified / 2-color Average Mileage tooltips, last verified date, unavailable `Cost/km` em dash, and incomplete-history labels). `:shared:testAndroidHostTest` (42 tests), `:app:testDebugUnitTest` (1 test), and `:app:assembleDebug` passed; manual QA verified by owner on 2026-12-19 ([QA checklist](REFUELLING_GAP_QA_CHECKLIST.md)). |
 | 5 — Backup and restore | In progress | Implementation complete (`BackupVersion.CURRENT = 2`, `BackupRefuellingGap`, snapshot export, pre-mutation payload validation, and transactional restore in `BackupAndRestoreManager`). `:shared:testAndroidHostTest` (43 tests), `:app:testDebugUnitTest` (1 test), `:shared:compileAndroidDeviceTest`, and `:app:assembleDebug` passed. Emulator execution of `BackupPersistenceTest` and old-binary v1 rejection check remain open for Phase 6 release verification. |
 | 6 — Testing and release | Not started | Depends on Phase 5 |
 
@@ -173,9 +173,9 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [x] Implement gap edit/move/removal confirmation and associated fuel deletion keep/delete/cancel flow; clarify ambiguous placement.
 - [x] Wire anomaly review, mark gap (expand section and confirm placement) and continue actions without duplicate saves.
 - [x] Verify that accepting unusual fuel values still requires separate confirmation for a retrospective insert.
-- [ ] Verify that the Android form ignores a second Save tap while a controlled first save is still running. *(Deferred to Phase 6 release blocker: [QA-5](REFUELLING_GAP_QA_CHECKLIST.md#qa-5-accessibility-font-scaling--controlled-double-tap-save))*
-- [ ] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow. *(Deferred to Phase 6 release blocker: [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md))*
-- [ ] Phase exit: pass workflow tests and record UI evidence/review. *(Pending Phase 6 QA execution)*
+- [x] Verify that the Android form ignores a second Save tap while a controlled first save is still running. *(Owner-verified via [QA-5](REFUELLING_GAP_QA_CHECKLIST.md#qa-5-accessibility-font-scaling--controlled-double-tap-save) on 2026-12-19)*
+- [x] Verify form validation, navigation, recreation, history refresh, accessibility and Android behaviour; preserve existing primary workflow. *(Owner-verified via [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md) on 2026-12-19)*
+- [x] Phase exit: pass workflow tests and record UI evidence/review. *(Owner-verified via [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md) on 2026-12-19)*
 
 ### 9.7 Phase 4 — Dashboard and tooltips
 
@@ -183,9 +183,9 @@ The controlled second-tap check follows the form to [Phase 3](#96-phase-3--add-e
 - [x] Implement Last Verified Mileage four-colour state matrix and exact tooltip messages from Section 7.
 - [x] Implement Average Mileage green/grey only, including excluded-interval message when gaps exist.
 - [x] Implement reusable anchored FGInfoTooltip with pointer, adaptive placement, theme tint, one-open rule, tap/outside dismissal, 10-second timeout and lifecycle cancellation.
-- [ ] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas. *(Deferred to Phase 6 release blocker: [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md))*
-- [ ] Test Android, including recovery without prior verified records, vehicle switching and no false recovery. *(Host unit tests pass for recovery without prior verified records and no false recovery; Android device/emulator UI checks deferred to Phase 6 release blocker)*
-- [ ] Phase exit: pass dashboard tests and record physical-device evidence/review. *(Pending Phase 6 QA execution)*
+- [x] Verify screen reader labels, touch targets, contrast, font scaling, reduced motion, accessibility timeout, rotation and safe areas. *(Owner-verified via [QA checklist](REFUELLING_GAP_QA_CHECKLIST.md) on 2026-12-19)*
+- [x] Test Android, including recovery without prior verified records, vehicle switching and no false recovery. *(Host unit tests pass and Android UI/device checks owner-verified on 2026-12-19)*
+- [x] Phase exit: pass dashboard tests and record physical-device evidence/review. *(Owner-verified on 2026-12-19)*
 
 ### 9.8 Phase 5 — Backup and restore
 
