@@ -294,7 +294,7 @@ fun HistoryScreen(
                     )
                 },
                 text = {
-                    Text("Tap here to log your first fill")
+                    Text("Tap here to log your first fuel")
                 }
             )
         }
