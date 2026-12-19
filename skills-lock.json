@@ -1,0 +1,75 @@
+{
+  "skills": {
+    "android-kotlin-core": {
+      "commit": "c5bf6731b8441019418784484cca1578413e6ad3",
+      "computedHash": "84537ca9f2900ba09c7dea9efa3b002796f66737665c5afd930e8aed66d87501",
+      "skillPath": "skills/android-kotlin-core/SKILL.md",
+      "source": "krutikJain/android-agent-skills",
+      "sourceType": "github"
+    },
+    "android-design-guidelines": {
+      "commit": "38dad6e1e3c7f0c430a87903b3237f52922e0f4c",
+      "computedHash": "b10041d988cacb70117240ab6493617cc77674fe13e005d9b3ffa111fa2216f4",
+      "skillPath": "skills/android/SKILL.md",
+      "source": "ehmo/platform-design-skills",
+      "sourceType": "github"
+    },
+    "brainstorming": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "4629ff83020929b4b2d17fe119a97f68146dc4b183f1c25294c6ed6282dd5789",
+      "skillPath": "skills/brainstorming/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design": {
+      "commit": "0ad61f025fc647417d4b8fb0ca786cb493c5156a",
+      "computedHash": "a7f5257845f24d24195d41dd2be378dc30843e5a50536ad0e96ebd2c65021341",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/mobile-app-ui-design",
+      "sourceType": "github"
+    },
+    "mobile-design-review": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "03b79d9649a968c6d678d595a8fd14fdae3a3ffa399b8d742c91e30faec5d4a9",
+      "skillPath": "skills/mobile-design-review/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    },
+    "mobile-design-system": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "64c2bb42482353b842bdb0682f40ab874f569a233bf239fd0061cb6d690dfe9c",
+      "skillPath": "skills/mobile-design-system/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    },
+    "mobile-nav-plan": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "7e585cdca6c4deebd071d71ef60754dafa4a8259dbdc5356c67a41ded348dc74",
+      "skillPath": "skills/mobile-nav-plan/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    },
+    "mobile-redesign-app": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "ba26403259d7837c2e836819e712b556360881bfd406d73018a72d562c431e89",
+      "skillPath": "skills/mobile-redesign-app/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    },
+    "mobile-redesign-screen": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "d00bfbc4054a89d1f397f9cf35804083c20cfb715cae11fd8f0e13ded209e2a8",
+      "skillPath": "skills/mobile-redesign-screen/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    },
+    "mobile-taste": {
+      "commit": "eb58d9896d446b574ba4b0fb83e3587e8708a9e1",
+      "computedHash": "28e1e5daea628469d87df8f90587b0b2a8f3378c18502151a043b4f85b49fa4a",
+      "skillPath": "skills/mobile-taste/SKILL.md",
+      "source": "draftbit/mobile-taste-skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
