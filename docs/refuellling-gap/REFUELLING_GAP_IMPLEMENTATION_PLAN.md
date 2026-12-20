@@ -2,7 +2,7 @@
 
 **Status:** Owner authorized Android implementation on 2026-12-11; Gate 0 evidence remains open but does not block this work. iOS sign-off and distribution are deferred.
 **Platforms:** Android only; retain existing shared Kotlin/Compose structure where practical.
-**Related:** [2.0 roadmap](FUEL_GARAGE_2.0_ROADMAP.md), [iOS migration](IOS_MIGRATION_PLAN.md), [backup and restore](backup-restore.md).
+**Related:** [2.0 roadmap](../FUEL_GARAGE_2.0_ROADMAP.md), [iOS migration](../ios-migration/IOS_MIGRATION_PLAN.md), [backup and restore](../backup-restore.md).
 
 ## 1. Purpose and scope
 

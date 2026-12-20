@@ -6,6 +6,20 @@ import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.localDateToPickerMillis
+import kotlin.math.ceil
+import kotlin.math.floor
+
+/** Resolve one-sided markers against today's odometer order without rewriting their placement. */
+internal class GapNeighbours(entries: List<FuelEntry>) {
+    private val previous = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i - 1)?.id }.toMap()
+    private val next = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i + 1)?.id }.toMap()
+
+    fun resolve(gap: RefuellingGap): RefuellingGap = when {
+        gap.leftFuelEntryId == null -> gap.copy(leftFuelEntryId = previous[gap.rightFuelEntryId])
+        gap.rightFuelEntryId == null -> gap.copy(rightFuelEntryId = next[gap.leftFuelEntryId])
+        else -> gap
+    }
+}
 
 internal data class GapErrors(
     val date: String? = null,
@@ -107,5 +121,57 @@ internal class GapBounds(private val left: FuelEntry?, private val right: FuelEn
             high == null -> "Enter an odometer reading of $low or more."
             else -> "Enter an odometer reading between $low and $high."
         }
+    }
+}
+
+/** An in-place edit may tighten either side of one or more existing gaps. */
+internal sealed class GapAnchorConflict(val minimum: Boolean) :
+    IllegalStateException("This fuel entry conflicts with a recorded refuelling gap.") {
+    class Date(val millis: Long, minimum: Boolean) : GapAnchorConflict(minimum)
+    class Odometer(val reading: Double, minimum: Boolean) : GapAnchorConflict(minimum)
+
+    fun guidance(unit: DistanceUnit): String {
+        val action = when (this) {
+            is Date -> "Choose a date on or ${if (minimum) "after" else "before"} ${formatRefuelDateInput(millis)}"
+            is Odometer -> {
+                // Fuel entries accept whole readings even when History has a fractional limit.
+                val limit = if (minimum) ceil(reading) else floor(reading)
+                val suffix = if (unit == DistanceUnit.MILES) "mi" else "km"
+                "Enter an odometer reading of ${limit.toLong()} $suffix or ${if (minimum) "more" else "less"}"
+            }
+        }
+        return "$message $action, or edit the gap in Fuel History."
+    }
+}
+
+/** Only values newly crossed by this edit count. Preserve unrelated legacy inconsistencies. */
+internal fun checkGapAnchorEdit(original: FuelEntry, edited: FuelEntry, gaps: List<RefuellingGap>) {
+    if (gaps.isEmpty()) return
+    fun affected(gap: RefuellingGap, minimum: Boolean) = if (minimum) {
+        gap.rightFuelEntryId == original.id || gap.associatedFuelEntryId == original.id
+    } else {
+        gap.leftFuelEntryId == original.id
+    }
+
+    if (original.dateMillis != edited.dateMillis) {
+        val oldDay = localDateToPickerMillis(original.dateMillis)
+        val newDay = localDateToPickerMillis(edited.dateMillis)
+        val minimum = newDay < oldDay
+        val dates = gaps.filter { affected(it, minimum) }.mapNotNull { it.dateMillis }.filter {
+            val day = localDateToPickerMillis(it)
+            if (minimum) newDay < day && day <= oldDay else oldDay <= day && day < newDay
+        }
+        val limit = if (minimum) dates.maxOrNull() else dates.minOrNull()
+        if (limit != null) throw GapAnchorConflict.Date(limit, minimum)
+    }
+    val old = original.odometerKm
+    val new = edited.odometerKm
+    if (old != new) {
+        val minimum = new < old
+        val readings = gaps.filter { affected(it, minimum) }
+            .flatMap { listOfNotNull(it.startOdometerKm, it.endOdometerKm) }
+            .filter { if (minimum) new < it && it <= old else old <= it && it < new }
+        val limit = if (minimum) readings.maxOrNull() else readings.minOrNull()
+        if (limit != null) throw GapAnchorConflict.Odometer(limit, minimum)
     }
 }

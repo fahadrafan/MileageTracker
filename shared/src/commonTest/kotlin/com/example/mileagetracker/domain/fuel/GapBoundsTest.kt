@@ -7,17 +7,99 @@ import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.parseLocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class GapBoundsTest {
     private fun day(text: String) = assertNotNull(parseLocalDate(text, ISO_LOCAL_DATE_PATTERN))
 
     private val left = FuelEntry(1, 1, day("2026-10-19") + 3_600_000, 2718.0, 200.0, 107.90, 1.85, false)
     private val right = left.copy(id = 2, dateMillis = day("2026-10-30"), odometerKm = 2772.0)
+    @Test
+    fun oneSidedGapsGainTheNeighbourAndProtectItAgainstLaterEdits() {
+        val after = RefuellingGap(vehicleId = 1, leftFuelEntryId = left.id)
+        val before = after.copy(leftFuelEntryId = null, rightFuelEntryId = right.id)
+        val neighbours = GapNeighbours(listOf(left, right))
+        assertEquals(after, GapNeighbours(listOf(left)).resolve(after))
+        assertEquals(before, GapNeighbours(listOf(right)).resolve(before))
+        val both = after.copy(rightFuelEntryId = right.id)
+        assertEquals(both, neighbours.resolve(after))
+        assertEquals(both, neighbours.resolve(before))
+        val middle = left.copy(id = 3, odometerKm = 2750.0)
+        val inserted = GapNeighbours(listOf(left, middle, right))
+        assertEquals(both, inserted.resolve(both))
+        assertEquals(middle.id, inserted.resolve(after).rightFuelEntryId)
+        assertEquals(middle.id, inserted.resolve(before).leftFuelEntryId)
+        assertFailsWith<GapAnchorConflict.Date> {
+            checkGapAnchorEdit(right, right.copy(dateMillis = left.dateMillis),
+                listOf(neighbours.resolve(after.copy(dateMillis = day("2026-10-25")))))
+        }
+        assertFailsWith<GapAnchorConflict.Odometer> {
+            checkGapAnchorEdit(left, left.copy(odometerKm = 2751.0),
+                listOf(neighbours.resolve(before.copy(startOdometerKm = 2750.0))))
+        }
+    }
+
     private val between = GapBounds(left, right)
     private val now = day("2026-12-19")
     private val historical = day("1998-06-12")
+
+    @Test
+    fun anchorEditUsesTheStrictestNewLimitAndAcceptsEqualityByLocalDay() {
+        val earlier = day("2026-10-21")
+        val later = day("2026-10-25")
+        val first = RefuellingGap(vehicleId = 1, leftFuelEntryId = left.id, rightFuelEntryId = right.id,
+            dateMillis = earlier, startOdometerKm = 2720.0)
+        val second = first.copy(dateMillis = later + 3_600_000, startOdometerKm = null, endOdometerKm = 2760.0)
+        val gaps = listOf(first, second)
+        val minDate = assertFailsWith<GapAnchorConflict.Date> {
+            checkGapAnchorEdit(right, right.copy(dateMillis = left.dateMillis), gaps)
+        }
+        assertEquals(second.dateMillis, minDate.millis)
+        assertTrue(minDate.minimum)
+        val maxDate = assertFailsWith<GapAnchorConflict.Date> {
+            checkGapAnchorEdit(left, left.copy(dateMillis = right.dateMillis), gaps.reversed())
+        }
+        assertEquals(earlier, maxDate.millis)
+        assertFalse(maxDate.minimum)
+        checkGapAnchorEdit(left, left.copy(dateMillis = earlier + 3_600_000, odometerKm = 2720.0), gaps)
+        checkGapAnchorEdit(right, right.copy(dateMillis = later, odometerKm = 2760.0), gaps)
+        val minReading = assertFailsWith<GapAnchorConflict.Odometer> {
+            checkGapAnchorEdit(right, right.copy(odometerKm = 2719.0), gaps)
+        }
+        assertEquals(2760.0, minReading.reading)
+        assertTrue(minReading.guidance(DistanceUnit.MILES).contains("mi or more"))
+        val maxReading = assertFailsWith<GapAnchorConflict.Odometer> {
+            checkGapAnchorEdit(left, left.copy(odometerKm = 2770.0), gaps.reversed())
+        }
+        assertEquals(2720.0, maxReading.reading)
+        assertFalse(maxReading.minimum)
+    }
+
+    @Test
+    fun fractionalLimitsSuggestTheNearestAllowedWholeFuelReading() {
+        val minimum = GapAnchorConflict.Odometer(1950.25, minimum = true)
+        val maximum = GapAnchorConflict.Odometer(1100.75, minimum = false)
+        assertTrue(minimum.guidance(DistanceUnit.KM).contains("1951 km or more"))
+        assertTrue(maximum.guidance(DistanceUnit.MILES).contains("1100 mi or less"))
+    }
+
+    @Test
+    fun unrelatedAndLegacyDetailsDoNotHideNewConflictsOrBlockValidEdits() {
+        val legacy = RefuellingGap(vehicleId = 1, rightFuelEntryId = right.id, associatedFuelEntryId = right.id,
+            dateMillis = now, startOdometerKm = 2750.0, endOdometerKm = 3000.0)
+        val unrelated = legacy.copy(rightFuelEntryId = 3, associatedFuelEntryId = null, startOdometerKm = 2771.0)
+        val gaps = listOf(legacy, unrelated)
+        checkGapAnchorEdit(right, right.copy(amountPaid = 500.0), gaps)
+        checkGapAnchorEdit(right, right.copy(dateMillis = now, odometerKm = 2760.0), gaps)
+        val conflict = assertFailsWith<GapAnchorConflict.Odometer> {
+            checkGapAnchorEdit(right, right.copy(odometerKm = 2740.0), gaps)
+        }
+        assertEquals(2750.0, conflict.reading)
+    }
 
     @Test
     fun rejectsBothContradictionsFromHistoryAndChecksEachFieldIndependently() {

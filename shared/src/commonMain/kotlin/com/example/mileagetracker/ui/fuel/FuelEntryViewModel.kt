@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.domain.fuel.readRefuelDate
@@ -7,6 +8,8 @@ import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.domain.fuel.GapAnchorConflict
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
 import com.example.mileagetracker.domain.fuel.ValidationType
@@ -67,7 +70,7 @@ class FuelEntryViewModel(
 
     fun onDateFocusLost() {
         val date = readRefuelDate(_uiState.value.refillDateText)
-        _uiState.value = _uiState.value.copy(refillDateText = date.text, dateError = date.error)
+        _uiState.value = _uiState.value.copy(refillDateText = date.text)
     }
 
     fun onOdometerFocusLost() {
@@ -89,6 +92,7 @@ class FuelEntryViewModel(
         return null
     }
 
+    internal var distanceUnit = DistanceUnit.KM
     private var activeCurrency: Currency = Currency.INR
 
     fun setCurrency(currency: Currency) {
@@ -170,14 +174,12 @@ class FuelEntryViewModel(
     }
 
     fun updateOdometer(value: String) {
-        if (!isValidOdometerInput(value)) return
-        if (value.length > 6) return
+        if (!FuelInput.odometer(value)) return
         _uiState.value = _uiState.value.copy(odometer = value, odometerError = null)
     }
 
     fun updateAmountPaid(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 7) return
+        if (!FuelInput.amount(value)) return
         _uiState.value = _uiState.value.copy(
             amountPaid = value,
             amountPaidError = null
@@ -188,8 +190,7 @@ class FuelEntryViewModel(
     }
 
     fun updateFuelPrice(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 6) return
+        if (!FuelInput.price(value)) return
         _uiState.value = _uiState.value.copy(
             fuelPrice = value,
             fuelPriceError = null
@@ -200,8 +201,7 @@ class FuelEntryViewModel(
     }
 
     fun updateLitres(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 4) return
+        if (!FuelInput.quantity(value)) return
         _uiState.value = _uiState.value.copy(
             fuelQuantity = value,
             fuelQuantityError = null
@@ -392,6 +392,17 @@ class FuelEntryViewModel(
                     return@launch
                 }
             }
+            val removingGap = !state.hasRefuellingGap && existingAssociatedGapId != null
+            if (removingGap && FuelEntryWarningKind.REMOVE_GAP !in confirmedWarnings) {
+                _uiState.value = _uiState.value.copy(
+                    saveWarning = FuelEntryWarning(
+                        kind = FuelEntryWarningKind.REMOVE_GAP,
+                        title = "Remove refuelling gap?",
+                        message = "Removing this gap will recalculate your mileage."
+                    )
+                )
+                return@launch
+            }
             val gapBeforeEntry = if (state.hasRefuellingGap) {
                 RefuellingGap(
                     id = existingAssociatedGapId ?: 0L,
@@ -409,7 +420,7 @@ class FuelEntryViewModel(
                     gapBeforeEntry = gapBeforeEntry,
                     selection = selection,
                     allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                    removeAssociatedGap = !state.hasRefuellingGap && existingAssociatedGapId != null
+                    removeAssociatedGap = removingGap
                 )
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
@@ -436,6 +447,9 @@ class FuelEntryViewModel(
                         )
                     )
                 }
+                return@launch
+            } catch (conflict: GapAnchorConflict) {
+                _uiState.value = _uiState.value.copy(chronologyError = conflict.guidance(distanceUnit))
                 return@launch
             } catch (required: GapPlacementRequired) {
                 _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
@@ -544,14 +558,6 @@ class FuelEntryViewModel(
             FuelField.PRICE -> state.copy(fuelPrice = value)
             FuelField.QUANTITY -> state.copy(fuelQuantity = value)
         }
-    }
-
-    private fun isValidDecimalInput(value: String): Boolean {
-        return value.matches(Regex("^\\d*\\.?\\d*$"))
-    }
-
-    private fun isValidOdometerInput(value: String): Boolean {
-        return value.matches(Regex("^\\d*$"))
     }
 
     fun isEditing(): Boolean {

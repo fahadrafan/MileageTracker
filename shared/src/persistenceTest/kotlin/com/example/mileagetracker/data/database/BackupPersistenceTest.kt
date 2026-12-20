@@ -10,10 +10,6 @@ import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.RestoreFailedError
 import com.example.mileagetracker.backup.UnsupportedBackupVersionError
 import com.example.mileagetracker.backup.backupJson
-import com.example.mileagetracker.domain.model.FuelType
-import com.example.mileagetracker.domain.model.RefuellingGapReason
-import com.example.mileagetracker.domain.model.VehicleType
-import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.StoredSettings
 import com.example.mileagetracker.data.preferences.model.Currency
@@ -21,19 +17,48 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.di.AppContainer
+import com.example.mileagetracker.domain.model.FuelType
+import com.example.mileagetracker.domain.model.RefuellingGapReason
+import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.settings.SettingsViewModel
 import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
+import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.utils.parseLocalDate
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 
 class BackupPersistenceTest {
+    @Test
+    fun restoredLegacyGapRetainsOutOfBoundsDetailsUntilCorrectedInHistory() = runBlocking {
+        val left = BackupFuelEntry(1, 5, 1700000000000, 1000.0, 500.0, 100.0, 5.0, true)
+        val right = left.copy(id = 2, dateMillis = left.dateMillis + 86400000L, odometerKm = 1200.0)
+        val legacy = BackupRefuellingGap(
+            id = 10, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2,
+            dateMillis = 0L, endOdometerKm = 1500.0
+        )
+        val payload = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
+            version = BackupVersion.CURRENT, fuelEntries = listOf(left, right), refuellingGaps = listOf(legacy)
+        )
+        withTestBackup { container ->
+            container.backupAndRestoreManager.restore(backupJson.encodeToString(payload))
+            val mutations = container.refuellingGapMutationService
+            val entry = assertNotNull(container.fuelRepository.getEntryById(2))
+            mutations.saveFuelEntry(entry.copy(amountPaid = 600.0))
+            val restored = container.refuellingGapRepository.getForVehicle(5).single()
+            assertEquals(legacy.dateMillis, restored.dateMillis)
+            assertEquals(legacy.endOdometerKm, restored.endOdometerKm)
+            val corrected = restored.copy(dateMillis = left.dateMillis, endOdometerKm = 1100.0)
+            mutations.update(corrected)
+            assertEquals(corrected, container.refuellingGapRepository.getForVehicle(5).single())
+        }
+    }
+
     @Test
     fun v1BackupRoundTripsThroughIndependentDatabases() = runBlocking {
         val exported = withTestBackup { container ->

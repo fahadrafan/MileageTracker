@@ -15,6 +15,7 @@ import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomFuelRepository
 import com.example.mileagetracker.data.repository.toDomain
+import com.example.mileagetracker.domain.fuel.GapAnchorConflict
 import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.GapPlacement
@@ -22,11 +23,9 @@ import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.history.historyEntryNumbers
 import com.example.mileagetracker.ui.history.historyGapsByRowAbove
+import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.MileageCalculator
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import com.example.mileagetracker.utils.parseLocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -34,8 +33,64 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 class FuelGarageDatabaseTest {
+    @Test
+    fun inPlaceAnchorEditsRespectHistoryAndAttachedDetailsBeforeAnyWrite() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                database.vehicleDao().insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, database.vehicleDao())
+                fun jan(day: Int) = requireNotNull(parseLocalDate("2026-01-${day.toString().padStart(2, '0')}", ISO_LOCAL_DATE_PATTERN))
+                val left = entry(1, 1000.0).copy(dateMillis = jan(1))
+                val right = entry(2, 2000.0).copy(dateMillis = jan(30))
+                fuel.insertAll(listOf(left, right))
+                val history = RefuellingGap(
+                    id = 1, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2,
+                    dateMillis = jan(20), startOdometerKm = 1100.0, endOdometerKm = 1950.0
+                )
+                gaps.insert(history)
+                assertFailsWith<GapAnchorConflict.Date> {
+                    mutations.saveFuelEntry(right.toDomain().copy(dateMillis = jan(15)))
+                }
+                assertFailsWith<GapAnchorConflict.Odometer> {
+                    mutations.saveFuelEntry(right.toDomain().copy(odometerKm = 1900.0))
+                }
+                assertFailsWith<GapAnchorConflict.Date> {
+                    mutations.saveFuelEntry(left.toDomain().copy(dateMillis = jan(21)))
+                }
+                assertFailsWith<GapAnchorConflict.Odometer> {
+                    mutations.saveFuelEntry(left.toDomain().copy(odometerKm = 1200.0))
+                }
+                val attached = history.copy(id = 2, associatedFuelEntryId = 2, dateMillis = jan(25), endOdometerKm = 1980.0)
+                gaps.insert(attached)
+                val draft = attached.toDomain().copy(dateMillis = null, endOdometerKm = null, notes = "Changed")
+                assertFailsWith<GapAnchorConflict.Date> {
+                    mutations.saveFuelEntry(right.toDomain().copy(dateMillis = jan(22)), draft)
+                }
+                val edit = right.toDomain().copy(odometerKm = 1950.0)
+                assertFailsWith<GapAnchorConflict.Odometer> { mutations.saveFuelEntry(edit, draft) }
+                assertFailsWith<GapAnchorConflict.Odometer> {
+                    mutations.saveFuelEntry(edit.copy(odometerKm = 1900.0), removeAssociatedGap = true)
+                }
+                assertEquals(listOf(left, right), fuel.getEntriesForVehicleChronology(5))
+                assertEquals(history, gaps.getById(1))
+                assertEquals(attached, gaps.getById(2))
+
+                mutations.saveFuelEntry(edit.copy(dateMillis = jan(20)), removeAssociatedGap = true)
+                assertNull(gaps.getById(2))
+                assertEquals(history, gaps.getById(1))
+                assertEquals(right.copy(odometerKm = 1950.0, dateMillis = jan(20)), fuel.getEntryById(2))
+            }
+        }
+    }
+
     @Test
     fun crudOrderingAndCascadeSurviveReopen() = runBlocking {
         withTestDatabaseFile { file ->
@@ -60,6 +115,36 @@ class FuelGarageDatabaseTest {
                 assertNull(database.fuelEntryDao().getEntryById(2))
                 database.vehicleDao().deleteVehicle(5)
                 assertTrue(database.fuelEntryDao().getAllEntriesList().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun gapAfterJanuaryFillUsesFebruaryFillAsItsUpperLimit() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val vehicles = database.vehicleDao()
+                val mutations = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                fun day(value: String) = requireNotNull(parseLocalDate(value, ISO_LOCAL_DATE_PATTERN))
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(2, 2000.0).copy(dateMillis = day("2026-01-30")))
+                val gap = RefuellingGap(id = 1, vehicleId = 5, leftFuelEntryId = 2).toDomain()
+                mutations.add(gap)
+                val february = entry(0, 2500.0).copy(dateMillis = day("2026-02-10")).toDomain()
+                val id = mutations.saveFuelEntry(february)
+                assertFailsWith<IllegalArgumentException> {
+                    mutations.update(gap.copy(dateMillis = day("2026-03-30")))
+                }
+                assertFailsWith<IllegalArgumentException> { mutations.update(gap.copy(endOdometerKm = 2501.0)) }
+                assertEquals(gap, gaps.getById(1)?.toDomain())
+                val valid = gap.copy(dateMillis = day("2026-02-05"), endOdometerKm = 2500.0)
+                mutations.update(valid)
+                assertFailsWith<GapAnchorConflict.Date> {
+                    mutations.saveFuelEntry(february.copy(id = id, dateMillis = day("2026-02-03")))
+                }
+                assertEquals(valid, gaps.getById(1)?.toDomain())
             }
         }
     }

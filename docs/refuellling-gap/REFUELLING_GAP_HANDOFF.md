@@ -6,8 +6,8 @@ Updated: 2026-12-16
 
 - Repository: `/Users/faha/GitHub/MileageTracker`
 - Branch: `refuelling-gap`
-- Implementation plan: `docs/REFUELLING_GAP_IMPLEMENTATION_PLAN.md`
-- Placement decision: the owner accepted `docs/adr/ADR-001-refuelling-gap-placement.md` on 2026-12-16 after checking alignment with the implementation plan.
+- Implementation plan: `REFUELLING_GAP_IMPLEMENTATION_PLAN.md`
+- Placement decision: the owner accepted `adr` on 2026-12-16 after checking alignment with the implementation plan.
 
 ## Owner decisions
 
@@ -36,4 +36,4 @@ Commit `11725fe` puts chronology validation inside the fuel/gap write transactio
 
 ## Copyable instruction for the new project chat
 
-> Continue Phase 2 of Fuel Garage Refuelling Gap in `/Users/faha/GitHub/MileageTracker` on branch `refuelling-gap`. Read `docs/REFUELLING_GAP_HANDOFF.md` and `docs/REFUELLING_GAP_IMPLEMENTATION_PLAN.md`. Preserve the current local edits. Phase 1 is complete and ADR 001 is accepted. Audit the existing shared mileage calculator, add focused coverage, and update the plan with verified results. The controlled Save check belongs to Phase 3.
+> Continue Phase 2 of Fuel Garage Refuelling Gap in `/Users/faha/GitHub/MileageTracker` on branch `refuelling-gap`. Read `REFUELLING_GAP_HANDOFF.md` and `REFUELLING_GAP_IMPLEMENTATION_PLAN.md`. Preserve the current local edits. Phase 1 is complete and ADR 001 is accepted. Audit the existing shared mileage calculator, add focused coverage, and update the plan with verified results. The controlled Save check belongs to Phase 3.

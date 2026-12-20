@@ -40,7 +40,8 @@ fun FGOutlinedTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    shape: Shape = MaterialTheme.shapes.medium
+    shape: Shape = MaterialTheme.shapes.medium,
+    acceptsInput: (String) -> Boolean = { true }
 ) {
     // Keep selection/composition state between recompositions. A String-only
     // value loses that editing state, which can make the iOS keyboard insert
@@ -60,8 +61,14 @@ fun FGOutlinedTextField(
         OutlinedTextField(
             value = editingValue,
             onValueChange = { updatedValue ->
-                editingValue = updatedValue
-                onValueChange(updatedValue.text)
+                // Keep rejected text out of the rendered value, including during paste.
+                // Selection and IME composition changes must still reach the editor.
+                if (updatedValue.text == editingValue.text) {
+                    editingValue = updatedValue
+                } else if (acceptsInput(updatedValue.text)) {
+                    editingValue = updatedValue
+                    onValueChange(updatedValue.text)
+                }
             },
 
             modifier = Modifier.fillMaxWidth(),

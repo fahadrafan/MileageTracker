@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.dashboard
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.utils.formatLocalDate
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.BorderStroke
@@ -41,7 +42,7 @@ import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.utils.formatCurrency
-import com.example.mileagetracker.utils.formatDistance
+import com.example.mileagetracker.utils.formatWholeDistance
 import com.example.mileagetracker.utils.formatFuel
 import com.example.mileagetracker.utils.formatMileage
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog
@@ -306,11 +307,8 @@ fun DashboardScreen(
 
                     FGOutlinedTextField(
                         value = driveCalcOdometer,
-                        onValueChange = { input ->
-                            if (input.matches(Regex("^\\d*$")) && input.length <= 6) {
-                                driveCalcOdometer = input
-                            }
-                        },
+                        acceptsInput = FuelInput::odometer,
+                        onValueChange = { driveCalcOdometer = it },
                         label = { Text("Current Odometer Reading ($unitLabel)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -671,7 +669,7 @@ fun DashboardScreen(
                 ) {
                     StatCard(
                         title = "Distance Covered",
-                        value = formatDistance(
+                        value = formatWholeDistance(
                             stats.totalDistance,
                             distanceUnit
                         ),

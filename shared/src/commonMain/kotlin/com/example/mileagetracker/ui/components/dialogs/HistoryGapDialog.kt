@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.dialogs
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.formatLocalDate
 import com.example.mileagetracker.domain.fuel.GapBounds
+import com.example.mileagetracker.domain.fuel.GapNeighbours
 import com.example.mileagetracker.domain.fuel.GapErrors
 import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
 import com.example.mileagetracker.ui.components.fields.RefuelDateField
@@ -51,7 +53,11 @@ fun HistoryGapDialog(
     ) -> Unit
 ) {
     val entriesById = remember(entriesAscending) { entriesAscending.associateBy(FuelEntry::id) }
-    val originalPlacement = existingGap?.let { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) }
+    val storedPlacement = existingGap?.let { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) }
+    val originalPlacement = remember(entriesAscending, existingGap) {
+        existingGap?.let { GapNeighbours(entriesAscending).resolve(it) }
+            ?.let { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) }
+    }
     val placements = remember(entriesAscending, originalPlacement) {
         val choices = GapPlacementReview(emptyList(), entriesAscending).placements
         // A retrospective insertion can leave an existing gap spanning non-adjacent anchors.
@@ -168,7 +174,7 @@ fun HistoryGapDialog(
                 }
 
                 RefuelDateField(
-                    label = "Date (optional, dd-MMM-yy)",
+                    label = "Date (optional)",
                     value = dateText,
                     error = errors.date,
                     firstDay = bounds.firstDay,
@@ -178,9 +184,7 @@ fun HistoryGapDialog(
                         errors = errors.copy(date = null)
                     },
                     onFocusLost = {
-                        val input = readInput()
-                        dateText = input.date.text
-                        errors = errors.copy(date = input.errors.date)
+                        dateText = readInput().date.text
                     },
                     onPicked = {
                         dateText = formatRefuelDateInput(it)
@@ -192,6 +196,7 @@ fun HistoryGapDialog(
                     value = startOdoText,
                     isError = errors.start != null,
                     errorMessage = errors.start,
+                    acceptsInput = FuelInput::gapReading,
                     onValueChange = { input ->
                         startOdoText = input
                         errors = errors.copy(start = null, end = null)
@@ -206,6 +211,7 @@ fun HistoryGapDialog(
                     value = endOdoText,
                     isError = errors.end != null,
                     errorMessage = errors.end,
+                    acceptsInput = FuelInput::gapReading,
                     onValueChange = { input ->
                         endOdoText = input
                         errors = errors.copy(start = null, end = null)
@@ -232,7 +238,10 @@ fun HistoryGapDialog(
                     dateText = input.date.text
                     errors = input.errors
                     if (errors.first == null) {
-                        onSave(selectedPlacement, input.date.millis, input.start, input.end, selectedReason, notesText)
+                        val placement = if (selectedPlacement == originalPlacement && storedPlacement != null) {
+                            storedPlacement
+                        } else selectedPlacement
+                        onSave(placement, input.date.millis, input.start, input.end, selectedReason, notesText)
                     }
                 }
             ) {

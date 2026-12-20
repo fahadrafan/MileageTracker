@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -50,7 +51,8 @@ fun FuelEntryScreen(
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(currency) {
+    LaunchedEffect(currency, distanceUnit) {
+        viewModel.distanceUnit = distanceUnit
         viewModel.setCurrency(currency)
     }
     LaunchedEffect(uiState.saveSuccessful) {
@@ -60,6 +62,7 @@ fun FuelEntryScreen(
     }
 
     uiState.saveWarning?.let { warning ->
+        val removal = warning.kind == FuelEntryWarningKind.REMOVE_GAP
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissSoftWarningDialog()
@@ -79,7 +82,7 @@ fun FuelEntryScreen(
                         viewModel.confirmSoftWarningSave(vehicleId, warning)
                     }
                 ) {
-                    Text("Save Anyway")
+                    Text(if (removal) "Remove and Update" else "Save Anyway")
                 }
             },
 
@@ -89,7 +92,7 @@ fun FuelEntryScreen(
                         viewModel.dismissSoftWarningDialog()
                     }
                 ) {
-                    Text("Edit Entry")
+                    Text(if (removal) "Cancel" else "Edit Entry")
                 }
             }
         )
@@ -174,6 +177,7 @@ fun FuelEntryScreen(
 
             FGOutlinedTextField(
                 value = uiState.odometer,
+                acceptsInput = FuelInput::odometer,
                 onValueChange = { viewModel.updateOdometer(it) },
                 isError = uiState.odometerError != null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -255,6 +259,7 @@ fun FuelEntryScreen(
                         keyboardType =
                             KeyboardType.Decimal
                     ),
+                acceptsInput = FuelInput::amount,
                 onValueChange = { viewModel.updateAmountPaid(it) },
                 isError = uiState.amountPaidError != null,
                 label = { Text("Amount Paid (${currency.symbol})") },
@@ -277,6 +282,7 @@ fun FuelEntryScreen(
 
             FGOutlinedTextField(
                 value = uiState.fuelPrice,
+                acceptsInput = FuelInput::price,
                 onValueChange = { viewModel.updateFuelPrice(it) },
                 isError = uiState.fuelPriceError != null,
                 keyboardOptions =
@@ -311,6 +317,7 @@ fun FuelEntryScreen(
 
             FGOutlinedTextField(
                 value = uiState.fuelQuantity,
+                acceptsInput = FuelInput::quantity,
                 onValueChange = { viewModel.updateLitres(it) },
                 isError = uiState.fuelQuantityError != null,
                 keyboardOptions = KeyboardOptions(

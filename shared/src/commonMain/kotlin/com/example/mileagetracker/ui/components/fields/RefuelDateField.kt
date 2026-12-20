@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.fields
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,12 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
-import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
-import com.example.mileagetracker.utils.currentTimeMillis
+import com.example.mileagetracker.domain.fuel.acceptsDateDraft
 import com.example.mileagetracker.utils.formatLocalDate
+import com.example.mileagetracker.domain.fuel.readRefuelDate
+import com.example.mileagetracker.domain.fuel.refuelPickerStart
+import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.utils.localDateToPickerMillis
 import com.example.mileagetracker.utils.pickerDateToLocalMillis
-import com.example.mileagetracker.domain.fuel.readRefuelDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,16 +45,28 @@ internal fun RefuelDateField(
 ) {
     var open by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    val draft = remember(value, focused) {
+        if (focused && '-' in value) {
+            readRefuelDate(value).millis?.let { formatLocalDate(it, "dd/MM/yyyy") } ?: value
+        } else value
+    }
     FGOutlinedTextField(
-        value = value,
+        value = draft,
         onValueChange = onValueChange,
+        acceptsInput = ::acceptsDateDraft,
         label = { Text(label) },
+        placeholder = { if (focused) Text("DDMMYY or DD/MM/YYYY") },
         isError = error != null,
         errorMessage = error,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         trailingIcon = {
-            IconButton(onClick = { open = true }) {
-                Icon(Icons.Default.DateRange, contentDescription = "Select Date")
+            Row {
+                if (focused && (draft.length == 2 || draft.length == 5) && acceptsDateDraft("$draft/")) {
+                    IconButton(onClick = { onValueChange("$draft/") }) { Text("/") }
+                }
+                IconButton(onClick = { open = true }) {
+                    Icon(Icons.Default.DateRange, contentDescription = "Select Date")
+                }
             }
         },
         modifier = Modifier.fillMaxWidth().onFocusChanged {
@@ -70,16 +84,14 @@ internal fun RefuelDateField(
                     (lastDay == null || utcTimeMillis <= lastDay) && pickerDateToLocalMillis(utcTimeMillis) != null
         }
     }
-    val initialDate = remember(value) { readRefuelDate(value).millis }
-    val selected = initialDate?.let(::localDateToPickerMillis)?.takeIf(selectable::isSelectableDate)
-    val years = DatePickerDefaults.YearRange
-    val initialYear = remember(initialDate) {
-        initialDate?.let { formatLocalDate(it, ISO_LOCAL_DATE_PATTERN).take(4).toIntOrNull() }
+    val initial = remember(value, selectable) {
+        val candidate = readRefuelDate(value).millis?.let(::localDateToPickerMillis)
+        refuelPickerStart(candidate, today, firstDay, lastDay, DatePickerDefaults.YearRange)
     }
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = selected,
-        initialDisplayedMonthMillis = selected ?: today,
-        yearRange = minOf(years.first, initialYear ?: years.first)..years.last,
+        initialSelectedDateMillis = initial.selected,
+        initialDisplayedMonthMillis = initial.displayed,
+        yearRange = initial.years,
         selectableDates = selectable
     )
     DatePickerDialog(

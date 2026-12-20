@@ -39,7 +39,8 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.ui.theme.successColors
 import com.example.mileagetracker.utils.formatCurrency
-import com.example.mileagetracker.utils.formatDistance
+import com.example.mileagetracker.utils.formatWholeDistance
+import com.example.mileagetracker.utils.formatGapReading
 import com.example.mileagetracker.utils.formatFuel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,7 +110,7 @@ fun HistoryScreen(
                 Column {
                     Text(formatLocalDate(entryToDelete!!.dateMillis))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Odometer: ${entryToDelete!!.odometerKm} km")
+                    Text("Odometer: ${formatWholeDistance(entryToDelete!!.odometerKm, distanceUnit)}")
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("This action cannot be undone.")
                 }
@@ -546,7 +547,7 @@ private fun FuelEntryCard(
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = formatDistance(
+                text = formatWholeDistance(
                     entry.odometerKm,
                     distanceUnit
                 ),
@@ -662,8 +663,8 @@ private fun RefuellingGapCard(
             if (gap.startOdometerKm != null || gap.endOdometerKm != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 val range = listOfNotNull(
-                    gap.startOdometerKm?.let { formatDistance(it, distanceUnit) },
-                    gap.endOdometerKm?.let { formatDistance(it, distanceUnit) }
+                    gap.startOdometerKm?.let { formatGapReading(it, distanceUnit) },
+                    gap.endOdometerKm?.let { formatGapReading(it, distanceUnit) }
                 ).joinToString(" – ")
                 Text(
                     text = "Odometer: $range",

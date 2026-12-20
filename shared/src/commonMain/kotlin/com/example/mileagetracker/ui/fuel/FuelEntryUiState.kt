@@ -6,6 +6,7 @@ import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.utils.MileageAnomalyCandidate
 
 enum class FuelEntryWarningKind {
+    REMOVE_GAP,
     UNUSUAL_VALUES,
     RETROSPECTIVE_INSERT,
     MILEAGE_ANOMALY

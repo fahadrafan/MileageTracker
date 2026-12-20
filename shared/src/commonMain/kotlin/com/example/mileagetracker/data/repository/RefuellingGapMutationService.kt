@@ -9,7 +9,9 @@ import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
 import com.example.mileagetracker.domain.fuel.ChronologyValidator
 import com.example.mileagetracker.domain.fuel.GapBounds
+import com.example.mileagetracker.domain.fuel.GapNeighbours
 import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.fuel.checkGapAnchorEdit
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementReview
@@ -78,6 +80,10 @@ class RefuellingGapMutationService(
                 val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
                     .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
                 val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
+                if (existingIndex >= 0 && existingIndex == proposedIndex) {
+                    val neighbours = GapNeighbours(currentEntries)
+                    checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
+                }
                 val gapsToPlace = when {
                     currentEntries.isEmpty() -> activeGaps
                     existingIndex >= 0 && existingIndex != proposedIndex -> activeGaps.filter { it.references(entry.id) }
@@ -246,9 +252,10 @@ class RefuellingGapMutationService(
         ) { "An associated gap must be placed immediately before its fuel entry." }
 
         val entries = fuelDao.getEntriesForVehicleChronology(gap.vehicleId)
+        val effective = GapNeighbours(entries.map { it.toDomain() }).resolve(gap)
         val bounds = GapBounds(
-            entries.firstOrNull { it.id == gap.leftFuelEntryId }?.toDomain(),
-            entries.firstOrNull { it.id == gap.rightFuelEntryId }?.toDomain()
+            entries.firstOrNull { it.id == effective.leftFuelEntryId }?.toDomain(),
+            entries.firstOrNull { it.id == effective.rightFuelEntryId }?.toDomain()
         )
         val errors = bounds.validate(
             gap.dateMillis, gap.startOdometerKm, gap.endOdometerKm,

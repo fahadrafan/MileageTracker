@@ -11,6 +11,13 @@ class HistoryGapPlacementTest {
     private val afterSeven = RefuellingGap(id = 1, vehicleId = 1, leftFuelEntryId = seven.id)
 
     @Test
+    fun missingAnchorsKeepTheGapBelowTheOldestFill() {
+        val orphan = afterSeven.copy(leftFuelEntryId = 3, rightFuelEntryId = 4)
+        val rows = historyGapsByRowAbove(listOf(seven, eight), listOf(orphan))
+        assertEquals(mapOf<Long?, List<RefuellingGap>>(seven.id to listOf(orphan)), rows)
+    }
+
+    @Test
     fun gapAfterLatestMovesBelowTheNextFillAndStaysThere() {
         assertEquals(listOf(afterSeven), historyGapsByRowAbove(listOf(seven), listOf(afterSeven))[null])
         for (fullTank in listOf(false, true)) {

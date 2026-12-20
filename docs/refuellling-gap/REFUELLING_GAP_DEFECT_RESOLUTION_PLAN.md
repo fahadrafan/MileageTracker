@@ -109,6 +109,53 @@ and the selected placement. Add boundary and time zone tests.
 - [x] Complete small-screen, larger-text and dark-theme QA. Verify chronology, mileage recovery and manual backup round trips.
 - [x] Record results and obtain owner sign-off.
 
+## Phase 5 — PR review follow-up, 20 December 2026
+
+- [x] DEF-14 Validate both ends of every affected History or attached gap inside the fuel save transaction. An in-place edit cannot cross a previously valid gap day or reading. The warning gives the strictest applicable limit and keeps the draft open. A gap explicitly removed in that save is excluded. Reordering still uses the existing placement review.
+- [x] DEF-15 Open a blank historical gap picker at the latest permitted month without selecting a date. Preselect valid existing dates and include known bounds earlier than 1900.
+- [x] DEF-16 Keep the numeric keyboard and show “DDMMYY or DDMMYYYY” on focus in empty fuel and gap date fields. The gap label is “Date (optional)”.
+- [x] Preserve the existing fallback below the oldest fill when neither anchor resolves. Added a History regression test.
+- [x] Preserve restore compatibility. Structurally valid legacy gaps may have inconsistent optional details. Unrelated fuel edits preserve these values, and History can correct them. Added restore and correction coverage without changing the backup format or restore rules.
+
+### Phase 5 verification
+
+- [x] All 65 shared host tests and 1 app unit test passed in each of UTC, America/Los_Angeles, Pacific/Kiritimati and Asia/Kolkata. The debug app and both Android test APKs built successfully.
+- [x] Shared Android database, backup and ViewModel tests passed on the connected phone.
+- [x] Run the full Compose suite. Only the focused gap input test ran on the phone.
+- [x] Repeat the January example on Android. With fills on 1 and 30 January at 1,000 and 2,000 km and a gap on 20 January ending at 1,950 km, try 15 January and 1,900 km separately. Both saves should leave the original records intact. Retry at 20 January and 1,950 km, which should save.
+- [x] Verify malformed dates, trailing characters and local day round trips on iOS when iOS testing resumes. No platform parser changes were made.
+
+- [x] Owner confirmed all 20 Phase 5 manual scenarios passed. The additional observations are tracked below.
+
+## Phase 6 — History boundaries, gap removal and date entry
+
+- [x] DEF-17 Use the current adjacent fill to constrain a missing side of a gap in the editor, calendar and transaction. Preserve stored placement, explicit two-sided spans and unchanged legacy details.
+- [x] DEF-18 Confirm removal of an attached gap on Update. Cancel preserves the draft. The confirmed update and removal share a transaction.
+- [x] DEF-19 Accept DDMMYY, DDMMYYYY, DD/MM/YY and DD/MM/YYYY. Offer a slash key after the day and month on numeric keyboards. Preserve formatted dates outside editing.
+- [x] DEF-20 Format valid dates on focus loss. Show errors only on submission.
+- [x] All 67 shared host tests and one app unit test passed in UTC, America/Los_Angeles, Pacific/Kiritimati and Asia/Kolkata. Debug app and both Android test APKs built.
+- [x] All 43 shared Android device tests passed on the connected phone.
+
+### Phase 6 manual retest
+
+- [x] On a test vehicle add 30 January 2026 at 2,000 km, then a blank gap after that fill, then 10 February at 2,500 km. Edit the gap. The picker should allow only 30 January through 10 February. Reject 30 March and 2,501 km separately. Save 5 February at 2,500 km. Moving the February fill to 3 February must fail.
+- [x] Disable an attached gap and tap Update. Cancel and verify the draft remains. Discard and reopen to verify the gap remains. Repeat and confirm removal. Verify only the attached gap disappears.
+- [x] On fuel and gap forms enter 200126, 20012026, 20/01/26 and 20/01/2026 within valid bounds. Each should display 20-Jan-26 after leaving the field. Check extra digits, +, * and invalid paste are rejected.
+- [x] Leave an empty fuel date and an impossible gap date. Check for errors only after submission. Clear the gap date and verify saving succeeds.
+
+## DEF-21 — Rejected input flicker
+
+- [x] Check edits before displaying them in fuel and gap dates, fuel and dashboard odometers, gap readings, amount, price and quantity. Preserve selection and keyboard composition. Keep names, registration and notes unrestricted.
+- [x] All 70 host tests and 43 shared Android device tests passed. The isolated Compose test on Android 16 verified that a rejected character and invalid paste preserve the cursor between two digits and a subsequent decimal point lands there. Both debug APKs built.
+- [x] Visually check rapid typing on the phone keyboard. Try an asterisk, a plus sign and an extra digit at the length limit. Check slash dates and decimal entry.
+
+## DEF-22 and DEF-23 — Numeric limits and distance labels
+
+- [x] Limit manual edits and paste to two decimal places for amount, price, quantity and both gap readings. Allow seven, six, four and six whole digits respectively. Existing stored values are unchanged.
+- [x] Show whole fuel odometers in History and whole Distance Covered on the dashboard. Keep meaningful gap fractions and existing precision for other dashboard metrics.
+- [x] Passed 71 host tests, 43 shared device tests and one isolated Android UI test covering both gap fields, oversized pastes, extra digits and cursor stability. Debug APKs built.
+- [x] Visually verify History and dashboard labels on the updated app.
+
 ## Deferred
 
 - [ ] DEF-09 Leave Android backup, restore and transfer settings unchanged pending the owner's decision.

@@ -25,7 +25,7 @@ Fuel Garage is intentionally **offline-first** with no accounts, no cloud sync, 
 
 Fuel Garage's core offline-first v1.0 feature set (vehicle management, fuel logging, 3-way fuel calculator, chronology validation, dashboard, history, settings, JSON backup/restore, and CSV export) is implemented in a shared **Kotlin Multiplatform + Compose Multiplatform** codebase supporting both **Android** and **iOS**.
 
-- **iOS Migration & Release Readiness:** [docs/IOS_MIGRATION_PLAN.md](docs/IOS_MIGRATION_PLAN.md)
+- **iOS Migration & Release Readiness:** [docs/IOS_MIGRATION_PLAN.md](docs/ios-migration/IOS_MIGRATION_PLAN.md)
 - **Fuel Garage 2.0 (Post-iOS Roadmap):** [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md)
 - **Product Roadmap:** [ROADMAP.md](ROADMAP.md)
 - **Backup & Restore Format:** [docs/backup-restore.md](docs/backup-restore.md)
