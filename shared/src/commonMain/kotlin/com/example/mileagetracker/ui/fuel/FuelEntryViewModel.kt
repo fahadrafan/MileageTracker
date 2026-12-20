@@ -2,7 +2,7 @@ package com.example.mileagetracker.ui.fuel
 
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.currentTimeMillis
-import com.example.mileagetracker.utils.parseLocalDate
+import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +10,7 @@ import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
 import com.example.mileagetracker.domain.fuel.ValidationType
-import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
+import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.RefuellingGap
@@ -48,7 +48,7 @@ class FuelEntryViewModel(
     val uiState: StateFlow<FuelEntryUiState> = _uiState.asStateFlow()
 
     init {
-        _uiState.value = _uiState.value.copy(refillDateText = formatLocalDate(currentTimeMillis()))
+        _uiState.value = _uiState.value.copy(refillDateText = formatRefuelDateInput(currentTimeMillis()))
     }
 
     fun updateDateText(value: String) {
@@ -60,13 +60,14 @@ class FuelEntryViewModel(
 
     fun setDateMillis(dateMillis: Long) {
         _uiState.value = _uiState.value.copy(
-            refillDateText = formatLocalDate(dateMillis),
+            refillDateText = formatRefuelDateInput(dateMillis),
             dateError = null
         )
     }
 
     fun onDateFocusLost() {
-        formatDateIfNeeded()
+        val date = readRefuelDate(_uiState.value.refillDateText)
+        _uiState.value = _uiState.value.copy(refillDateText = date.text, dateError = date.error)
     }
 
     fun onOdometerFocusLost() {
@@ -75,31 +76,6 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(
             odometerError = error,
             odometerWarning = warning
-        )
-    }
-
-    private fun formatDateIfNeeded() {
-
-        val text = _uiState.value.refillDateText.trim()
-        if (text.isBlank()) return
-
-        val formattedDate = parseLocalDate(text)
-        val compactDate = if (formattedDate == null && text.all { it.isDigit() }) {
-            when (text.length) {
-                6 -> parseLocalDate(text, "ddMMyy")
-                8 -> parseLocalDate(text, "ddMMyyyy")
-                else -> null
-            }
-        } else null
-        val date = formattedDate ?: compactDate
-
-        _uiState.value = _uiState.value.copy(
-            refillDateText = compactDate?.let { formatLocalDate(it) } ?: _uiState.value.refillDateText,
-            dateError = when {
-                date == null -> "Invalid date"
-                isFutureRefuelDate(date, currentTimeMillis()) -> "Future dates are not allowed"
-                else -> null
-            }
         )
     }
 
@@ -284,13 +260,9 @@ class FuelEntryViewModel(
         val state = _uiState.value
         if (saveJob?.isActive == true || state.saveSuccessful) return
 
-        val dateMillis = parseLocalDate(state.refillDateText)
-        val dateError = when {
-            state.refillDateText.isBlank() -> "Please enter a valid date"
-            dateMillis == null -> "Invalid date"
-            isFutureRefuelDate(dateMillis, currentTimeMillis()) -> "Future dates are not allowed"
-            else -> null
-        }
+        val date = readRefuelDate(state.refillDateText)
+        val dateMillis = date.millis
+        val dateError = date.error
         var odometerError: String? = null
         var amountPaidError: String? = null
         var fuelPriceError: String? = null
@@ -339,6 +311,7 @@ class FuelEntryViewModel(
         }
 
         _uiState.value = state.copy(
+            refillDateText = date.text,
             dateError = dateError,
             odometerError = odometerError,
             amountPaidError = amountPaidError,
@@ -529,7 +502,7 @@ class FuelEntryViewModel(
             _uiState.value =
                 _uiState.value.copy(
                     vehicleType = vehicle?.type ?: VehicleType.CAR,
-                    refillDateText = formatLocalDate(entry.dateMillis),
+                    refillDateText = formatRefuelDateInput(entry.dateMillis),
                     odometer = entry.odometerKm.toInt().toString(),
                     amountPaid = entry.amountPaid.toString(),
                     fuelPrice = entry.fuelPrice.toString(),

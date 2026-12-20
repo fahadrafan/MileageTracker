@@ -5,10 +5,27 @@ import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipTone
 import com.example.mileagetracker.utils.MileageRecoveryState
 import com.example.mileagetracker.utils.VehicleStatistics
 
-enum class DashboardTooltipKey {
-    LAST_VERIFIED,
-    AVERAGE_MILEAGE
+internal sealed interface DashboardTooltipKey {
+    data object LastVerified : DashboardTooltipKey
+    data object AverageMileage : DashboardTooltipKey
+    data class FullTank(val entryId: Long) : DashboardTooltipKey
 }
+
+internal data class DashboardTooltipState(
+    val active: DashboardTooltipKey? = null,
+    val reopenNonce: Int = 0
+) {
+    fun toggle(key: DashboardTooltipKey): DashboardTooltipState =
+        if (active == key) copy(active = null) else DashboardTooltipState(key, reopenNonce + 1)
+
+    fun dismiss(key: DashboardTooltipKey): DashboardTooltipState =
+        if (active == key) copy(active = null) else this
+}
+
+internal val fullTankTooltipContent = FGInfoTooltipContent(
+    tone = FGInfoTooltipTone.GREEN,
+    title = "Full Tank fill"
+)
 
 internal fun lastVerifiedTooltipContent(stats: VehicleStatistics): FGInfoTooltipContent =
     when (stats.mileageRecoveryState) {

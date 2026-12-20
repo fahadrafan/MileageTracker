@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.ui.theme.successColors
 import com.example.mileagetracker.utils.formatCurrency
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.formatFuel
@@ -62,15 +63,8 @@ fun HistoryScreen(
     val entriesAscending = remember(entries) {
         entries.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
     }
-    val entryIds = remember(entries) { entries.map(FuelEntry::id).toSet() }
-    val gapsAfterLatest = remember(gaps, entryIds) {
-        gaps.filter { it.rightFuelEntryId == null || it.rightFuelEntryId !in entryIds }
-            .sortedBy(RefuellingGap::id)
-    }
-    val gapsBeforeEntry = remember(gaps, entryIds) {
-        gaps.filter { it.rightFuelEntryId != null && it.rightFuelEntryId in entryIds }
-            .groupBy { it.rightFuelEntryId!! }
-            .mapValues { (_, list) -> list.sortedBy(RefuellingGap::id) }
+    val gapsByRowAbove = remember(entriesAscending, gaps) {
+        historyGapsByRowAbove(entriesAscending, gaps)
     }
 
     val entryNumbers = remember(entries) {
@@ -219,9 +213,9 @@ fun HistoryScreen(
     gapToDelete?.let { gap ->
         AlertDialog(
             onDismissRequest = { gapToDelete = null },
-            title = { Text("Remove Refuelling Gap?") },
+            title = { Text("Remove refuelling gap?") },
             text = {
-                Text("Confirm that the missing refuelling data has been recovered or this marker was added by mistake. Mileage calculations will recalculate automatically.")
+                Text("Remove this gap only if you've added the missing entries or recorded it by mistake. Mileage will update automatically.")
             },
             confirmButton = {
                 TextButton(
@@ -307,24 +301,6 @@ fun HistoryScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(gaps, key = { "gap-${it.id}" }) { gap ->
-                    RefuellingGapCard(
-                        gap = gap,
-                        distanceUnit = distanceUnit,
-                        onEditClick = {
-                            gapToEdit = gap
-                            showGapDialog = true
-                        },
-                        onDeleteClick = { gapToDelete = gap }
-                    )
-                }
-
-                item {
-                    Spacer(
-                        modifier = Modifier.height(4.dp)
-                    )
-                }
-
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth()
@@ -364,6 +340,18 @@ fun HistoryScreen(
                         }
                     }
                 }
+
+                items(gaps, key = { "gap-${it.id}" }) { gap ->
+                    RefuellingGapCard(
+                        gap = gap,
+                        distanceUnit = distanceUnit,
+                        onEditClick = {
+                            gapToEdit = gap
+                            showGapDialog = true
+                        },
+                        onDeleteClick = { gapToDelete = gap }
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -372,7 +360,7 @@ fun HistoryScreen(
                     .padding(padding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(gapsAfterLatest, key = { "gap-after-${it.id}" }) { gap ->
+                items(gapsByRowAbove[null].orEmpty(), key = { "gap-after-${it.id}" }) { gap ->
                     RefuellingGapCard(
                         gap = gap,
                         distanceUnit = distanceUnit,
@@ -416,7 +404,7 @@ fun HistoryScreen(
                             )
                         }
                         items(
-                            items = gapsBeforeEntry[entry.id].orEmpty(),
+                            items = gapsByRowAbove[entry.id].orEmpty(),
                             key = { gap -> "gap-before-${entry.id}-${gap.id}" }
                         ) { gap ->
                             RefuellingGapCard(
@@ -476,9 +464,18 @@ private fun FuelEntryCard(
                         )
 
                         if (entry.fullTank) {
+                            val success = MaterialTheme.colorScheme.successColors
                             AssistChip(
                                 onClick = {},
                                 enabled = false,
+                                colors = AssistChipDefaults.assistChipColors(
+                                    disabledContainerColor = success.container,
+                                    disabledLabelColor = success.accent
+                                ),
+                                border = AssistChipDefaults.assistChipBorder(
+                                    enabled = false,
+                                    disabledBorderColor = success.border
+                                ),
                                 label = {
                                     Text(
                                         text = "FULL TANK",
@@ -611,7 +608,7 @@ private fun RefuellingGapCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Refuelling Gap",
+                        text = "Refuelling Gap Recorded",
                         style = MaterialTheme.typography.titleMedium
                     )
                     gap.reason?.let { reason ->

@@ -1,7 +1,5 @@
 package com.example.mileagetracker.ui.fuel
 
-import com.example.mileagetracker.utils.currentTimeMillis
-import com.example.mileagetracker.utils.pickerDateToLocalMillis
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,18 +14,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.SelectableDates
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.domain.model.RefuellingGapReason
+import com.example.mileagetracker.ui.components.fields.RefuelDateField
 import com.example.mileagetracker.ui.components.fields.FGDropdownField
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.components.screen.FGScreen
@@ -58,8 +49,6 @@ fun FuelEntryScreen(
 
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    var showDatePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(currency) {
         viewModel.setCurrency(currency)
@@ -156,43 +145,6 @@ fun FuelEntryScreen(
         )
     }
 
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                    val localStart = pickerDateToLocalMillis(utcTimeMillis) ?: return false
-                    return localStart <= currentTimeMillis()
-                }
-            }
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis
-                            ?.let(::pickerDateToLocalMillis)
-                            ?.let(viewModel::setDateMillis)
-                        showDatePicker = false
-                    }
-                ) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showDatePicker = false
-                    }
-                ) {
-                    Text("Cancel")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
     Scaffold(
         topBar = {
             FGTopBar(
@@ -209,39 +161,14 @@ fun FuelEntryScreen(
             FGSectionHeader(
                 title = "Refuel Details"
             )
-            FGOutlinedTextField(
+            RefuelDateField(
+                label = "Refill Date",
                 value = uiState.refillDateText,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                onValueChange = { viewModel.updateDateText(it) },
-                isError = uiState.dateError != null,
-                label = { Text("Refill Date") },
-                trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            showDatePicker = true
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DateRange,
-                            contentDescription = "Select Date"
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged {
-                        if (!it.isFocused) {
-                            viewModel.onDateFocusLost()
-                        }
-                    }
+                error = uiState.dateError,
+                onValueChange = viewModel::updateDateText,
+                onFocusLost = viewModel::onDateFocusLost,
+                onPicked = viewModel::setDateMillis
             )
-            uiState.dateError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
 
             var isOdometerFocused by remember { mutableStateOf(false) }
 
@@ -472,6 +399,7 @@ fun FuelEntryScreen(
 
                 if (uiState.hasRefuellingGap) {
                     FGDropdownField(
+                        resetScrollOnSelection = true,
                         value = uiState.gapReason?.label() ?: "No reason selected",
                         expanded = reasonExpanded,
                         onExpandedChange = { reasonExpanded = it },

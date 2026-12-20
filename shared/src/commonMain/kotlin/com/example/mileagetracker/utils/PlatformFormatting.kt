@@ -11,5 +11,7 @@ internal fun pickerUtcEpochDay(utcMillis: Long): Long = utcMillis.floorDiv(MILLI
 
 internal fun pickerDateToLocalMillis(utcMillis: Long): Long? = localStartOfDay(pickerUtcEpochDay(utcMillis))
 
+// Material represents a calendar day at UTC midnight, regardless of the device zone.
+internal expect fun localDateToPickerMillis(localMillis: Long): Long
 internal expect fun localStartOfDay(epochDay: Long): Long?
 internal expect fun formatDecimal(value: Double, digits: Int, forInput: Boolean = false): String

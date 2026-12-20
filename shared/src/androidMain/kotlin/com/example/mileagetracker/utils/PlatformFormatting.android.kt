@@ -1,5 +1,6 @@
 package com.example.mileagetracker.utils
 
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -18,8 +19,13 @@ internal actual fun formatLocalDate(millis: Long, pattern: String): String =
 
 internal actual fun parseLocalDate(text: String, pattern: String): Long? =
     runCatching {
-        SimpleDateFormat(pattern, Locale.getDefault()).apply { isLenient = false }.parse(text)?.time
+        val position = ParsePosition(0)
+        SimpleDateFormat(pattern, Locale.getDefault()).apply { isLenient = false }
+            .parse(text, position)?.takeIf { position.index == text.length }?.time
     }.getOrNull()
+
+internal actual fun localDateToPickerMillis(localMillis: Long): Long =
+    Instant.ofEpochMilli(localMillis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() * MILLIS_PER_DAY
 
 internal actual fun localStartOfDay(epochDay: Long): Long? {
     val day = LocalDate.ofEpochDay(epochDay)

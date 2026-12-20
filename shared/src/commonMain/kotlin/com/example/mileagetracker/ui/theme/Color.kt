@@ -1,6 +1,8 @@
 package com.example.mileagetracker.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 /* -------------------------------------------------------
    Fuel Garage Brand Colors
@@ -45,3 +47,13 @@ val FGOnBackgroundDark = Color(0xFFF5F5F5)
 val FGOnSurfaceDark = Color(0xFFF5F5F5)
 
 val FGTextSecondaryDark = Color(0xFFCFCFCF)
+
+internal class FGSuccessColors(val accent: Color, val container: Color) {
+    val border = accent.copy(alpha = 0.45f)
+}
+
+private val successLight = FGSuccessColors(FGSuccess, Color(0xFFF0FDF4))
+private val successDark = FGSuccessColors(Color(0xFF66BB6A), Color(0xFF192B1D))
+
+internal val ColorScheme.successColors: FGSuccessColors
+    get() = if (surface.luminance() < 0.5f) successDark else successLight

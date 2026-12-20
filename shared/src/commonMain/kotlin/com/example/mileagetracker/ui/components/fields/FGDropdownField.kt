@@ -3,6 +3,7 @@ package com.example.mileagetracker.ui.components.fields
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -13,6 +14,7 @@ fun FGDropdownField(
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     label: @Composable (() -> Unit)? = null,
+    resetScrollOnSelection: Boolean = false,
     content: @Composable ExposedDropdownMenuBoxScope.() -> Unit
 ) {
 
@@ -23,21 +25,24 @@ fun FGDropdownField(
         }
     ) {
 
-        FGOutlinedTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
-            modifier = modifier
-                .menuAnchor()
-                .fillMaxWidth(),
-            singleLine = true,
-            label = label,
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(
-                    expanded = expanded
-                )
-            }
-        )
+        // Start a new selection at the first character, then let the user scroll freely.
+        key(if (resetScrollOnSelection) value else null) {
+            FGOutlinedTextField(
+                value = value,
+                onValueChange = {},
+                readOnly = true,
+                modifier = modifier
+                    .menuAnchor()
+                    .fillMaxWidth(),
+                singleLine = true,
+                label = label,
+                trailingIcon = {
+                    ExposedDropdownMenuDefaults.TrailingIcon(
+                        expanded = expanded
+                    )
+                }
+            )
+        }
 
         content()
     }

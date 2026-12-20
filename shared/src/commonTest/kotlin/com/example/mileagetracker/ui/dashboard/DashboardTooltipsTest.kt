@@ -13,6 +13,41 @@ import kotlin.test.assertNull
 class DashboardTooltipsTest {
 
     @Test
+    fun fullTankUsesGreenTitleOnlyBubble() {
+        assertEquals(FGInfoTooltipTone.GREEN, fullTankTooltipContent.tone)
+        assertEquals("Full Tank fill", fullTankTooltipContent.title)
+        assertEquals("", fullTankTooltipContent.message)
+    }
+
+    @Test
+    fun switchingBetweenStatsAndFullTankRowsKeepsOnlyTheLatestTooltip() {
+        val first = DashboardTooltipKey.FullTank(1)
+        val second = DashboardTooltipKey.FullTank(2)
+        val average = DashboardTooltipKey.AverageMileage
+        val verified = DashboardTooltipKey.LastVerified
+        var state = DashboardTooltipState()
+        assertNull(state.active)
+        for (key in listOf(average, first, second, verified, first)) {
+            val previous = state.active
+            state = state.toggle(key)
+            if (previous != null) state = state.dismiss(previous)
+            assertEquals(key, state.active)
+        }
+        assertNull(state.dismiss(first).active)
+    }
+
+    @Test
+    fun tappingSameBadgeClosesItAndReopeningRestartsTimeout() {
+        val badge = DashboardTooltipKey.FullTank(7)
+        val opened = DashboardTooltipState().toggle(badge)
+        val closed = opened.toggle(badge)
+        assertNull(closed.active)
+        val reopened = closed.toggle(badge)
+        assertEquals(badge, reopened.active)
+        assertEquals(opened.reopenNonce + 1, reopened.reopenNonce)
+    }
+
+    @Test
     fun lastVerifiedTooltipMatchesAllFourStates() {
         val awaitingBaseline = lastVerifiedTooltipContent(
             VehicleStatistics(mileageRecoveryState = MileageRecoveryState.GAP_AWAITING_BASELINE)
