@@ -8,7 +8,10 @@ import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
 import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.GapBounds
+import com.example.mileagetracker.domain.fuel.GapNeighbours
 import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.fuel.checkGapAnchorEdit
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementReview
@@ -78,9 +81,21 @@ class RefuellingGapMutationService(
                     .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
                 val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
                 val gapsToPlace = when {
+                    activeGaps.isEmpty() -> emptyList()
                     currentEntries.isEmpty() -> activeGaps
-                    existingIndex >= 0 && existingIndex != proposedIndex -> activeGaps.filter { it.references(entry.id) }
-                    else -> emptyList()
+                    existingIndex == proposedIndex -> {
+                        val neighbours = GapNeighbours(currentEntries)
+                        checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
+                        emptyList()
+                    }
+                    else -> {
+                        val before = GapNeighbours(currentEntries)
+                        val proposed = GapNeighbours(proposedEntries)
+                        activeGaps.filter { gap ->
+                            (existingIndex >= 0 && gap.references(entry.id)) ||
+                                proposed.newlyExcludes(gap, before)
+                        }
+                    }
                 }
                 val review = GapPlacementReview(gapsToPlace, proposedEntries)
                 if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)
@@ -102,7 +117,7 @@ class RefuellingGapMutationService(
 
                 for (gap in gapsToPlace) {
                     val placement = checkNotNull(selection).placementsByGapId.getValue(gap.id)
-                    val source = gapBeforeEntry?.takeIf { it.id == gap.id } ?: gap
+                    val source = gapBeforeEntry?.takeIf { it.id == gap.id }?.withSavedDetails(gap) ?: gap
                     require(source.vehicleId == entry.vehicleId) { "A gap cannot change vehicles." }
                     val placed = source.at(
                         GapPlacement(
@@ -111,7 +126,7 @@ class RefuellingGapMutationService(
                         ),
                         association = gap.associatedFuelEntryId
                     )
-                    validate(placed, placementChanged = true)
+                    validate(placed, gap)
                     gapDao.update(placed.toEntity())
                 }
                 gapBeforeEntry?.takeUnless { draft -> gapsToPlace.any { it.id == draft.id } }?.let { gap ->
@@ -121,8 +136,8 @@ class RefuellingGapMutationService(
                         val savedEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId)
                         savedEntries.getOrNull(savedEntries.indexOfFirst { it.id == entryId } - 1)?.id
                     }
-                    val placed = gap.at(GapPlacement(leftEntryId, entryId), association = entryId)
-                    validate(placed, placementChanged = original == null)
+                    val placed = gap.withSavedDetails(original).at(GapPlacement(leftEntryId, entryId), association = entryId)
+                    validate(placed, original)
                     if (placed.id == 0L) gapDao.insert(placed.toEntity())
                     else gapDao.update(placed.toEntity())
                 }
@@ -133,7 +148,7 @@ class RefuellingGapMutationService(
 
     suspend fun add(gap: RefuellingGap): Long = database.useWriterConnection { writer ->
         writer.immediateTransaction {
-            validate(gap, placementChanged = true)
+            validate(gap)
             gapDao.insert(gap.toEntity())
         }
     }
@@ -142,11 +157,7 @@ class RefuellingGapMutationService(
         writer.immediateTransaction {
             val existing = requireNotNull(gapDao.getById(gap.id)) { "Refuelling gap not found." }
             require(existing.vehicleId == gap.vehicleId) { "A refuelling gap cannot change vehicles." }
-            validate(
-                gap,
-                placementChanged = existing.leftFuelEntryId != gap.leftFuelEntryId ||
-                    existing.rightFuelEntryId != gap.rightFuelEntryId
-            )
+            validate(gap, existing.toDomain())
             gapDao.update(gap.toEntity())
         }
     }
@@ -213,7 +224,14 @@ class RefuellingGapMutationService(
     private fun GapPlacementReview.accepts(selection: GapPlacementSelection?): Boolean =
         selection?.review == this &&
             selection.placementsByGapId.keys == gaps.map { it.id }.toSet() &&
-            selection.placementsByGapId.values.all { it in placements }
+            selection.placementsByGapId.values.all { it in placements } &&
+            gaps.all { gap ->
+                val placement = selection.placementsByGapId.getValue(gap.id)
+                GapBounds(
+                    entries.firstOrNull { it.id == placement.leftEntryId },
+                    entries.firstOrNull { it.id == placement.rightEntryId }
+                ).validate(gap.dateMillis, gap.startOdometerKm, gap.endOdometerKm).first == null
+            }
 
     private fun RefuellingGap.references(entryId: Long): Boolean =
         leftFuelEntryId == entryId || rightFuelEntryId == entryId || associatedFuelEntryId == entryId
@@ -224,24 +242,34 @@ class RefuellingGapMutationService(
         associatedFuelEntryId = association?.takeIf { it == placement.rightEntryId }
     )
 
-    private suspend fun validate(gap: RefuellingGap, placementChanged: Boolean) {
+    // Only History edits these details. Fuel edits supply the reason and notes.
+    private fun RefuellingGap.withSavedDetails(saved: RefuellingGap?): RefuellingGap =
+        if (saved == null) this else copy(
+            dateMillis = saved.dateMillis,
+            startOdometerKm = saved.startOdometerKm,
+            endOdometerKm = saved.endOdometerKm
+        )
+
+    private suspend fun validate(gap: RefuellingGap, previous: RefuellingGap? = null) {
+        val placementChanged = previous == null || previous.leftFuelEntryId != gap.leftFuelEntryId ||
+            previous.rightFuelEntryId != gap.rightFuelEntryId
         require(gap.id >= 0) { "Gap ID must be nonnegative." }
         require(vehicleDao.getVehicleById(gap.vehicleId) != null) { "Vehicle not found." }
-        require(gap.startOdometerKm == null || gap.startOdometerKm.isFinite() && gap.startOdometerKm >= 0.0) {
-            "Start odometer must be finite and nonnegative."
-        }
-        require(gap.endOdometerKm == null || gap.endOdometerKm.isFinite() && gap.endOdometerKm >= 0.0) {
-            "End odometer must be finite and nonnegative."
-        }
-        require(
-            gap.startOdometerKm == null || gap.endOdometerKm == null ||
-                gap.startOdometerKm <= gap.endOdometerKm
-        ) { "Start odometer cannot be greater than end odometer." }
         require(
             gap.associatedFuelEntryId == null || gap.associatedFuelEntryId == gap.rightFuelEntryId
         ) { "An associated gap must be placed immediately before its fuel entry." }
 
         val entries = fuelDao.getEntriesForVehicleChronology(gap.vehicleId)
+        val effective = GapNeighbours(entries.map { it.toDomain() }).resolve(gap)
+        val bounds = GapBounds(
+            entries.firstOrNull { it.id == effective.leftFuelEntryId }?.toDomain(),
+            entries.firstOrNull { it.id == effective.rightFuelEntryId }?.toDomain()
+        )
+        val errors = bounds.validate(
+            gap.dateMillis, gap.startOdometerKm, gap.endOdometerKm,
+            previous = previous?.takeUnless { placementChanged }
+        )
+        require(errors.first == null) { errors.first.orEmpty() }
         if (entries.isEmpty()) {
             require(gap.leftFuelEntryId == null && gap.rightFuelEntryId == null) {
                 "A gap on an empty history cannot reference fuel entries."

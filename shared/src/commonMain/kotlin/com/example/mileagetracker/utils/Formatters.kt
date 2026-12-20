@@ -4,16 +4,24 @@ import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 
-fun formatDistance(
-    value: Double,
-    unit: DistanceUnit
-): String {
+fun formatDistance(value: Double, unit: DistanceUnit): String = distanceLabel(value, unit, 1)
 
-    return if (unit == DistanceUnit.MILES) {
-        "${formatDecimal(value, 1)} mi"
-    } else {
-        "${formatDecimal(value, 1)} km"
+internal fun formatWholeDistance(value: Double, unit: DistanceUnit): String =
+    distanceLabel(value, unit, 0)
+
+internal fun formatGapReading(value: Double, unit: DistanceUnit): String {
+    // Keep genuine fractions visible when they constrain a later fuel edit.
+    val digits = when {
+        value % 1.0 == 0.0 -> 0
+        (value * 10) % 1.0 == 0.0 -> 1
+        else -> 2
     }
+    return distanceLabel(value, unit, digits)
+}
+
+private fun distanceLabel(value: Double, unit: DistanceUnit, digits: Int): String {
+    val suffix = if (unit == DistanceUnit.MILES) "mi" else "km"
+    return "${formatDecimal(value, digits)} $suffix"
 }
 
 fun formatFuel(

@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.dialogs
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +30,11 @@ import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.formatLocalDate
-import com.example.mileagetracker.utils.parseLocalDate
+import com.example.mileagetracker.domain.fuel.GapBounds
+import com.example.mileagetracker.domain.fuel.GapNeighbours
+import com.example.mileagetracker.domain.fuel.GapErrors
+import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
+import com.example.mileagetracker.ui.components.fields.RefuelDateField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,10 +52,20 @@ fun HistoryGapDialog(
         notes: String?
     ) -> Unit
 ) {
-    val placements = remember(entriesAscending) {
-        GapPlacementReview(emptyList(), entriesAscending).placements
-    }
     val entriesById = remember(entriesAscending) { entriesAscending.associateBy(FuelEntry::id) }
+    val storedPlacement = existingGap?.let { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) }
+    val originalPlacement = remember(entriesAscending, existingGap) {
+        existingGap?.let { GapNeighbours(entriesAscending).resolve(it) }
+            ?.let { GapPlacement(it.leftFuelEntryId, it.rightFuelEntryId) }
+    }
+    val placements = remember(entriesAscending, originalPlacement) {
+        val choices = GapPlacementReview(emptyList(), entriesAscending).placements
+        // A retrospective insertion can leave an existing gap spanning non-adjacent anchors.
+        if (originalPlacement != null && originalPlacement !in choices &&
+            listOfNotNull(originalPlacement.leftEntryId, originalPlacement.rightEntryId)
+                .all { it in entriesById }
+        ) choices + originalPlacement else choices
+    }
     val placementLabels = remember(placements, entriesById, distanceUnit) {
         placements.associateWith { placement ->
             val left = placement.leftEntryId?.let(entriesById::get)
@@ -68,30 +82,33 @@ fun HistoryGapDialog(
         }
     }
 
-    val initialPlacement = remember(existingGap, placements) {
-        existingGap?.let { gap ->
-            placements.firstOrNull {
-                it.leftEntryId == gap.leftFuelEntryId && it.rightEntryId == gap.rightFuelEntryId
-            }
-        } ?: placements.lastOrNull() ?: GapPlacement(null, null)
+    var selectedPlacement by remember(existingGap, placements) {
+        mutableStateOf(originalPlacement?.takeIf { it in placements } ?: placements.last())
     }
-
-    var selectedPlacement by remember(existingGap, placements) { mutableStateOf(initialPlacement) }
+    val previous = existingGap?.takeIf { selectedPlacement == originalPlacement }
+    val bounds = remember(entriesById, selectedPlacement) {
+        GapBounds(
+            selectedPlacement.leftEntryId?.let(entriesById::get),
+            selectedPlacement.rightEntryId?.let(entriesById::get)
+        )
+    }
     var placementExpanded by remember { mutableStateOf(false) }
-
-    var dateText by remember(existingGap) {
-        mutableStateOf(existingGap?.dateMillis?.let { formatLocalDate(it) }.orEmpty())
+    val originalDate = remember(existingGap) {
+        existingGap?.dateMillis?.let(::formatRefuelDateInput).orEmpty()
     }
+    var dateText by remember(existingGap) { mutableStateOf(originalDate) }
     var startOdoText by remember(existingGap) {
-        mutableStateOf(existingGap?.startOdometerKm?.let { it.toInt().toString() }.orEmpty())
+        mutableStateOf(existingGap?.startOdometerKm?.toString()?.removeSuffix(".0").orEmpty())
     }
     var endOdoText by remember(existingGap) {
-        mutableStateOf(existingGap?.endOdometerKm?.let { it.toInt().toString() }.orEmpty())
+        mutableStateOf(existingGap?.endOdometerKm?.toString()?.removeSuffix(".0").orEmpty())
     }
     var selectedReason by remember(existingGap) { mutableStateOf(existingGap?.reason) }
     var reasonExpanded by remember { mutableStateOf(false) }
     var notesText by remember(existingGap) { mutableStateOf(existingGap?.notes.orEmpty()) }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var errors by remember(existingGap, selectedPlacement) { mutableStateOf(GapErrors()) }
+
+    fun readInput() = bounds.readInput(dateText, startOdoText, endOdoText, previous, distanceUnit)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -104,6 +121,7 @@ fun HistoryGapDialog(
                 verticalArrangement = Arrangement.spacedBy(FGSpacing.SM)
             ) {
                 FGDropdownField(
+                    resetScrollOnSelection = true,
                     value = placementLabels[selectedPlacement].orEmpty(),
                     expanded = placementExpanded,
                     onExpandedChange = { placementExpanded = it },
@@ -126,6 +144,7 @@ fun HistoryGapDialog(
                 }
 
                 FGDropdownField(
+                    resetScrollOnSelection = true,
                     value = selectedReason?.gapReasonLabel() ?: "No reason selected",
                     expanded = reasonExpanded,
                     onExpandedChange = { reasonExpanded = it },
@@ -154,41 +173,51 @@ fun HistoryGapDialog(
                     }
                 }
 
-                FGOutlinedTextField(
+                RefuelDateField(
+                    label = "Date (optional)",
                     value = dateText,
+                    error = errors.date,
+                    firstDay = bounds.firstDay,
+                    lastDay = bounds.lastDay,
                     onValueChange = {
                         dateText = it
-                        validationError = null
+                        errors = errors.copy(date = null)
                     },
-                    label = { Text("Date (optional, dd-MMM-yy)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    onFocusLost = {
+                        dateText = readInput().date.text
+                    },
+                    onPicked = {
+                        dateText = formatRefuelDateInput(it)
+                        errors = errors.copy(date = null)
+                    }
                 )
 
                 FGOutlinedTextField(
                     value = startOdoText,
+                    isError = errors.start != null,
+                    errorMessage = errors.start,
+                    acceptsInput = FuelInput::gapReading,
                     onValueChange = { input ->
-                        if (input.all(Char::isDigit)) {
-                            startOdoText = input
-                            validationError = null
-                        }
+                        startOdoText = input
+                        errors = errors.copy(start = null, end = null)
                     },
                     label = { Text("Start odometer (optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 FGOutlinedTextField(
                     value = endOdoText,
+                    isError = errors.end != null,
+                    errorMessage = errors.end,
+                    acceptsInput = FuelInput::gapReading,
                     onValueChange = { input ->
-                        if (input.all(Char::isDigit)) {
-                            endOdoText = input
-                            validationError = null
-                        }
+                        endOdoText = input
+                        errors = errors.copy(start = null, end = null)
                     },
                     label = { Text("End odometer (optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -200,33 +229,20 @@ fun HistoryGapDialog(
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                validationError?.let { error ->
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val trimmedDate = dateText.trim()
-                    val parsedDate = if (trimmedDate.isEmpty()) null else {
-                        parseLocalDate(trimmedDate) ?: run {
-                            validationError = "Enter a valid date (e.g. 15-Jun-24) or leave blank."
-                            return@TextButton
-                        }
+                    val input = readInput()
+                    dateText = input.date.text
+                    errors = input.errors
+                    if (errors.first == null) {
+                        val placement = if (selectedPlacement == originalPlacement && storedPlacement != null) {
+                            storedPlacement
+                        } else selectedPlacement
+                        onSave(placement, input.date.millis, input.start, input.end, selectedReason, notesText)
                     }
-                    val startOdo = if (startOdoText.isBlank()) null else startOdoText.toDoubleOrNull()
-                    val endOdo = if (endOdoText.isBlank()) null else endOdoText.toDoubleOrNull()
-                    if (startOdo != null && endOdo != null && startOdo > endOdo) {
-                        validationError = "Start odometer cannot exceed end odometer."
-                        return@TextButton
-                    }
-                    onSave(selectedPlacement, parsedDate, startOdo, endOdo, selectedReason, notesText)
                 }
             ) {
                 Text(if (existingGap == null) "Add Gap" else "Save")

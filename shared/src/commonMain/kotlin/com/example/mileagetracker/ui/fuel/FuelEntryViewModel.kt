@@ -1,16 +1,19 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.currentTimeMillis
-import com.example.mileagetracker.utils.parseLocalDate
+import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.domain.fuel.GapAnchorConflict
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
 import com.example.mileagetracker.domain.fuel.ValidationType
-import com.example.mileagetracker.domain.fuel.isFutureRefuelDate
+import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.RefuellingGap
@@ -48,7 +51,7 @@ class FuelEntryViewModel(
     val uiState: StateFlow<FuelEntryUiState> = _uiState.asStateFlow()
 
     init {
-        _uiState.value = _uiState.value.copy(refillDateText = formatLocalDate(currentTimeMillis()))
+        _uiState.value = _uiState.value.copy(refillDateText = formatRefuelDateInput(currentTimeMillis()))
     }
 
     fun updateDateText(value: String) {
@@ -60,13 +63,14 @@ class FuelEntryViewModel(
 
     fun setDateMillis(dateMillis: Long) {
         _uiState.value = _uiState.value.copy(
-            refillDateText = formatLocalDate(dateMillis),
+            refillDateText = formatRefuelDateInput(dateMillis),
             dateError = null
         )
     }
 
     fun onDateFocusLost() {
-        formatDateIfNeeded()
+        val date = readRefuelDate(_uiState.value.refillDateText)
+        _uiState.value = _uiState.value.copy(refillDateText = date.text)
     }
 
     fun onOdometerFocusLost() {
@@ -75,31 +79,6 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(
             odometerError = error,
             odometerWarning = warning
-        )
-    }
-
-    private fun formatDateIfNeeded() {
-
-        val text = _uiState.value.refillDateText.trim()
-        if (text.isBlank()) return
-
-        val formattedDate = parseLocalDate(text)
-        val compactDate = if (formattedDate == null && text.all { it.isDigit() }) {
-            when (text.length) {
-                6 -> parseLocalDate(text, "ddMMyy")
-                8 -> parseLocalDate(text, "ddMMyyyy")
-                else -> null
-            }
-        } else null
-        val date = formattedDate ?: compactDate
-
-        _uiState.value = _uiState.value.copy(
-            refillDateText = compactDate?.let { formatLocalDate(it) } ?: _uiState.value.refillDateText,
-            dateError = when {
-                date == null -> "Invalid date"
-                isFutureRefuelDate(date, currentTimeMillis()) -> "Future dates are not allowed"
-                else -> null
-            }
         )
     }
 
@@ -113,6 +92,7 @@ class FuelEntryViewModel(
         return null
     }
 
+    internal var distanceUnit = DistanceUnit.KM
     private var activeCurrency: Currency = Currency.INR
 
     fun setCurrency(currency: Currency) {
@@ -194,14 +174,12 @@ class FuelEntryViewModel(
     }
 
     fun updateOdometer(value: String) {
-        if (!isValidOdometerInput(value)) return
-        if (value.length > 6) return
+        if (!FuelInput.odometer(value)) return
         _uiState.value = _uiState.value.copy(odometer = value, odometerError = null)
     }
 
     fun updateAmountPaid(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 7) return
+        if (!FuelInput.amount(value)) return
         _uiState.value = _uiState.value.copy(
             amountPaid = value,
             amountPaidError = null
@@ -212,8 +190,7 @@ class FuelEntryViewModel(
     }
 
     fun updateFuelPrice(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 6) return
+        if (!FuelInput.price(value)) return
         _uiState.value = _uiState.value.copy(
             fuelPrice = value,
             fuelPriceError = null
@@ -224,8 +201,7 @@ class FuelEntryViewModel(
     }
 
     fun updateLitres(value: String) {
-        if (!isValidDecimalInput(value)) return
-        if (value.substringBefore(".").length > 4) return
+        if (!FuelInput.quantity(value)) return
         _uiState.value = _uiState.value.copy(
             fuelQuantity = value,
             fuelQuantityError = null
@@ -284,13 +260,9 @@ class FuelEntryViewModel(
         val state = _uiState.value
         if (saveJob?.isActive == true || state.saveSuccessful) return
 
-        val dateMillis = parseLocalDate(state.refillDateText)
-        val dateError = when {
-            state.refillDateText.isBlank() -> "Please enter a valid date"
-            dateMillis == null -> "Invalid date"
-            isFutureRefuelDate(dateMillis, currentTimeMillis()) -> "Future dates are not allowed"
-            else -> null
-        }
+        val date = readRefuelDate(state.refillDateText)
+        val dateMillis = date.millis
+        val dateError = date.error
         var odometerError: String? = null
         var amountPaidError: String? = null
         var fuelPriceError: String? = null
@@ -339,6 +311,7 @@ class FuelEntryViewModel(
         }
 
         _uiState.value = state.copy(
+            refillDateText = date.text,
             dateError = dateError,
             odometerError = odometerError,
             amountPaidError = amountPaidError,
@@ -419,6 +392,17 @@ class FuelEntryViewModel(
                     return@launch
                 }
             }
+            val removingGap = !state.hasRefuellingGap && existingAssociatedGapId != null
+            if (removingGap && FuelEntryWarningKind.REMOVE_GAP !in confirmedWarnings) {
+                _uiState.value = _uiState.value.copy(
+                    saveWarning = FuelEntryWarning(
+                        kind = FuelEntryWarningKind.REMOVE_GAP,
+                        title = "Remove refuelling gap?",
+                        message = "Removing this gap will recalculate your mileage."
+                    )
+                )
+                return@launch
+            }
             val gapBeforeEntry = if (state.hasRefuellingGap) {
                 RefuellingGap(
                     id = existingAssociatedGapId ?: 0L,
@@ -436,7 +420,7 @@ class FuelEntryViewModel(
                     gapBeforeEntry = gapBeforeEntry,
                     selection = selection,
                     allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                    removeAssociatedGap = !state.hasRefuellingGap && existingAssociatedGapId != null
+                    removeAssociatedGap = removingGap
                 )
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
@@ -463,6 +447,9 @@ class FuelEntryViewModel(
                         )
                     )
                 }
+                return@launch
+            } catch (conflict: GapAnchorConflict) {
+                _uiState.value = _uiState.value.copy(chronologyError = conflict.guidance(distanceUnit))
                 return@launch
             } catch (required: GapPlacementRequired) {
                 _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
@@ -529,7 +516,7 @@ class FuelEntryViewModel(
             _uiState.value =
                 _uiState.value.copy(
                     vehicleType = vehicle?.type ?: VehicleType.CAR,
-                    refillDateText = formatLocalDate(entry.dateMillis),
+                    refillDateText = formatRefuelDateInput(entry.dateMillis),
                     odometer = entry.odometerKm.toInt().toString(),
                     amountPaid = entry.amountPaid.toString(),
                     fuelPrice = entry.fuelPrice.toString(),
@@ -571,14 +558,6 @@ class FuelEntryViewModel(
             FuelField.PRICE -> state.copy(fuelPrice = value)
             FuelField.QUANTITY -> state.copy(fuelQuantity = value)
         }
-    }
-
-    private fun isValidDecimalInput(value: String): Boolean {
-        return value.matches(Regex("^\\d*\\.?\\d*$"))
-    }
-
-    private fun isValidOdometerInput(value: String): Boolean {
-        return value.matches(Regex("^\\d*$"))
     }
 
     fun isEditing(): Boolean {

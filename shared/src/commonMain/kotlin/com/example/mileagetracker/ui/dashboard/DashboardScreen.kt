@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.dashboard
 
+import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.utils.formatLocalDate
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.BorderStroke
@@ -34,12 +35,14 @@ import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipContent
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.utils.formatCurrency
-import com.example.mileagetracker.utils.formatDistance
+import com.example.mileagetracker.utils.formatWholeDistance
 import com.example.mileagetracker.utils.formatFuel
 import com.example.mileagetracker.utils.formatMileage
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog
@@ -107,32 +110,11 @@ fun DashboardScreen(
         mutableStateOf(false)
     }
 
-    var activeTooltipEntryId by remember {
-        mutableStateOf<Long?>(null)
+    var tooltip by remember(uiState.selectedVehicle?.id, stats, uiState.recentEntries) {
+        mutableStateOf(DashboardTooltipState())
     }
-
-    var activeStatTooltip by remember {
-        mutableStateOf<DashboardTooltipKey?>(null)
-    }
-
-    var statTooltipNonce by remember {
-        mutableStateOf(0)
-    }
-
-    LaunchedEffect(activeTooltipEntryId) {
-        if (activeTooltipEntryId != null) {
-            delay(5000)
-            activeTooltipEntryId = null
-        }
-    }
-
-    LaunchedEffect(
-        uiState.selectedVehicle?.id,
-        stats.mileageRecoveryState,
-        stats.hasRefuellingGaps,
-        stats.averageVerifiedMileage
-    ) {
-        activeStatTooltip = null
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        tooltip = DashboardTooltipState()
     }
 
     var showDriveCalculatorDialog by remember {
@@ -325,11 +307,8 @@ fun DashboardScreen(
 
                     FGOutlinedTextField(
                         value = driveCalcOdometer,
-                        onValueChange = { input ->
-                            if (input.matches(Regex("^\\d*$")) && input.length <= 6) {
-                                driveCalcOdometer = input
-                            }
-                        },
+                        acceptsInput = FuelInput::odometer,
+                        onValueChange = { driveCalcOdometer = it },
                         label = { Text("Current Odometer Reading ($unitLabel)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -655,21 +634,10 @@ fun DashboardScreen(
                             distanceUnit
                         ),
                         tooltipContent = averageTooltip,
-                        tooltipExpanded = activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE,
-                        tooltipReopenNonce = statTooltipNonce,
-                        onTooltipToggle = {
-                            if (activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE) {
-                                activeStatTooltip = null
-                            } else {
-                                activeStatTooltip = DashboardTooltipKey.AVERAGE_MILEAGE
-                                statTooltipNonce += 1
-                            }
-                        },
-                        onTooltipDismiss = {
-                            if (activeStatTooltip == DashboardTooltipKey.AVERAGE_MILEAGE) {
-                                activeStatTooltip = null
-                            }
-                        },
+                        tooltipExpanded = tooltip.active == DashboardTooltipKey.AverageMileage,
+                        tooltipReopenNonce = tooltip.reopenNonce,
+                        onTooltipToggle = { tooltip = tooltip.toggle(DashboardTooltipKey.AverageMileage) },
+                        onTooltipDismiss = { tooltip = tooltip.dismiss(DashboardTooltipKey.AverageMileage) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -701,7 +669,7 @@ fun DashboardScreen(
                 ) {
                     StatCard(
                         title = "Distance Covered",
-                        value = formatDistance(
+                        value = formatWholeDistance(
                             stats.totalDistance,
                             distanceUnit
                         ),
@@ -751,21 +719,10 @@ fun DashboardScreen(
                         ),
                         subtitle = stats.lastVerifiedDateMillis?.let { formatLocalDate(it) },
                         tooltipContent = lastVerifiedTooltip,
-                        tooltipExpanded = activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED,
-                        tooltipReopenNonce = statTooltipNonce,
-                        onTooltipToggle = {
-                            if (activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED) {
-                                activeStatTooltip = null
-                            } else {
-                                activeStatTooltip = DashboardTooltipKey.LAST_VERIFIED
-                                statTooltipNonce += 1
-                            }
-                        },
-                        onTooltipDismiss = {
-                            if (activeStatTooltip == DashboardTooltipKey.LAST_VERIFIED) {
-                                activeStatTooltip = null
-                            }
-                        },
+                        tooltipExpanded = tooltip.active == DashboardTooltipKey.LastVerified,
+                        tooltipReopenNonce = tooltip.reopenNonce,
+                        onTooltipToggle = { tooltip = tooltip.toggle(DashboardTooltipKey.LastVerified) },
+                        onTooltipDismiss = { tooltip = tooltip.dismiss(DashboardTooltipKey.LastVerified) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -844,52 +801,14 @@ fun DashboardScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (entry.fullTank) {
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                modifier = Modifier.clickable {
-                                                    activeTooltipEntryId = if (activeTooltipEntryId == entry.id) null else entry.id
-                                                }
-                                            ) {
-                                                Text(
-                                                    text = "F",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
-
-                                            DropdownMenu(
-                                                expanded = (activeTooltipEntryId == entry.id),
-                                                onDismissRequest = { activeTooltipEntryId = null },
-                                                shape = RoundedCornerShape(12.dp),
-                                                containerColor = MaterialTheme.colorScheme.inverseSurface,
-                                                shadowElevation = 6.dp
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    modifier = Modifier
-                                                        .clickable { activeTooltipEntryId = null }
-                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.LocalGasStation,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp),
-                                                        tint = MaterialTheme.colorScheme.inverseOnSurface
-                                                    )
-                                                    Text(
-                                                        text = "Full Tank fill",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.inverseOnSurface
-                                                    )
-                                                }
-                                            }
+                                            val key = DashboardTooltipKey.FullTank(entry.id)
+                                            FullTankBadge(
+                                                entryDate = formatDate(entry.dateMillis),
+                                                expanded = tooltip.active == key,
+                                                reopenNonce = tooltip.reopenNonce,
+                                                onToggle = { tooltip = tooltip.toggle(key) },
+                                                onDismiss = { tooltip = tooltip.dismiss(key) }
+                                            )
                                         }
                                     }
                                     Text(
@@ -923,6 +842,40 @@ fun DashboardScreen(
             showDialog = false
 
             viewModel.clearVehicleSaveSuccessful()
+        }
+    }
+}
+
+@Composable
+fun FullTankBadge(
+    entryDate: String,
+    expanded: Boolean,
+    reopenNonce: Int,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    FGInfoTooltipAnchor(
+        metricLabel = "Refuel on $entryDate",
+        content = fullTankTooltipContent,
+        expanded = expanded,
+        reopenNonce = reopenNonce,
+        onToggle = onToggle,
+        onDismiss = onDismiss
+    ) { trigger ->
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = trigger
+        ) {
+            Text(
+                text = "F",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            )
         }
     }
 }

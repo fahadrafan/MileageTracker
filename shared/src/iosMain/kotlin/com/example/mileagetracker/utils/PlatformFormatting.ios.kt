@@ -10,6 +10,12 @@ internal actual fun formatLocalDate(millis: Long, pattern: String): String =
 internal actual fun parseLocalDate(text: String, pattern: String): Long? =
     formatter(pattern).dateFromString(text)?.epochMillis
 
+internal actual fun localDateToPickerMillis(localMillis: Long): Long {
+    val day = formatLocalDate(localMillis, ISO_LOCAL_DATE_PATTERN)
+    val utc = formatter(ISO_LOCAL_DATE_PATTERN).apply { timeZone = NSTimeZone.timeZoneForSecondsFromGMT(0) }
+    return requireNotNull(utc.dateFromString(day)).epochMillis
+}
+
 internal actual fun localStartOfDay(epochDay: Long): Long? {
     val utcDate = NSDate.dateWithTimeIntervalSince1970(epochDay * (MILLIS_PER_DAY / 1000.0))
     val day = formatter(ISO_LOCAL_DATE_PATTERN).apply {

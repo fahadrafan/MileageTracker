@@ -9,11 +9,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,11 +25,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.example.mileagetracker.ui.theme.FGSuccess
+import com.example.mileagetracker.ui.theme.successColors
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -67,7 +71,7 @@ enum class FGInfoTooltipTone {
 data class FGInfoTooltipContent(
     val tone: FGInfoTooltipTone,
     val title: String,
-    val message: String
+    val message: String = ""
 )
 
 private data class TooltipPlacement(
@@ -83,10 +87,17 @@ fun FGInfoTooltipAnchor(
     reopenNonce: Int,
     onToggle: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    anchor: (@Composable (Modifier) -> Unit)? = null
 ) {
     val accessibilityManager = LocalAccessibilityManager.current
     val palette = tooltipPalette(content.tone)
+
+    // Dropping a scrolled-off anchor must not reopen its tooltip when it returns.
+    val dismissOnRemoval by rememberUpdatedState(if (expanded) onDismiss else null)
+    DisposableEffect(Unit) {
+        onDispose { dismissOnRemoval?.invoke() }
+    }
 
     LaunchedEffect(expanded, reopenNonce, content) {
         if (expanded) {
@@ -105,26 +116,27 @@ fun FGInfoTooltipAnchor(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .padding(start = 4.dp)
-                .size(20.dp)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = if (expanded) "Hide $metricLabel details" else "Show $metricLabel details",
-                    onClick = onToggle
-                )
-                .semantics {
-                    contentDescription = "$metricLabel information, ${content.title}"
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(16.dp)
+        val trigger = Modifier
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "Hide $metricLabel details" else "Show $metricLabel details",
+                onClick = onToggle
             )
+            .semantics { contentDescription = "$metricLabel information, ${content.title}" }
+        if (anchor != null) {
+            anchor(trigger)
+        } else {
+            Box(
+                modifier = Modifier.padding(start = 4.dp).size(20.dp).then(trigger),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         if (expanded) {
@@ -213,7 +225,10 @@ private fun FGInfoTooltipPopup(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 180.dp, max = 280.dp)
+                .then(
+                    if (content.message.isEmpty()) Modifier.widthIn(max = 280.dp).width(IntrinsicSize.Max)
+                    else Modifier.widthIn(min = 180.dp, max = 280.dp)
+                )
                 .graphicsLayer { this.alpha = alpha }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -263,11 +278,13 @@ private fun FGInfoTooltipPopup(
                         )
                     }
 
-                    Text(
-                        text = content.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.bodyText
-                    )
+                    if (content.message.isNotEmpty()) {
+                        Text(
+                            text = content.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.bodyText
+                        )
+                    }
                 }
             }
 
@@ -374,11 +391,11 @@ private fun tooltipPalette(tone: FGInfoTooltipTone): TooltipPalette {
             )
         }
         FGInfoTooltipTone.GREEN -> {
-            val accent = if (isDark) Color(0xFF66BB6A) else FGSuccess
+            val success = colorScheme.successColors
             TooltipPalette(
-                accent = accent,
-                container = if (isDark) Color(0xFF192B1D) else Color(0xFFF0FDF4),
-                border = accent.copy(alpha = 0.45f),
+                accent = success.accent,
+                container = success.container,
+                border = success.border,
                 titleText = colorScheme.onSurface,
                 bodyText = colorScheme.onSurfaceVariant
             )

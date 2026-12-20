@@ -2,13 +2,18 @@ package com.example.mileagetracker.ui.components.dialogs
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,9 +22,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.domain.fuel.GapBounds
 import com.example.mileagetracker.domain.model.GapPlacement
 import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.GapPlacementSelection
@@ -36,6 +44,8 @@ fun GapPlacementDialog(
     onConfirm: (GapPlacementSelection) -> Unit
 ) {
     val selections = remember(review) { mutableStateMapOf<Long, GapPlacement>() }
+    // Only a pending insert has ID 0. A deletion can also leave a single entry.
+    val firstEntryGap = review.gaps.singleOrNull()?.takeIf { review.entries.singleOrNull()?.id == 0L }
     val entriesById = review.entries.associateBy { it.id }
     val readingsById = entriesById.mapValues { (_, entry) -> formatDistance(entry.odometerKm, distanceUnit) }
     val labels = review.placements.associateWith { placement ->
@@ -49,19 +59,56 @@ fun GapPlacementDialog(
         }
     }
     val multipleGaps = review.gaps.size > 1
+    val placementErrors = review.gaps.associate { gap ->
+        val error = selections[gap.id]?.let { placement ->
+            GapBounds(
+                placement.leftEntryId?.let(entriesById::get),
+                placement.rightEntryId?.let(entriesById::get)
+            ).validate(gap.dateMillis, gap.startOdometerKm, gap.endOdometerKm, unit = distanceUnit).first
+        }
+        gap.id to error
+    }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Where are fuel records missing?") },
+        title = {
+            Text(if (firstEntryGap != null) "When did you miss a refuel?" else "Where are fuel records missing?")
+        },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (firstEntryGap != null) {
+                    Text("You previously recorded a refuelling gap. Choose where it belongs.")
+                    firstEntryGap.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    Column(Modifier.selectableGroup()) {
+                        review.placements.forEach { placement ->
+                            val selected = selections[firstEntryGap.id] == placement
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.RadioButton,
+                                        onClick = { selections[firstEntryGap.id] = placement }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(if (placement.leftEntryId == null) "Before this fuel entry" else "After this fuel entry")
+                            }
+                        }
+                    }
+                    placementErrors[firstEntryGap.id]?.let { GapPlacementError(it) }
+                    return@Column
+                }
                 Text("This change affects where fuel records are missing. Mileage calculations skip intervals that cross a gap.")
                 review.gaps.forEachIndexed { index, gap ->
                     var expanded by remember(review, gap.id) { mutableStateOf(false) }
                     gap.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
                     FGDropdownField(
+                        resetScrollOnSelection = true,
                         value = selections[gap.id]?.let(labels::getValue).orEmpty(),
                         expanded = expanded,
                         onExpandedChange = { expanded = it },
@@ -92,15 +139,31 @@ fun GapPlacementDialog(
                             }
                         }
                     }
+                    placementErrors[gap.id]?.let { GapPlacementError(it) }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = selections.size == review.gaps.size,
+                enabled = selections.size == review.gaps.size && placementErrors.values.all { it == null },
                 onClick = { onConfirm(GapPlacementSelection(review, selections.toMap())) }
-            ) { Text(if (multipleGaps) "Keep gaps here" else "Keep gap here") }
+            ) {
+                Text(when {
+                    firstEntryGap != null -> "Confirm"
+                    multipleGaps -> "Keep gaps here"
+                    else -> "Keep gap here"
+                })
+            }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun GapPlacementError(message: String) {
+    Text(
+        text = "This placement conflicts with the gap. $message Choose another placement or edit the gap in History.",
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall
     )
 }

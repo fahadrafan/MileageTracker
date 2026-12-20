@@ -302,7 +302,7 @@ Before major changes:
 
 ## Migration phase closeout
 
-When closing an iOS migration phase, update the [migration checklist](docs/IOS_MIGRATION_PLAN.md#maintaining-the-checklist) in the same change. Check completed items and record the verification evidence. Move unfinished items into the next responsible phase as open checks, merging overlaps with existing items there. Leave a handoff note in the original phase with the reason, any prerequisite, and a link to the destination checklist.
+When closing an iOS migration phase, update the [migration checklist](docs/ios-migration/IOS_MIGRATION_PLAN.md#maintaining-the-checklist) in the same change. Check completed items and record the verification evidence. Move unfinished items into the next responsible phase as open checks, merging overlaps with existing items there. Leave a handoff note in the original phase with the reason, any prerequisite, and a link to the destination checklist.
 
 ## Copilot review suggestions
 

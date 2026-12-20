@@ -1,6 +1,6 @@
 # Fuel Garage — iOS / Kotlin Multiplatform Migration Plan
 
-> **Paused — owner decision (2026-12-11):** This plan is retained as historical and future reference only. Existing iOS implementation is frozen; do not resume migration, new features, signing or distribution without explicit owner approval. Android development is not blocked by any milestone in this plan. See [Android roadmap](FUEL_GARAGE_2.0_ROADMAP.md).
+> **Paused — owner decision (2026-12-11):** This plan is retained as historical and future reference only. Existing iOS implementation is frozen; do not resume migration, new features, signing or distribution without explicit owner approval. Android development is not blocked by any milestone in this plan. See [Android roadmap](../FUEL_GARAGE_2.0_ROADMAP.md).
 
 
 **Status:** Proposed — architecture and sequencing plan only  
@@ -70,9 +70,9 @@ Dependency and plugin versions must be revalidated against the stable KMP/CMP co
 
 | Current file | Migration significance |
 |---|---|
-| `app/build.gradle.kts` | Android-only application module and current dependency declarations |
-| `settings.gradle.kts` | Currently includes only `:app` |
-| `gradle/libs.versions.toml` | Central dependency and plugin versions |
+| `../../app/build.gradle.kts` | Android-only application module and current dependency declarations |
+| `../../settings.gradle.kts` | Currently includes only `:app` |
+| `../../gradle/libs.versions.toml` | Central dependency and plugin versions |
 | `data/entity/Vehicle.kt` | Vehicle persistence model and enums |
 | `data/entity/FuelEntry.kt` | Fuel-entry persistence model and vehicle foreign key |
 | `data/database/FuelGarageDatabase.kt` | Room database; schema version 3 |
@@ -249,7 +249,7 @@ Tasks:
 The pre-KMP Android baseline is [`286c06b`](https://github.com/fahadrafan/MileageTracker/commit/286c06b7073336d1fb205ed1463a71d695169719), the parent of the first KMP commit. GitHub `main` was at [`d7bbd89`](https://github.com/fahadrafan/MileageTracker/commit/d7bbd89e2fd116c14d0760a5f2563e8a3500ade9) when checked on December 3, 2026.
 
 - Git history contains database declarations for versions 1, 2 and 3, and an exported Room schema for version 3. GitHub lists no releases. Installed builds and releases distributed elsewhere remain unverified.
-- The [version 1 backup fixture](../shared/src/persistenceTest/kotlin/com/example/mileagetracker/data/database/BackupPersistenceTest.kt) covers a vehicle, a fuel entry and all four settings. The serializer and restore engine use the same schema.
+- The [version 1 backup fixture](../../shared/src/persistenceTest/kotlin/com/example/mileagetracker/data/database/BackupPersistenceTest.kt) covers a vehicle, a fuel entry and all four settings. The serializer and restore engine use the same schema.
 - Android settings store enum names. `theme_mode` accepts `SYSTEM`, `LIGHT`, and `DARK`. `distance_unit` accepts `KM` and `MILES`. `fuel_unit` accepts `LITRES` and `GALLONS`. `currency` accepts `INR`, `USD`, `EUR`, `GBP`, `JPY`, `CNY`, `AUD`, `CAD`, `SGD`, `AED`, and `CHF`.
 - Existing [Android prototypes](../UIPrototypeImages/) are visual references. Phase 1 tracks the separate light and dark screenshot set for the running app.
 - The Xcode target uses bundle identifier `com.example.mileagetracker.ios`, display name Fuel Garage, and minimum iOS version 17.2. Release signing ownership still needs confirmation.
@@ -349,7 +349,7 @@ Tasks:
 - [x] Make the iOS simulator build a required check for shared/iOS-affecting changes.
 - [x] Document exact local setup commands for Android Studio, Xcode and Gradle.
 
-**Phase 5 update:** GitHub lists `ios` from GitHub Actions as a required check on `main`. [Phase 5 validation](ios-migration-phase-5/README.md#required-ios-build) records the effective rule and the open failure-case check.
+**Phase 5 update:** GitHub lists `ios` from GitHub Actions as a required check on `main`. [Phase 5 validation](README.md#required-ios-build) records the effective rule and the open failure-case check.
 
 **Deliverables:**
 - Buildable KMP/CMP skeleton.
@@ -455,7 +455,7 @@ The shared restore engine validates IDs and vehicle references before writing. V
 
 **Open verification**
 
-- Android and iOS retained the test vehicle, fuel entry, and preferences after relaunching the full app in [Phase 5](ios-migration-phase-5/README.md#simulator-validation).
+- Android and iOS retained the test vehicle, fuel entry, and preferences after relaunching the full app in [Phase 5](README.md#simulator-validation).
 - The shared version 1 fixture round-trips on both platforms. Phase 6 implemented the iOS picker and [handed off actual file exchange](#phase-6-handoff-to-phase-7) to [Phase 7](#cross-platform-data-compatibility), which covers both directions on emulators or simulators and physical devices.
 - The Android upgrade tests cover known historical layouts. The record of distributed or installed versions is still open in Phase 0, and the existing-installation upgrade run is tracked in Phase 7.
 
@@ -490,11 +490,11 @@ Tasks:
 
 **Work carried into Phase 5**
 
-- The [Phase 5 audit](ios-migration-phase-5/README.md) records source classification, platform imports, dependency compatibility and the light/dark Android captures.
+- The [Phase 5 audit](README.md) records source classification, platform imports, dependency compatibility and the light/dark Android captures.
 - Dashboard cost-per-kilometre and History renumbering have regression coverage. Manual CRUD and restart checks are recorded in the Phase 5 validation notes.
 - The `ios` job is required on `main`. Observing a failing PR check remains open.
 
-The [existing prototypes](../UIPrototypeImages/) and [light/dark Android captures](ios-migration-phase-5/README.md#android-visual-baseline) document the original design. Both production hosts now open the shared theme, navigation and screens. Settings shows the backup controls where the host supplies a document and share adapter. There is no existing About destination to migrate.
+The [existing prototypes](../UIPrototypeImages/) and [light/dark Android captures](README.md#android-visual-baseline) document the original design. Both production hosts now open the shared theme, navigation and screens. Settings shows the backup controls where the host supplies a document and share adapter. There is no existing About destination to migrate.
 
 **Visual parity acceptance:**
 - Same information hierarchy, card layouts, typography intent, colour tokens, spacing and iconography.
@@ -541,7 +541,7 @@ The [existing prototypes](../UIPrototypeImages/) and [light/dark Android capture
 - `:shared:iosSimulatorArm64Test` passed all 41 tests. The new tests verify a JSON backup with 6,000 fuel entries, preserve existing data on malformed JSON and unsupported versions, and check CSV escaping, local dates, and numeric output across preference changes.
 - The Xcode simulator build (`xcodebuild ... -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build`) succeeded with the icon, launch configuration, iOS 17.2 deployment target, and orientation settings in the built app. Fuel Garage launched on the iPhone 17e simulator and its import picker displayed the local Fuel Garage folder.
 - Android debug builds and tests passed: `:app:testDebugUnitTest` (1/1), `:shared:testAndroidHostTest` (29/29), `:app:connectedDebugAndroidTest` (2/2 on `Medium_Phone_API_37.0`), and `:shared:connectedAndroidDeviceTest` (14/14 on `Medium_Phone_API_37.0`).
-- Verified zero `android.*` / `java.*` imports in `shared/src/commonMain`, `shared/src/iosMain`, and `iosApp`, and zero `com.google.android` or `-android` artifacts in `:shared`'s `iosArm64CompileKlibraries` dependency graph.
+- Verified zero `android.*` / `java.*` imports in `../../shared/src/commonMain`, `shared/src/iosMain`, and `iosApp`, and zero `com.google.android` or `-android` artifacts in `:shared`'s `iosArm64CompileKlibraries` dependency graph.
 
 #### Phase 6 handoff to Phase 7
 
@@ -688,7 +688,7 @@ Each PR must state:
 
 ### Copilot review suggestions
 
-Assess each Copilot suggestion against the original product requirements. Explain the proposed change, which platforms and workflows it affects, and whether it changes any requirement. Ask the project owner for explicit approval before editing, even when the suggestion preserves the requirements or the owner initially asks to address the comments. Implement only the approved items. [Project-wide Copilot review workflow](../AGENTS.md#copilot-review-suggestions)
+Assess each Copilot suggestion against the original product requirements. Explain the proposed change, which platforms and workflows it affects, and whether it changes any requirement. Ask the project owner for explicit approval before editing, even when the suggestion preserves the requirements or the owner initially asks to address the comments. Implement only the approved items. [Project-wide Copilot review workflow](../../AGENTS.md#copilot-review-suggestions)
 
 ---
 
@@ -952,7 +952,7 @@ Run the common tests on the iPhone simulator with `./gradlew :shared:iosSimulato
 
 The debug activity displays the shared Fuel Garage introduction. The ordinary Android launcher opens the vehicle tracker.
 
-The app targets iOS 17.2 or later. On a Mac with Xcode and an iOS simulator runtime installed, open `iosApp/FuelGarage.xcodeproj`, select the FuelGarage scheme and an iPhone simulator, and press Run. The target builds the Kotlin framework through Gradle before compiling the Swift host. The first build needs internet access to resolve Gradle and Kotlin/Native dependencies. To build the Apple Silicon simulator target from the repository root:
+The app targets iOS 17.2 or later. On a Mac with Xcode and an iOS simulator runtime installed, open `../../iosApp/FuelGarage.xcodeproj`, select the FuelGarage scheme and an iPhone simulator, and press Run. The target builds the Kotlin framework through Gradle before compiling the Swift host. The first build needs internet access to resolve Gradle and Kotlin/Native dependencies. To build the Apple Silicon simulator target from the repository root:
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
