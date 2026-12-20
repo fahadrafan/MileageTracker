@@ -40,6 +40,90 @@ import kotlinx.coroutines.runBlocking
 
 class FuelGarageDatabaseTest {
     @Test
+    fun januaryInsertReviewsOnlyConflictingGapsAndCommitsTheChosenPlacementAtomically() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val vehicles = database.vehicleDao()
+                val service = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                fun day(date: String) = requireNotNull(parseLocalDate(date, ISO_LOCAL_DATE_PATTERN))
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                val first = entry(1, 1000.0).copy(dateMillis = day("2026-01-01"))
+                fuel.insert(first)
+                val after = RefuellingGap(id = 1, vehicleId = 5, leftFuelEntryId = 1,
+                    dateMillis = day("2026-01-20"), startOdometerKm = 1600.0, notes = "Keep me")
+                val second = after.copy(id = 2, dateMillis = null, startOdometerKm = null, endOdometerKm = 1700.0)
+                val compatible = after.copy(id = 3, dateMillis = day("2026-01-10"), startOdometerKm = 1500.0)
+                for (gap in listOf(after, second, compatible)) service.add(gap.toDomain())
+                val draft = entry(0, 1500.0).copy(dateMillis = day("2026-01-10")).toDomain()
+                val review = assertFailsWith<GapPlacementRequired> { service.saveFuelEntry(draft) }.review
+                assertEquals(setOf(1L, 2L), review.gaps.map { it.id }.toSet())
+                val valid = GapPlacementSelection(review, mapOf(1L to GapPlacement(0, null), 2L to GapPlacement(0, null)))
+                val invalid = valid.copy(placementsByGapId = valid.placementsByGapId + (2L to GapPlacement(1, 0)))
+                assertFailsWith<GapPlacementRequired> { service.saveFuelEntry(draft, selection = invalid) }
+                assertEquals(listOf(first), fuel.getEntriesForVehicleChronology(5))
+                assertEquals(after, gaps.getById(1))
+                assertEquals(second, gaps.getById(2))
+                val id = service.saveFuelEntry(draft, selection = valid)
+                assertEquals(after.copy(leftFuelEntryId = id), gaps.getById(1))
+                assertEquals(second.copy(leftFuelEntryId = id), gaps.getById(2))
+                assertEquals(compatible, gaps.getById(3))
+                assertEquals(2, fuel.getEntriesForVehicleChronology(5).size)
+            }
+        }
+    }
+
+    @Test
+    fun beforeFirstGapStillNeedsReviewAfterAcceptingRetrospectiveWarning() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val vehicles = database.vehicleDao()
+                val service = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(1, 2000.0))
+                val before = RefuellingGap(id = 1, vehicleId = 5, rightFuelEntryId = 1, endOdometerKm = 1200.0)
+                service.add(before.toDomain())
+                val draft = entry(0, 1500.0).toDomain()
+                assertFailsWith<FuelChronologyReviewRequired> { service.saveFuelEntry(draft) }
+                val review = assertFailsWith<GapPlacementRequired> {
+                    service.saveFuelEntry(draft, allowRetrospectiveInsert = true)
+                }.review
+                val choice = GapPlacementSelection(review, mapOf(1L to GapPlacement(null, 0)))
+                val id = service.saveFuelEntry(draft, selection = choice, allowRetrospectiveInsert = true)
+                assertEquals(before.copy(rightFuelEntryId = id), gaps.getById(1))
+            }
+        }
+    }
+
+    @Test
+    fun movingAnUnrelatedEntryIntoAnImplicitIntervalRequiresReview() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val fuel = database.fuelEntryDao()
+                val gaps = database.refuellingGapDao()
+                val vehicles = database.vehicleDao()
+                val service = RefuellingGapMutationService(database, gaps, fuel, vehicles)
+                vehicles.insert(Vehicle(id = 5, name = "Car", type = VehicleType.CAR))
+                fuel.insert(entry(1, 1000.0))
+                val gap = RefuellingGap(id = 1, vehicleId = 5, leftFuelEntryId = 1, startOdometerKm = 1600.0)
+                service.add(gap.toDomain())
+                val upperId = service.saveFuelEntry(entry(0, 2000.0).toDomain())
+                val id = service.saveFuelEntry(entry(0, 3000.0).toDomain())
+                val moved = entry(id, 1500.0).toDomain()
+                val review = assertFailsWith<GapPlacementRequired> { service.saveFuelEntry(moved) }.review
+                assertEquals(listOf(gap.toDomain()), review.gaps)
+                assertEquals(3000.0, fuel.getEntryById(id)?.odometerKm)
+                val choice = GapPlacementSelection(review, mapOf(1L to GapPlacement(id, upperId)))
+                service.saveFuelEntry(moved, selection = choice)
+                assertEquals(gap.copy(leftFuelEntryId = id, rightFuelEntryId = upperId), gaps.getById(1))
+            }
+        }
+    }
+
+    @Test
     fun inPlaceAnchorEditsRespectHistoryAndAttachedDetailsBeforeAnyWrite() = runBlocking {
         withTestDatabaseFile { file ->
             file.open().useDatabase { database ->

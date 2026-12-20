@@ -80,14 +80,22 @@ class RefuellingGapMutationService(
                 val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
                     .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
                 val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
-                if (existingIndex >= 0 && existingIndex == proposedIndex) {
-                    val neighbours = GapNeighbours(currentEntries)
-                    checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
-                }
                 val gapsToPlace = when {
+                    activeGaps.isEmpty() -> emptyList()
                     currentEntries.isEmpty() -> activeGaps
-                    existingIndex >= 0 && existingIndex != proposedIndex -> activeGaps.filter { it.references(entry.id) }
-                    else -> emptyList()
+                    existingIndex == proposedIndex -> {
+                        val neighbours = GapNeighbours(currentEntries)
+                        checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
+                        emptyList()
+                    }
+                    else -> {
+                        val before = GapNeighbours(currentEntries)
+                        val proposed = GapNeighbours(proposedEntries)
+                        activeGaps.filter { gap ->
+                            (existingIndex >= 0 && gap.references(entry.id)) ||
+                                proposed.newlyExcludes(gap, before)
+                        }
+                    }
                 }
                 val review = GapPlacementReview(gapsToPlace, proposedEntries)
                 if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)

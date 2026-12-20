@@ -11,13 +11,39 @@ import kotlin.math.floor
 
 /** Resolve one-sided markers against today's odometer order without rewriting their placement. */
 internal class GapNeighbours(entries: List<FuelEntry>) {
-    private val previous = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i - 1)?.id }.toMap()
-    private val next = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i + 1)?.id }.toMap()
+    private val previous = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i - 1) }.toMap()
+    private val next = entries.mapIndexed { i, entry -> entry.id to entries.getOrNull(i + 1) }.toMap()
 
     fun resolve(gap: RefuellingGap): RefuellingGap = when {
-        gap.leftFuelEntryId == null -> gap.copy(leftFuelEntryId = previous[gap.rightFuelEntryId])
-        gap.rightFuelEntryId == null -> gap.copy(rightFuelEntryId = next[gap.leftFuelEntryId])
+        gap.leftFuelEntryId == null -> gap.copy(leftFuelEntryId = previous[gap.rightFuelEntryId]?.id)
+        gap.rightFuelEntryId == null -> gap.copy(rightFuelEntryId = next[gap.leftFuelEntryId]?.id)
         else -> gap
+    }
+
+    /** Only review details newly excluded by a change to the implicit side of a gap. */
+    fun newlyExcludes(gap: RefuellingGap, before: GapNeighbours): Boolean {
+        val lower = gap.leftFuelEntryId == null
+        if (!lower && gap.rightFuelEntryId != null) return false
+        fun neighbour(order: GapNeighbours) = if (lower) order.previous[gap.rightFuelEntryId]
+            else order.next[gap.leftFuelEntryId]
+
+        val current = neighbour(this) ?: return false
+        val old = neighbour(before)
+        if (current == old) return false
+
+        fun <T : Comparable<T>> crossed(value: T, limit: T, prior: T?): Boolean =
+            if (lower) value < limit && (prior == null || value >= prior)
+            else value > limit && (prior == null || value <= prior)
+
+        if (gap.dateMillis != null && crossed(
+                localDateToPickerMillis(gap.dateMillis),
+                localDateToPickerMillis(current.dateMillis),
+                old?.dateMillis?.let(::localDateToPickerMillis)
+            )
+        ) return true
+        return listOfNotNull(gap.startOdometerKm, gap.endOdometerKm).any {
+            crossed(it, current.odometerKm, old?.odometerKm)
+        }
     }
 }
 

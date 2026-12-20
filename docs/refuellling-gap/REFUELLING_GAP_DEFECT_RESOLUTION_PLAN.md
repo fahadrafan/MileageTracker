@@ -65,7 +65,7 @@ and the selected placement. Add boundary and time zone tests.
 - [x] All 54 host tests passed separately in Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati and UTC. Ten new tests cover the reported 1998 and 5,046 km examples, inclusive bounds, invalid input, edit compatibility, historical years and calendar conversion.
 - [x] Compiled the shared Android device and persistence tests and both gap UI test classes. Added two Room tests and three Compose tests in this phase.
 - [x] Checked the working diff for whitespace errors.
-- [x] Run the Gradle and device commands listed in Phase 1. 
+- [x] Run the Gradle and device commands listed in Phase 1.
 
 ### Phase 2 device QA
 
@@ -87,7 +87,7 @@ and the selected placement. Add boundary and time zone tests.
 - [x] Direct Kotlin 2.2.10 compilation of shared common and Android code passed with cached dependencies and generated Room and resource files.
 - [x] All 57 host tests passed in each of Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati and UTC. Three new tests check the green title-only content, switching between rows and mileage cards, and closing and reopening a badge.
 - [x] Compiled the shared device and persistence suite and the three defect-related Compose test classes, including two new interaction tests in `FullTankBadgeTest.kt`.
-- [x] Run the Gradle build and Android device tests from Phase 1. 
+- [x] Run the Gradle build and Android device tests from Phase 1.
 
 ### Phase 3 device QA
 
@@ -121,9 +121,9 @@ and the selected placement. Add boundary and time zone tests.
 
 - [x] All 65 shared host tests and 1 app unit test passed in each of UTC, America/Los_Angeles, Pacific/Kiritimati and Asia/Kolkata. The debug app and both Android test APKs built successfully.
 - [x] Shared Android database, backup and ViewModel tests passed on the connected phone.
-- [x] Run the full Compose suite. Only the focused gap input test ran on the phone.
+- [x] Completed the full Compose suite during Phase 7. All 15 tests across four classes passed on Android 16 using a separate application ID.
 - [x] Repeat the January example on Android. With fills on 1 and 30 January at 1,000 and 2,000 km and a gap on 20 January ending at 1,950 km, try 15 January and 1,900 km separately. Both saves should leave the original records intact. Retry at 20 January and 1,950 km, which should save.
-- [x] Verify malformed dates, trailing characters and local day round trips on iOS when iOS testing resumes. No platform parser changes were made.
+- [ ] Verify malformed dates, trailing characters and local day round trips on iOS when iOS testing resumes. No platform parser changes were made.
 
 - [x] Owner confirmed all 20 Phase 5 manual scenarios passed. The additional observations are tracked below.
 
@@ -155,6 +155,14 @@ and the selected placement. Add boundary and time zone tests.
 - [x] Show whole fuel odometers in History and whole Distance Covered on the dashboard. Keep meaningful gap fractions and existing precision for other dashboard metrics.
 - [x] Passed 71 host tests, 43 shared device tests and one isolated Android UI test covering both gap fields, oversized pastes, extra digits and cursor stability. Debug APKs built.
 - [x] Visually verify History and dashboard labels on the updated app.
+
+## Phase 7 — DEF-24, conflicting gaps during fuel insertion
+
+- [x] Compare the current and proposed neighbours of one-sided gaps in the Room write transaction. Request placement review for newly excluded calendar days or readings before saving the fuel entry. Preserve explicit two-sided placements during insertion.
+- [x] Cover new latest and earliest entries, replacement neighbours, reordering, equality, multiple gaps, invalid choices, cancellation and valid confirmation. A compatible gap stays in place without a prompt.
+- [x] Reviewed deletion and restore. Removing an implicit neighbour opens or widens its interval. Directly referenced gaps retain the existing deletion review. Restore compatibility remains unchanged.
+- [x] All 71 shared host tests, one app unit test and 47 shared Android device tests passed. The Android tests include the 1,000 km and 1,500 km January example.
+- [ ] Owner retest on a test vehicle. Add 1 January at 1,000 km. Add a gap after it dated 20 January with a 1,600 km start reading. Try adding 10 January at 1,500 km. Cancel the review and verify the draft remains. Retry, choose After 1,500 km and confirm. Verify the gap appears above the new fill with its date and reading unchanged.
 
 ## Deferred
 

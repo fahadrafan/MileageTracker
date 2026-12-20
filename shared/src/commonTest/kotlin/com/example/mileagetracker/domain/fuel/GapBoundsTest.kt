@@ -18,6 +18,31 @@ class GapBoundsTest {
 
     private val left = FuelEntry(1, 1, day("2026-10-19") + 3_600_000, 2718.0, 200.0, 107.90, 1.85, false)
     private val right = left.copy(id = 2, dateMillis = day("2026-10-30"), odometerKm = 2772.0)
+
+    @Test
+    fun replacementNeighboursCheckLocalDaysAndBothReadingsIndependently() {
+        val middle = left.copy(id = 0, odometerKm = 2750.0, dateMillis = day("2026-10-25"))
+        val before = GapNeighbours(listOf(left, right))
+        val proposed = GapNeighbours(listOf(left, middle, right))
+        val afterLeft = RefuellingGap(vehicleId = 1, leftFuelEntryId = left.id)
+        val beforeRight = RefuellingGap(vehicleId = 1, rightFuelEntryId = right.id)
+        for (gap in listOf(afterLeft, beforeRight)) {
+            assertFalse(proposed.newlyExcludes(gap, before))
+            val exact = gap.copy(dateMillis = middle.dateMillis + 3600000, startOdometerKm = 2750.0, endOdometerKm = 2750.0)
+            assertFalse(proposed.newlyExcludes(exact, before))
+            val excluded = if (gap == afterLeft) right else left
+            assertTrue(proposed.newlyExcludes(gap.copy(dateMillis = excluded.dateMillis), before))
+            assertTrue(proposed.newlyExcludes(gap.copy(startOdometerKm = excluded.odometerKm), before))
+            assertTrue(proposed.newlyExcludes(gap.copy(endOdometerKm = excluded.odometerKm), before))
+            assertFalse(before.newlyExcludes(gap.copy(dateMillis = excluded.dateMillis), proposed))
+        }
+        val spanning = afterLeft.copy(rightFuelEntryId = right.id, startOdometerKm = 2760.0)
+        assertFalse(proposed.newlyExcludes(spanning, before))
+        val legacy = afterLeft.copy(endOdometerKm = 3000.0)
+        assertFalse(proposed.newlyExcludes(legacy, before))
+        assertTrue(proposed.newlyExcludes(legacy.copy(startOdometerKm = 2760.0), before))
+    }
+
     @Test
     fun oneSidedGapsGainTheNeighbourAndProtectItAgainstLaterEdits() {
         val after = RefuellingGap(vehicleId = 1, leftFuelEntryId = left.id)

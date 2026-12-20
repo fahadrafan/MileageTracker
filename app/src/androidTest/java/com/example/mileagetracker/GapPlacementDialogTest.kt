@@ -1,5 +1,7 @@
 package com.example.mileagetracker
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -40,6 +42,27 @@ class GapPlacementDialogTest {
                 onCancel = { cancelled = true },
                 onConfirm = { confirmed = it }
             )
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun newFillCanBePlacedBeforeTheConflictingGapOnlyAfterAnExplicitChoice() {
+        val first = entry.copy(id = 1, odometerKm = 1000.0)
+        val pending = entry.copy(odometerKm = 1500.0)
+        val after = gap.copy(leftFuelEntryId = first.id, startOdometerKm = 1600.0)
+        val review = GapPlacementReview(listOf(after), listOf(first, pending))
+        show(review)
+        compose.waitUntilExactlyOneExists(hasText("Keep gap here"), timeoutMillis = 5000)
+        compose.onNodeWithText("Keep gap here").assertIsNotEnabled()
+        compose.onNodeWithText("Missing fuel records").performClick()
+        compose.onNodeWithText(" – ", substring = true).performClick()
+        compose.onNodeWithText("Keep gap here").assertIsNotEnabled()
+        compose.onNodeWithText(" – ", substring = true).performClick()
+        compose.onNodeWithText("After ", substring = true).performClick()
+        compose.onNodeWithText("Keep gap here").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(GapPlacementSelection(review, mapOf(gap.id to GapPlacement(0, null))), confirmed)
         }
     }
 

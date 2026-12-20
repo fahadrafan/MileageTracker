@@ -21,6 +21,43 @@ import kotlinx.coroutines.withTimeout
 
 class FuelEntrySaveWarningTest {
     @Test
+    fun cancellingInsertPlacementKeepsBothTheDraftAndOriginalGap() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val model = FuelEntryViewModel(
+                    container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService,
+                    container.refuellingGapRepository
+                )
+                val vehicle = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
+                val fuel = database.fuelEntryDao()
+                val first = fuel.insert(FuelEntry(
+                    vehicleId = vehicle, dateMillis = 1700000000000L, odometerKm = 1000.0,
+                    amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = false
+                ))
+                val gapId = container.refuellingGapMutationService.add(
+                    RefuellingGap(vehicleId = vehicle, leftFuelEntryId = first, startOdometerKm = 1600.0)
+                )
+                withContext(Dispatchers.Main) {
+                    model.updateDateText("10/01/2026")
+                    model.updateOdometer("1500")
+                    model.updateAmountPaid("1000")
+                    model.updateFuelPrice("100")
+                    model.saveFuel(vehicle)
+                }
+                withTimeout(5000) { model.uiState.first { it.gapPlacementReview != null } }
+                withContext(Dispatchers.Main) { model.cancelGapPlacement() }
+                val state = model.uiState.value
+                assertEquals(null, state.gapPlacementReview)
+                assertEquals("1500", state.odometer)
+                assertEquals(parseLocalDate("10/01/2026", "dd/MM/yyyy"), parseLocalDate(state.refillDateText))
+                assertEquals(1, fuel.getEntriesForVehicleChronology(vehicle).size)
+                assertEquals(first, database.refuellingGapDao().getById(gapId)?.leftFuelEntryId)
+            }
+        }
+    }
+
+    @Test
     fun attachedGapRemovalRequiresConfirmationAfterValidation() = runBlocking {
         withTestDatabaseFile { file ->
             file.open().useDatabase { database ->
