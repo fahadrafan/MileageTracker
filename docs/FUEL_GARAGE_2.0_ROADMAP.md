@@ -32,13 +32,13 @@ The following is the approved order. Feature implementation and release target A
 | Order | Workstream | Delivery intent |
 |---|---|---|
 | 0 | Android baseline readiness | Verify Android build, data safety and regression coverage. |
-| 1 | Backup enhancements | Timestamped archive format, scheduled backup, local staging/queue, Drive upload retry, and combined retention. |
+| 1 | Local backup and restore enhancements | Manual ZIP export, validation, safe replacement and legacy JSON restore. |
 | 2 | UPI app launch | Separate Save and Pay Using UPI action, INR-only, Android launch behaviour. |
-| 3 | Receipt attachments | Up to five images per fuel entry, camera and gallery, optimized storage. |
+| 3 | Attachments and backup integration | Up to five images per fuel entry, camera and gallery, optimized storage, and optional image inclusion in backups. |
 | 4 | OCR scanning | Receipt and odometer extraction with mandatory user review. |
-| 5 | Advanced Google Drive backup | Complete manual backup/restore and mature automatic Drive management on Android. |
+| 5 | Google Drive backup | Manual upload and restore, weekly scheduling, authorization, upload retries and retention. Design review deferred. |
 
-**Dependency note:** Workstream 1 includes the minimum Drive connection/upload capability required for the agreed weekly Drive backup. Workstream 5 is the later completion of the broader manual + automatic Drive experience, including restore, account lifecycle, conflict/error handling, and user-facing backup management. This separation avoids postponing the selected weekly Drive destination while still keeping the advanced Drive work as the final workstream.
+**Owner decision — 20 December 2026.** Deliver local backup and restore before attachments. Workstream 3 adds images to the same archive format. Each manual backup starts with **Include images** on. Exclusion requires confirmation and applies only to that backup. All Google Drive work moves to Workstream 5 for further discussion, including weekly uploads.
 
 ### Refuelling Gap — completed on Android, 20 December 2026
 
@@ -68,7 +68,7 @@ The plan was reviewed against the current repository documentation and implement
 - The documented architecture is UI → ViewModel → Repository → Room.
 - The existing backup implementation is `shared/src/commonMain/kotlin/com/example/mileagetracker/backup/BackupAndRestoreManager.kt`.
 - JSON backup v2 includes vehicles, fuel entries, refuelling gaps and settings.
-- Existing restore replaces vehicles, fuel entries and refuelling gaps transactionally; settings are restored through DataStore.
+- Existing restore replaces vehicles, fuel entries, refuelling gaps and settings in one Room transaction. Android uses legacy DataStore preferences only to initialize missing Room settings.
 - Existing backup documentation describes a storage-agnostic JSON engine and Android Storage Access Framework integration.
 - The current fuel-entry entity is `shared/src/commonMain/kotlin/com/example/mileagetracker/data/entity/FuelEntry.kt`.
 - Room uses schema v5 with `exportSchema = true`. Snapshots for versions 3, 4 and 5 are checked in.
@@ -84,38 +84,26 @@ The plan was reviewed against the current repository documentation and implement
 5. Keep file storage, camera, gallery, payment launching, background scheduling, OCR engines, and cloud-provider SDKs behind platform-specific interfaces.
 6. Respect Android background scheduling and payment-app discovery limitations.
 
-## 4. Workstream 1 — Backup enhancements
+## 4. Workstream 1 — Local backup and restore enhancements
 
-### 4.1 Agreed requirements
+### 4.1 Scope
 
-- Backup archive is a ZIP containing structured JSON and an attachments directory.
-- Filename pattern retains the agreed timestamped basename:
-  - Example: `fuel_garage_backup_202612021823.zip`
-  - The originally discussed `.json` extension changes to `.zip` because the selected package contains multiple files.
-- The archive contains a versioned JSON payload, initially named `backup.json`.
-- Weekly backup cadence: every seven days.
-- Destination: Google Drive.
-- If Drive or network access is unavailable, create/retain a local staged backup and retry upload automatically when connectivity and Drive authorization are available.
-- Keep the latest three backups combined across weekly and manual backups; do not maintain separate three-item pools.
-- A pending backup must not be deleted merely to satisfy retention before its upload has succeeded.
+- Create and restore a single portable ZIP through the Android document picker, entirely offline.
+- Reuse the current JSON engine for vehicles, fuel entries, refuelling gaps and settings. Keep standalone JSON v1 and v2 readable.
+- Stage and validate the archive locally. Keep image controls and attachment file handling in Workstream 3. Scheduling, authorization, upload queues, retry and cloud retention belong to Workstream 5.
 
-### 4.2 Proposed archive layout
+### 4.2 Archive layout
 
 ```text
 fuel_garage_backup_YYYYMMDDHHmm.zip
 ├── backup.json
-├── manifest.json
-└── attachments/
-    ├── <stable-attachment-id-1>.jpg
-    └── <stable-attachment-id-2>.jpg
+└── manifest.json
 ```
 
-- `backup.json`: versioned app data (vehicles, fuel entries, settings, and attachment metadata).
-- `manifest.json`: package-format version, creation timestamp, payload version, attachment inventory, and integrity metadata/checksums.
-- `attachments/`: image files referenced by stable attachment IDs from the JSON payload.
-- The ZIP must not contain absolute device paths or depend on the source device's directory layout.
-
-The archive is one portable restore unit. A restore must validate the manifest, supported versions, referenced files, and archive paths before replacing any live data.
+- `backup.json` contains the versioned app data. The package version is independent of the JSON payload version.
+- `manifest.json` records the package version, creation time, payload version, integrity checks and image inventory (Section 14.3). Workstream 1 writes an empty inventory and records that no images existed.
+- Workstream 3 adds `attachments/<stable-attachment-id>.jpg` or `.png` and the corresponding payload references when images are included. Omit the directory when there are no files. Never store absolute device paths.
+- A reader that cannot restore an archive's attachments or payload version must reject it before replacing data. Never silently strip images.
 
 ### 4.3 Filename and timestamp rules
 
@@ -126,50 +114,22 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - Handle two backups created in the same minute without overwriting either archive (for example, a deterministic collision suffix).
 - Use `.zip` for the archive extension. Keep `backup.json` as the JSON payload inside the ZIP.
 
-### 4.4 Weekly scheduling and retry behaviour
+### 4.4 Compatibility and restore
 
-- Persist the last successful scheduled backup time and pending upload state.
-- Treat seven days as the due interval, not as a promise that the OS will execute at an exact wall-clock minute.
-- Android: use WorkManager with network constraints and retry/backoff.
-- On a due run, generate a consistent archive locally first, then enqueue/upload it to Drive.
-- Retry transient network/service failures automatically.
-- If authorization expires or access is revoked, retain the local pending archive and request user action to reconnect; do not spin indefinitely or discard the archive.
-- Make jobs idempotent so retries do not create duplicate cloud backups for the same scheduled backup.
-- Expose last successful backup time and a useful pending/failed/reconnect status in Settings.
+- Accept standalone JSON v1 and v2. Preserve v2 gap details and placement.
+- Validate the complete ZIP, versions, paths, sizes, checksums and record relationships before any live change (Section 14.3).
+- Explain that restore replaces existing data and require confirmation. Restore records and settings in one Room transaction. Section 14.4 extends recovery to managed files once attachments exist.
+- Clean up incomplete temporary exports without overwriting a previous backup. Apply no automatic retention to user-exported local files.
 
-### 4.5 Retention policy
+### 4.5 Acceptance criteria
 
-- Retain the latest three successful backups in the combined weekly + manual Drive backup history.
-- Sort using the manifest creation timestamp, not filename text alone.
-- Delete older cloud backups only after a newer backup has uploaded and passed integrity verification.
-- A local pending archive is protected until the corresponding Drive upload is confirmed.
-- Define cleanup for temporary local staging files and completed local copies during implementation; temporary cleanup must never remove the only recoverable copy.
-- Manual and scheduled backups share the same three-item cloud retention pool.
-
-### 4.6 Compatibility and restore
-
-- Continue accepting standalone JSON backups v1 and v2. Preserve all v2 refuelling gaps and their placement.
-- New ZIP backups carry an explicit package version separate from the JSON payload version.
-- Validate archive entries against path traversal, unexpected files, duplicate IDs, missing referenced images, oversized payloads, and checksum mismatches.
-- Restore must stage and validate all data/files before changing the live database.
-- Preserve replace-style restore semantics and transaction safety for database records.
-- Define recovery behaviour for failures that occur while restoring files and database data; database and attachment state must not be left partially replaced.
-- Settings are currently stored separately from Room. The Android restore design must explicitly handle failure between data restore and settings restore rather than assuming one transaction covers both.
-- Test old JSON → new app restore, new ZIP → Android round-trip restore.
-
-### 4.7 Acceptance criteria
-
-- [ ] Correct timestamped ZIP filename is produced without overwriting a same-minute backup.
-- [ ] ZIP includes a valid manifest, versioned JSON, and all referenced attachment files.
-- [ ] JSON v1 and v2 backups still restore, including gap details in v2.
-- [ ] Weekly backup becomes due after seven days.
-- [ ] Offline/Drive-unavailable backup is staged locally and retried later.
-- [ ] Revoked authorization preserves the pending backup and prompts for reconnection.
-- [ ] Successful uploads are idempotent.
-- [ ] Combined weekly/manual Drive history retains the latest three successful backups.
-- [ ] Retention never deletes a pending or only recoverable copy.
-- [ ] Android can restore the archive without data loss.
-- [ ] Restore failures leave existing user data recoverable.
+- [ ] Manual ZIP export and restore work offline without a Drive connection or image controls.
+- [ ] Timestamped filenames never overwrite another backup, including same-minute exports.
+- [ ] The ZIP contains only `backup.json` and `manifest.json`. The manifest records zero images and a valid payload checksum.
+- [ ] Standalone JSON v1 and v2 restore, including gap details and placement in v2.
+- [ ] A local ZIP round trip preserves all vehicles, fuel entries, gaps and settings.
+- [ ] Corrupt, oversized or unsupported archives are rejected before replacement.
+- [ ] Cancellation and failed or interrupted restores leave the original data recoverable.
 
 ## 5. Workstream 2 — UPI app launch
 
@@ -218,7 +178,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - Allow the user to preview and remove attachments before/after saving.
 - Optimize/compress large images to reduce storage use.
 - OCR source photographs must remain associated with the fuel entry as attachments.
-- Attachment metadata and image files must be included in the ZIP backup/restore format.
+- Include attachment metadata and files in full ZIP backups. Allow confirmed exclusion for one manual backup under Section 6.5.
 
 ### 6.2 Storage architecture
 
@@ -245,7 +205,19 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - Add schema snapshots and explicit migration tests before shipping any schema change.
 - Ensure Android upgrades preserve existing vehicles and fuel entries.
 
-### 6.5 Acceptance criteria
+### 6.5 Manual backup and restore with images
+
+**Include images** starts on for every new manual backup, even after a previous exclusion, cancellation, failure or app restart. Keep the choice only for the current operation. Never store it in settings, export it as a preference or apply it to automatic backups.
+
+1. By default, include every stored image and its fuel-entry association. Stream the optimized files into the ZIP.
+2. When the user switches **Include images** off, ask **Exclude images from this backup?** Explain that vehicles, fuel entries, gaps and settings remain in the backup. Images on this device stay untouched, but this backup cannot recover them.
+3. **Keep images**, Back or dismissal leaves the switch on. **Exclude images** turns it off for this backup only. Turning it off again requires fresh confirmation.
+4. For a confirmed data-only backup, omit both image files and attachment references. Record the exclusion in the manifest. Never modify the source entries or files.
+5. If images cause the archive to exceed Section 14.3 limits, offer cancellation or the same confirmed data-only export. Validate the smaller archive against all limits too. Never silently drop images, truncate records or report an incomplete backup as successful.
+
+**Restore warning.** If images were deliberately excluded, say so before replacement and explain that the backup cannot recover them. Whenever a restore would replace existing images with none, explicitly warn that those images will be lost. This includes older ZIPs and legacy JSON. Offer **Cancel** and **Restore anyway** before any live change. Missing files promised by the manifest indicate a corrupt backup and must block restore.
+
+### 6.6 Acceptance criteria
 
 - [ ] A fuel entry accepts up to five images.
 - [ ] Camera and gallery/photo-library paths work on Android.
@@ -254,7 +226,12 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 - [ ] Fuel-entry deletion removes associated files without orphaning records.
 - [ ] Image compression follows a tested size/quality policy.
 - [ ] Existing entries and database upgrades remain safe.
-- [ ] ZIP backup and restore preserve all attachments and their associations.
+- [ ] A full ZIP round trip preserves all images and their fuel-entry associations, including five on one entry.
+- [ ] The next manual backup defaults to inclusion after a confirmed exclusion, cancellation, failure or restart.
+- [ ] Cancelling or dismissing the exclusion dialog keeps images on. Only explicit confirmation excludes them.
+- [ ] A data-only ZIP preserves all non-image data, leaves source images untouched and contains no dangling references.
+- [ ] Oversized backups never silently omit images. The confirmed data-only fallback also respects all limits.
+- [ ] Restore distinguishes deliberate exclusion, no original images and corrupt archives. Replacement warnings cover legacy files and cancellation leaves current data and images intact.
 
 ## 7. Workstream 4 — OCR scanning
 
@@ -307,13 +284,15 @@ Users may scan a newly captured image or choose an existing image from the galle
 - [ ] English and common Indian numeric/receipt formats are tested on real samples.
 - [ ] No network connection is required for the core OCR path once the selected on-device model is available.
 
-## 8. Workstream 5 — Advanced Google Drive backup
+## 8. Workstream 5 — Google Drive backup
 
-### 8.1 Agreed requirements
+**Deferred for design review.** The following requirements and Section 14.6 retain the proposed Drive behaviour for that review. No Drive implementation is required for Workstreams 1–4. Decide how scheduled backups handle images and size limits separately. A one-time manual exclusion never changes scheduled behaviour.
+
+### 8.1 Scope for review
 
 - Support both manual and automatic Google Drive backup.
 - Support restoring a selected Drive backup.
-- Weekly backups use the seven-day cadence defined in Workstream 1.
+- Weekly backups become due every seven days. See Section 14.6 for scheduling and retry rules.
 - Use the same ZIP package, timestamp naming, validation, and combined three-backup retention policy.
 - Drive integration must remain optional; users who do not connect Drive must still be able to use Fuel Garage locally and use supported file-based backup/restore paths.
 
@@ -328,8 +307,8 @@ Users may scan a newly captured image or choose an existing image from the galle
 
 ### 8.3 Manual and automatic operations
 
-- Manual backup: user can initiate an archive upload and receive an accurate success/failure result.
-- Manual restore: user can browse/select a prior backup, validate it, review the replacement warning, and restore it.
+- Manual backup: apply the same per-backup image choice and confirmation as local export (Section 6.5), then report the upload result.
+- Manual restore: user can browse/select a prior backup, validate it, review the replacement and image warnings from Section 6.5, and restore it.
 - Automatic backup: scheduler creates a local archive and uploads it when platform background execution and network/authentication conditions permit.
 - Retry transient failures and preserve pending local archives.
 - Provide last-successful-backup time, pending upload state, and reconnection/error guidance.
@@ -338,9 +317,11 @@ Users may scan a newly captured image or choose an existing image from the galle
 ### 8.4 Acceptance criteria
 
 - [ ] User can connect/disconnect Drive on Android.
-- [ ] Manual ZIP backup upload works.
+- [ ] Manual ZIP uploads default to including images and support confirmed one-time exclusion.
 - [ ] User can select and restore a Drive backup.
-- [ ] Automatic weekly Drive backup works within platform scheduling limits.
+- [ ] Automatic backup becomes due after seven days within Android scheduling limits.
+- [ ] Retries reuse the same archive and operation ID without creating duplicate backups.
+- [ ] Retention never deletes a pending or only recoverable copy.
 - [ ] Offline and transient failures preserve the local archive and retry.
 - [ ] Authorization failure is surfaced without data loss.
 - [ ] Latest three successful weekly/manual Drive backups are retained together.
@@ -397,10 +378,11 @@ Keep these interfaces small. Do not create abstractions that have no second impl
 ### Feature tests
 
 - Archive structure, checksum validation, path traversal rejection, corrupt ZIP, missing attachment, duplicate attachment ID, and unsupported versions.
-- Restore rollback/failure injection, including file/database/settings failure boundaries.
+- Restore rollback and interruption tests for the Room transaction, then for file promotion and crash recovery in Workstream 3.
 - Weekly due calculation, retry/backoff, idempotency, offline queue, revoked Drive access, and retention.
 - UPI INR/non-INR gating, save-before-launch order, invalid fuel data, no installed app, launch failure, user cancellation, and duplicate tap protection.
-- Attachment count limit, compression, permission denial, process interruption, entry deletion, and backup/restore.
+- Attachment count limit, compression, permission denial, process interruption, entry deletion and full backup/restore.
+- Consecutive manual backups with exclusion followed by default inclusion, dialog dismissal, oversize fallback, restore warnings and missing referenced files.
 - OCR extraction fixtures for varied receipts, Indian numeric formats, low-confidence values, wrong dashboard readings, and mandatory review.
 - Android archive interoperability across supported Android versions and devices.
 
@@ -414,11 +396,11 @@ Keep these interfaces small. Do not create abstractions that have no second impl
 A workstream is not complete when code compiles alone. It must meet the acceptance criteria, preserve existing data, and pass Android regression tests.
 
 1. **Gate 0 — Android ready:** Android baseline build, core CRUD, migration and backup regression evidence reviewed; persistence strategy documented.
-2. **Gate 1 — Backup foundation:** legacy JSON compatibility, ZIP archive validation, safe local staging, and weekly Drive retry are tested.
+2. **Gate 1 — Local backup and restore:** offline ZIP round trips, legacy JSON compatibility, validation, safe staging and rollback are tested.
 3. **Gate 2 — UPI:** save-before-launch semantics and platform-specific fallbacks are tested.
-4. **Gate 3 — Attachments:** database migrations, file lifecycle, and Android archive restore are verified.
+4. **Gate 3 — Attachments:** verify migrations, file recovery, full and data-only backups, per-backup reset, exclusion confirmation and restore warnings.
 5. **Gate 4 — OCR:** real-world sample accuracy and mandatory review are accepted.
-6. **Gate 5 — Advanced Drive:** manual upload/restore, automatic operation, retention, OAuth lifecycle, and privacy behaviour are complete.
+6. **Gate 5 — Google Drive:** review the Drive design, then verify manual upload/restore, weekly scheduling, offline queue, retry, retention, authorization and privacy.
 
 Do not start the next workstream if a data-loss or restore-integrity issue remains open in the previous workstream.
 
@@ -427,7 +409,7 @@ Do not start the next workstream if a data-loss or restore-integrity issue remai
 These are technical choices to validate against current platform APIs and the current Android architecture; they do not change the approved product scope:
 
 - Exact Google Drive storage model and least-privilege OAuth scopes that support both automatic upload and user-driven restore.
-- How the timestamp filename resolves same-minute collisions and how local time is represented across devices.
+- Scheduled Drive image inclusion and oversized-backup handling, independent of manual export choices (Workstream 5).
 - Local staging cleanup after verified cloud upload, while ensuring no sole recoverable copy is deleted.
 - Final image compression thresholds and whether byte-identical originals are needed. Current scope retains the scanned image as an attachment but allows storage optimization.
 - Final Android OCR engine and confidence thresholds, based on sample testing.
@@ -439,7 +421,8 @@ These are technical choices to validate against current platform APIs and the cu
 - [ ] Existing users' data survives all database and file migrations.
 - [ ] JSON v1 and v2 backups remain restorable with gap placements preserved.
 - [ ] New ZIP archives are portable between supported Android devices.
-- [ ] Weekly backups are staged safely and retried when possible.
+- [ ] Manual backups include images by default every time. Exclusion requires confirmation and restores warn about image loss.
+- [ ] Weekly Drive backups are staged safely and retried when possible.
 - [ ] Combined cloud retention keeps the latest three successful backups.
 - [ ] UPI launch is INR-only, saves before handoff, and never implies payment verification.
 - [ ] Up to five camera/gallery attachments can be managed per fuel entry.
@@ -457,23 +440,17 @@ These are technical choices to validate against current platform APIs and the cu
 
 ## 14. Risk review decisions and implementation safeguards
 
-This section resolves the cross-cutting risks identified during roadmap review. These requirements are normative for implementation; an implementation PR must not silently choose a different behaviour.
+These safeguards govern implementation. Section 14.6 remains a proposal pending the Workstream 5 design review. Record any change to an approved requirement before implementation.
 
 ### 14.1 Workstream ownership and sequencing
 
-The workstreams have the following non-overlapping ownership:
+| Workstream | Owns |
+|---|---|
+| 1 — Local backup and restore | ZIP format, manifest, checksums, validation, local staging, manual export and transactional restore |
+| 3 — Attachments | Image files and references, per-backup confirmation, restore warnings and recovery across Room and files |
+| 5 — Google Drive | Authorization and account management, manual upload, browsing and restore, weekly scheduling, pending uploads, retry and combined cloud retention |
 
-| Capability | Workstream 1 — Backup foundation | Workstream 5 — Advanced Drive |
-|---|---|---|
-| ZIP format, manifest, checksums and validation | Owns the canonical format and validator | Reuses; does not create another format |
-| Local archive staging and pending-upload queue | Owns local staging and retryable upload foundation | Reuses and hardens lifecycle/account management |
-| Weekly scheduled Drive upload | Owns minimum viable weekly upload and retry | Owns final Android operational maturity |
-| Manual Drive backup upload | Not in scope | Owns |
-| Browse/list/download/restore from Drive | Not in scope | Owns |
-| Drive connect/disconnect, account switching and full OAuth lifecycle UI | Only the minimum authorization needed for weekly upload | Owns complete lifecycle and management UX |
-| Combined three-successful-backup cloud retention | Defines the shared policy and safe deletion contract | Completes and operates the same policy for manual + scheduled backups |
-
-There must be one shared archive implementation, one upload queue/state model, and one retention policy. Workstream 5 must extend or complete Workstream 1 rather than reimplement it. Any new abstraction or replacement requires an architecture decision record and migration tests.
+Use one archive implementation across all three workstreams. Workstream 5 adds one upload queue and one cloud retention policy. Any replacement of these shared components requires an architecture decision record and migration tests.
 
 ### 14.2 Android implementation gate and project tracking
 
@@ -508,28 +485,28 @@ The manifest is UTF-8 JSON with a versioned schema. Its required fields are:
 - `createdAtOffset` (original local UTC offset, for display/audit only).
 - `appVersion` and `platform` (diagnostic metadata only).
 - `backupPayload`: path, payload schema version, uncompressed byte length and SHA-256.
+- `imageStatus` records whether images were included, deliberately excluded or absent at the source. It describes this archive only. Workstream 1 writes the absent state.
 - `attachments`: array of stable attachment ID, normalized archive path, media type, byte length and SHA-256.
 - `entryCount` / `attachmentCount` (validation aids; must match actual contents).
+
+Included images require matching files, inventory and payload references. Use the absent state when the source has no images. Reserve excluded for a confirmed omission of existing images. Both excluded and absent states require zero attachments, an empty inventory and no file references. Reject contradictory states.
 
 The manifest must not contain account tokens, OAuth credentials, device identifiers, absolute paths or unnecessary personal data. Reject duplicate attachment IDs, duplicate paths, invalid IDs, missing references, unreferenced attachment files and checksum/length mismatches. Unknown optional fields may be ignored; unsupported package or payload versions must be rejected with a clear message.
 
 ### 14.4 Atomic restore and recovery protocol
 
-A restore is a staged replacement operation. It must never start mutating live data while archive validation or file extraction is still in progress.
+**Workstream 1.** Validate the entire backup and obtain replacement confirmation before changing live data. Replace vehicles, entries, gaps and settings in one Room transaction. A failed transaction rolls back all four together.
 
-1. Validate the complete archive, manifest, payload, checksums, limits and all attachment references without changing live data.
-2. Extract attachments into a new isolated staging directory on the same filesystem as the managed attachment store. Use generated safe filenames only.
-3. Parse and validate all records and settings. Validate foreign-key relationships and duplicate IDs before commit.
-4. Create a recoverable snapshot of the current database, settings and attachment directory (or an equivalent rollback journal) before the first live mutation.
-5. Enter a restore operation protected against concurrent edits, imports, attachment deletion and backup jobs.
-6. Apply database changes in one Room transaction. Promote staged attachment files using same-filesystem atomic rename where supported; do not expose partially copied files as committed attachments.
-7. Apply settings only after their snapshot is secured. Because Room and DataStore/other preference stores do not share a transaction, maintain a durable restore journal with operation ID and explicit states (prepared, database-applied, files-promoted, settings-applied, committed).
-8. Mark the operation committed only after database, attachment files and settings all match the target restore. Then remove rollback material asynchronously.
-9. If any step fails, restore the previous database, settings and attachment directory from the journal/snapshot before allowing normal app use. If automatic rollback itself fails, keep the app in a recoverable restore-required state, preserve all snapshots, and provide a clear recovery path; never delete the last known-good copy.
+**Workstream 3.** Extend the same restore operation to cover files. Apply this protocol even for legacy or data-only restores when the device already has images.
 
-Crash recovery on next launch must inspect an unfinished journal and either complete a provably safe commit or roll back to the previous complete state. Do not guess. Add failure-injection tests at every boundary, including process termination between file promotion and settings application.
+1. Validate the archive or legacy JSON, all records, settings, relationships and referenced files. Stage incoming images in an isolated directory on the managed store's filesystem using safe generated names. For a restore without images, prepare an empty target store.
+2. Show the replacement and image warnings in Section 6.5. Cancellation discards staging and leaves all live data unchanged.
+3. Prevent concurrent edits, imports, attachment deletion and backup jobs. Secure a recoverable snapshot of the database (including settings) and attachment directory before the first live mutation.
+4. Maintain a durable restore journal with an operation ID and states for prepared, database applied, files promoted and committed. Apply database changes in one Room transaction. Promote staged files using same-filesystem atomic rename where supported.
+5. Mark committed only after the database, settings and files match the target. Then clean up rollback material asynchronously.
+6. On failure, restore the previous complete state before normal use. If rollback fails, preserve snapshots, keep the app in a recoverable restore-required state and provide a clear recovery path.
 
-Implement the protocol on Android using appropriate atomic file operations and document filesystem guarantees.
+On launch, inspect unfinished operations and complete only a provably safe commit or roll back. Test failures at every boundary, including process termination before and after file promotion. Document Android filesystem guarantees.
 
 ### 14.5 Attachment lifecycle and storage limits
 
@@ -542,7 +519,10 @@ Implement the protocol on Android using appropriate atomic file operations and d
 - Fuel-entry deletion must not irreversibly remove files until the database operation is committed. Use a recoverable trash/staging location or equivalent two-phase cleanup.
 - Enforce available-storage checks and show attachment size before/after optimization. Never promise unlimited storage.
 
-### 14.6 Backup scheduling, retention and pending-queue limits
+### 14.6 Workstream 5 — Drive scheduling, retention and pending-queue limits
+
+- Persist the last successful scheduled backup time and pending upload state. Stage locally even when offline. Use network constraints and retry with backoff for uploads. Show last success, pending, failure and reconnection guidance in Settings.
+- Order verified backups by manifest creation time in UTC. Apply retention only to Drive backups.
 
 - Seven days is a due interval, not an exact execution guarantee. Android WorkManager is best-effort; check for due work on app launch/resume on Android.
 - A scheduled run creates one immutable archive and stable backup operation ID before upload. Retries reuse that archive and ID; they must not regenerate different contents under the same operation ID.
@@ -550,7 +530,7 @@ Implement the protocol on Android using appropriate atomic file operations and d
 - Retention deletes only older cloud backups after a newer upload is confirmed and verified. Manual and scheduled backups share one ordered pool of the latest three successful cloud backups.
 - Never count a pending, failed, partial or unverified upload as a successful retained backup.
 - A pending local archive is never deleted while it is the only recoverable copy. If authorization is revoked, pause retries that require user interaction, expose a reconnect action and retain the queue.
-- To prevent unbounded storage growth, allow at most three pending scheduled archives. If this limit is reached while Drive remains unavailable/revoked, preserve those archives, pause creation of additional scheduled archives, and show a persistent storage/backup warning until the user reconnects or explicitly resolves the queue. Do not silently discard pending archives. Manual backup must report insufficient queue/storage capacity rather than overwrite a pending archive.
+- To prevent unbounded storage growth, allow at most three pending scheduled archives. If this limit is reached while Drive remains unavailable/revoked, preserve those archives, pause creation of additional scheduled archives, and show a persistent storage/backup warning until the user reconnects or explicitly resolves the queue. Do not silently discard pending archives. Manual Drive backup must report insufficient queue/storage capacity rather than overwrite a pending archive.
 - Once a cloud copy is verified, retain the local copy until the restore/retention bookkeeping is committed; then it may be cleaned according to a documented staging cleanup policy. Cleanup must be idempotent and recoverable.
 - Test failures between upload completion, verification, retention deletion and local cleanup. The system must prefer temporary excess storage over loss of the only valid backup.
 
@@ -584,11 +564,11 @@ Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip
 "Shared architecture accepted" means all of the following evidence is reviewed and recorded:
 
 - Approved module/source-set diagram and explicit shared-versus-platform ownership for every capability in Section 9.
-- Accepted contracts and data models for archive, attachment, payment launch, OCR and cloud backup.
+- Accepted contracts and data models for archive, attachment, payment launch and OCR. Defer Drive-specific contracts to Workstream 5.
 - A working Android proof-of-concept for the selected persistence and file-storage boundaries.
 - Documented database schema export and non-destructive migration plan, with migration tests from every supported released schema.
 - Demonstrated serialization fixtures and Android restore test plan.
-- Documented platform scheduling, OAuth, UPI and OCR limitations; validate on Android devices.
+- Document UPI and OCR limitations and validate on Android devices. Review scheduling and OAuth limitations in Workstream 5.
 - Architecture decision record(s), owners, unresolved decisions and acceptance evidence linked from the Gate 0 tracking issue.
 
 ### 14.11 Room schema export prerequisite
@@ -606,5 +586,5 @@ Schema export is enabled. Gate 0 still requires review of migration coverage and
 
 ## 15. Review disposition
 
-The risks raised in review are accepted. The decisions above resolve the required ownership, sequencing, integrity and platform-behaviour rules. Values such as archive/image limits and the initial OCR confidence marker are explicit starting defaults for implementation and must be validated with representative data and device testing before release. Any change requires a documented decision and updated acceptance tests.
+The revised sequence keeps local backup and restore independent of Google Drive. Review the deferred Drive decisions before implementing Workstream 5. Values such as archive/image limits and the initial OCR confidence marker are explicit starting defaults for implementation and must be validated with representative data and device testing before release. Any change requires a documented decision and updated acceptance tests.
 
