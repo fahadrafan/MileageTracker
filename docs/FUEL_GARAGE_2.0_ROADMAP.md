@@ -1,6 +1,6 @@
 # Fuel Garage 2.0 — Android Enhancement Roadmap
 
-> **Status:** Approved scope / planning document  
+> **Status** — Refuelling Gap complete on Android · Gate 0 review pending
 > **Implementation gate:** Android baseline and data-safety readiness (Gate 0); iOS completion is not required.
 > **Platforms:** Android only for all future features. Existing iOS implementation is frozen and retained.
 > **Scope rule:** Owner decision, 2026-12-11: defer iOS development and distribution to prioritize Android. Resume only with explicit owner approval. Preserve existing iOS source and project configuration; avoid unnecessary shared-code breakage, but iOS parity, builds, device testing and release are not gates for Android. This decision supersedes earlier cross-platform requirements and iOS migration dependencies in related plans.
@@ -40,17 +40,23 @@ The following is the approved order. Feature implementation and release target A
 
 **Dependency note:** Workstream 1 includes the minimum Drive connection/upload capability required for the agreed weekly Drive backup. Workstream 5 is the later completion of the broader manual + automatic Drive experience, including restore, account lifecycle, conflict/error handling, and user-facing backup management. This separation avoids postponing the selected weekly Drive destination while still keeping the advanced Drive work as the final workstream.
 
-### Refuelling Gap — additional Android enhancement
+### Refuelling Gap — completed on Android, 20 December 2026
 
-See the [Refuelling Gap implementation plan](refuellling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md) for requirements, shared calculation changes, dashboard tooltips, migration and acceptance tests. Owner direction dated 2026-12-11 makes Refuelling Gap the active Android implementation priority and authorizes it to proceed before Gate 0 sign-off; iOS sign-off and distribution are deferred. Coordinate schema and backup changes with Workstreams 1, 3 and 5. The advisory entry-time anomaly suggestion is limited to missing-refuelling review, not the excluded maintenance or efficiency-drop alerts. The plan explicitly corrects cost/km for all vehicles while preserving the arithmetic verified-mileage average.
+Refuelling Gap is complete on `main`. [PR #28](https://github.com/fahadrafan/MileageTracker/pull/28) merged the final fixes, including placement review when a new fuel entry conflicts with a recorded gap.
 
-**Owner decision, 2026-12-11:** Refuelling Gap implementation may proceed without waiting for Gate 0 sign-off; iOS sign-off and distribution are deferred. This is an explicit exception to the implementation prohibition above for this enhancement. Gate 0 Android build, migration, backup and physical-device evidence remains required readiness/release work and must not be reported as complete until reviewed.
+- Drivers can record missing fills in Add or Edit Fuel and manage gaps in Fuel History. Conflicting changes require review before saving.
+- Verified mileage and cost per kilometre exclude intervals that cross gaps. Dashboard tooltips explain when verified mileage resumes. The arithmetic average of verified mileage remains unchanged.
+- JSON backup v2 preserves gap placement and details. Version 1 backups still restore with no gaps.
+
+**Verification** — 134 automated tests passed across 72 host tests, 47 Android device tests and 15 Compose UI tests. See the [implementation plan](refuellling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md), [release notes](refuellling-gap/RELEASE_NOTES_REFUELLING_GAP.md) and [defect checklist](refuellling-gap/REFUELLING_GAP_DEFECT_RESOLUTION_PLAN.md).
+
+**Next milestone** — Gate 0 Android baseline readiness. The owner approved Refuelling Gap ahead of Gate 0 on 11 December 2026. Build, migration, backup and physical-device evidence still require review before Workstream 1. The Android reinstall and restore policy (DEF-09) remains deferred.
 
 ### Shared Add Fuel / Edit Fuel layout
 
 All optional additional data inputs must use a single reusable inline **Additional inputs** section below the existing primary inputs and above save actions. The row shows a right chevron when collapsed and a down chevron when expanded. New forms default collapsed; edit forms with existing optional data initially expand. Preserve entered values on collapse, show a subtle populated indicator, and expand to reveal optional validation errors. Use accessible shared Compose Multiplatform UI, smooth expansion and consistent Android behaviour. Preserve the existing primary form layout.
 
-Refuelling Gap (including conditional reason/notes) and receipt attachments belong inside this section. Receipt OCR is part of attachment controls; odometer OCR remains beside the odometer input; UPI remains in the save action area. Whichever relevant workstream lands first establishes the reusable section; later workstreams extend it rather than create separate panels. Do not expose controls for unimplemented features. See the detailed Refuelling Gap plan for state and interaction acceptance criteria. Each relevant workstream must test collapse/expand, retained data, edit initial state, validation, accessibility and Android behaviour.
+Refuelling Gap established this reusable section for the gap switch, reason and notes. Workstream 3 will extend it with receipt attachments. Receipt OCR is part of attachment controls; odometer OCR remains beside the odometer input; UPI remains in the save action area. Do not expose controls for unimplemented features. See the detailed Refuelling Gap plan for state and interaction acceptance criteria. Each relevant workstream must test collapse/expand, retained data, edit initial state, validation, accessibility and Android behaviour.
 
 ## 3. Current repository baseline and constraints
 
@@ -60,12 +66,12 @@ The plan was reviewed against the current repository documentation and implement
 
 - Android currently uses Kotlin, Jetpack Compose, MVVM, StateFlow, Room, repositories, and DataStore.
 - The documented architecture is UI → ViewModel → Repository → Room.
-- The existing backup implementation is `app/src/main/java/com/example/mileagetracker/backup/BackupAndRestoreManager.kt`.
-- Existing backup export is versioned JSON and includes vehicles, fuel entries, and settings.
-- Existing restore replaces vehicle and fuel data transactionally; settings are restored through DataStore.
+- The existing backup implementation is `shared/src/commonMain/kotlin/com/example/mileagetracker/backup/BackupAndRestoreManager.kt`.
+- JSON backup v2 includes vehicles, fuel entries, refuelling gaps and settings.
+- Existing restore replaces vehicles, fuel entries and refuelling gaps transactionally; settings are restored through DataStore.
 - Existing backup documentation describes a storage-agnostic JSON engine and Android Storage Access Framework integration.
-- The current fuel-entry entity is `app/src/main/java/com/example/mileagetracker/data/entity/FuelEntry.kt`.
-- The current Room database is version 3 and currently has `exportSchema = false`.
+- The current fuel-entry entity is `shared/src/commonMain/kotlin/com/example/mileagetracker/data/entity/FuelEntry.kt`.
+- Room uses schema v5 with `exportSchema = true`. Snapshots for versions 3, 4 and 5 are checked in.
 - The iOS migration plan already identifies database migration safety, JVM/Android framework coupling, and backup/restore portability as risks to resolve during migration.
 - Currency is an application setting and currently includes INR among the supported currencies.
 
@@ -74,7 +80,7 @@ The plan was reviewed against the current repository documentation and implement
 1. Do not replace or duplicate the existing mileage engine. Shared code must continue to use the established mileage calculation semantics.
 2. Do not bypass existing fuel-entry validation or odometer chronology validation when data comes from UPI-assisted entry, attachments, or OCR.
 3. Do not introduce destructive database migration as a shortcut. Resolve the existing schema-export/migration concerns against the current Android baseline before adding attachment tables or other persistent fields.
-4. Preserve compatibility with existing JSON backup version 1. Existing users must be able to restore legacy JSON backups after the new archive format is introduced.
+4. Preserve compatibility with JSON backup versions 1 and 2. Existing users must be able to restore legacy JSON backups after the new archive format is introduced.
 5. Keep file storage, camera, gallery, payment launching, background scheduling, OCR engines, and cloud-provider SDKs behind platform-specific interfaces.
 6. Respect Android background scheduling and payment-app discovery limitations.
 
@@ -142,7 +148,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 
 ### 4.6 Compatibility and restore
 
-- Continue accepting the existing standalone JSON backup version 1.
+- Continue accepting standalone JSON backups v1 and v2. Preserve all v2 refuelling gaps and their placement.
 - New ZIP backups carry an explicit package version separate from the JSON payload version.
 - Validate archive entries against path traversal, unexpected files, duplicate IDs, missing referenced images, oversized payloads, and checksum mismatches.
 - Restore must stage and validate all data/files before changing the live database.
@@ -155,7 +161,7 @@ The archive is one portable restore unit. A restore must validate the manifest, 
 
 - [ ] Correct timestamped ZIP filename is produced without overwriting a same-minute backup.
 - [ ] ZIP includes a valid manifest, versioned JSON, and all referenced attachment files.
-- [ ] Existing JSON v1 backups still restore.
+- [ ] JSON v1 and v2 backups still restore, including gap details in v2.
 - [ ] Weekly backup becomes due after seven days.
 - [ ] Offline/Drive-unavailable backup is staged locally and retried later.
 - [ ] Revoked authorization preserves the pending backup and prompts for reconnection.
@@ -384,7 +390,7 @@ Keep these interfaces small. Do not create abstractions that have no second impl
 - Existing mileage calculation fixtures.
 - Fuel calculator behaviour.
 - Odometer chronology hard blocks and soft warnings.
-- Existing JSON backup v1 export/import fixtures.
+- Legacy JSON v1 import fixtures and v2 export/import fixtures with refuelling gaps.
 - Replace-style restore and invalid/unsupported backup handling.
 - Existing Android database upgrade path and shared-code behaviour used by Android.
 
@@ -431,7 +437,7 @@ These are technical choices to validate against current platform APIs and the cu
 
 - [ ] All approved workstreams are delivered on Android.
 - [ ] Existing users' data survives all database and file migrations.
-- [ ] Existing JSON v1 backups remain restorable.
+- [ ] JSON v1 and v2 backups remain restorable with gap placements preserved.
 - [ ] New ZIP archives are portable between supported Android devices.
 - [ ] Weekly backups are staged safely and retried when possible.
 - [ ] Combined cloud retention keeps the latest three successful backups.
@@ -589,14 +595,14 @@ Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip
 
 Before attachment tables or any other Room schema change is implemented:
 
-1. Set Room schema export to enabled and configure a checked-in schema directory.
-2. Generate and commit the schema snapshot for the current database version 3 from the actual current source/build.
+1. Keep Room schema export enabled and retain the checked-in schema directory.
+2. Verify the [Room v5 snapshot](../shared/schemas/com.example.mileagetracker.data.database.FuelGarageDatabase/5.json) against the current build and commit a generated snapshot for each subsequent schema version.
 3. Establish the historical schema snapshots and migration chain for every released database version that must be supported. Do not reconstruct a historical schema by guessing from current entities.
 4. Add automated migration tests using representative on-disk databases for each supported starting version.
 5. Remove destructive migration fallback from production paths only when explicit migration coverage is complete; otherwise fail safely and preserve the existing database rather than dropping it.
 6. Make schema snapshots and migration tests required checks for every future database-changing PR.
 
-The current `exportSchema = false` state is a blocking prerequisite, not a minor documentation cleanup.
+Schema export is enabled. Gate 0 still requires review of migration coverage and data preservation.
 
 ## 15. Review disposition
 
