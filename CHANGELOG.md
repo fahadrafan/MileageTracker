@@ -30,14 +30,16 @@
 
 ### Fixed
 
+- Restore now enforces odometer chronology rules: duplicate odometers and dates that go backwards as odometer increases reject the backup before confirmation, while equal dates on increasing odometers remain valid.
+- Android backup import now checks the document's declared size when available and reads through a bounded stream capped at the 100 MiB archive limit, so oversized files are rejected without being loaded into memory.
 - Backup exports created in the same minute no longer reuse a file name (`_01`, `_02`, … suffixes).
 
 ### Verified
 
 - `:app:compileDebugKotlin`
-- `:app:testDebugUnitTest`
-- `:shared:testAndroidHostTest` — 89 tests pass, including archive naming/DST collisions, manifest schema, checksum/length/entry-count checks, corrupt/duplicate/traversal/encrypted/unsupported entries, tampering and archive limits.
-- `:shared:connectedAndroidDeviceTest` — 53 tests pass, including ZIP round trip, legacy v1/v2 JSON restore, cancel-before-apply and rollback.
+- `:app:testDebugUnitTest` — 1 test passes.
+- `:shared:testAndroidHostTest` — 94 tests pass, including archive naming/DST collisions, manifest schema, checksum/length/entry-count checks, corrupt/duplicate/traversal/encrypted/unsupported entries, tampering, archive limits, chronology validation (duplicate odometers, backwards dates, equal dates, unsorted input) and bounded input reading (at-limit acceptance and oversize rejection without reading the rest).
+- `:shared:connectedAndroidDeviceTest` — 55 tests pass, including ZIP round trip, legacy v1/v2 JSON restore, cancel-before-apply, rollback, and chronology rejection for legacy JSON and ZIP archives.
 - `:app:connectedDebugAndroidTest` — 16 instrumentation tests pass.
 - `:shared:compileAndroidDeviceTest`
 - `:shared:compileKotlinIosSimulatorArm64`

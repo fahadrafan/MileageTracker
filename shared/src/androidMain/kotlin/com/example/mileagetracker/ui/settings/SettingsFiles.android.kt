@@ -1,13 +1,18 @@
 package com.example.mileagetracker.ui.settings
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.example.mileagetracker.backup.BackupArchiveLimits
+import com.example.mileagetracker.backup.BackupFileTooLargeError
+import com.example.mileagetracker.backup.readBoundedBytes
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -49,16 +54,8 @@ internal actual fun rememberSettingsFiles(): SettingsFiles {
                     )
                 } ?: return null
                 return ImportDocument(
-                    read = {
-                        withContext(Dispatchers.IO) {
-                            resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        }
-                    },
-                    readBytes = {
-                        withContext(Dispatchers.IO) {
-                            resolver.openInputStream(uri)?.use { it.readBytes() }
-                        }
-                    }
+                    read = { readBoundedImportText(resolver, uri) },
+                    readBytes = { readBoundedImportBytes(resolver, uri) }
                 )
             }
 
@@ -97,6 +94,31 @@ internal actual fun rememberSettingsFiles(): SettingsFiles {
         }
     }
 }
+
+private suspend fun readBoundedImportBytes(resolver: ContentResolver, uri: Uri): ByteArray? =
+    withContext(Dispatchers.IO) {
+        val maxBytes = BackupArchiveLimits().maxArchiveBytes
+        val declaredSize = resolver.declaredSize(uri)
+        if (declaredSize != null && declaredSize > maxBytes) {
+            throw BackupFileTooLargeError()
+        }
+        resolver.openInputStream(uri)?.use { stream ->
+            readBoundedBytes(stream, maxBytes)
+        }
+    }
+
+private suspend fun readBoundedImportText(resolver: ContentResolver, uri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        readBoundedImportBytes(resolver, uri)?.decodeToString()
+    }
+
+private fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
+    query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (!cursor.moveToFirst()) return@use null
+        val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (sizeColumn < 0 || cursor.isNull(sizeColumn)) null else cursor.getLong(sizeColumn)
+    }
+}.getOrNull()
 
 private fun shareDocument(context: Context, uri: Uri, mimeType: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {

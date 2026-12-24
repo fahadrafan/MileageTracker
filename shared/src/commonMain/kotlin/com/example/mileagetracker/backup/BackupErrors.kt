@@ -41,6 +41,10 @@ class InvalidBackupArchiveError(
     cause
 )
 
+class BackupFileTooLargeError : BackupError(
+    "This backup file is larger than the supported import size limit. Please choose a smaller backup file."
+)
+
 class UnsupportedBackupArchiveVersionError(
     version: Int
 ) : BackupError(

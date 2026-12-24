@@ -4,6 +4,36 @@ import com.example.mileagetracker.domain.model.FuelEntry
 
 object ChronologyValidator {
 
+    /**
+     * Validates a complete history for one vehicle in ascending odometer and ID order.
+     * Duplicate odometers and dates that go backwards as the odometer increases are hard blocks.
+     * Equal dates on increasing odometers remain valid, matching individual entry validation.
+     */
+    fun validateHistory(entries: List<FuelEntry>): ChronologyValidationResult {
+        val orderedEntries = entries.sortedWith(
+            compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id }
+        )
+        for (index in 1 until orderedEntries.size) {
+            val previous = orderedEntries[index - 1]
+            val current = orderedEntries[index]
+            val conflict = when {
+                previous.odometerKm == current.odometerKm -> previous
+                current.dateMillis < previous.dateMillis -> previous
+                else -> null
+            }
+            if (conflict != null) {
+                return ChronologyValidationResult(
+                    type = ValidationType.HARD_BLOCK,
+                    conflictEntryId = conflict.id,
+                    conflictEntryNumber = index,
+                    conflictDateMillis = conflict.dateMillis,
+                    conflictOdometerKm = conflict.odometerKm
+                )
+            }
+        }
+        return ChronologyValidationResult(type = ValidationType.VALID)
+    }
+
     /** Takes one vehicle's entries in ascending odometer and ID order. */
     fun validate(
         entries: List<FuelEntry>,

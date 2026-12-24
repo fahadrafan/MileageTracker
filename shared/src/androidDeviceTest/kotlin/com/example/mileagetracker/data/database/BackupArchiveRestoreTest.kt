@@ -2,7 +2,9 @@ package com.example.mileagetracker.data.database
 
 import com.example.mileagetracker.backup.AndroidBackupArchiveService
 import com.example.mileagetracker.backup.BackupArchiveManifest
+import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.BackupImageStatus
+import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.backupJson
 import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.ui.settings.SettingsViewModel
@@ -12,6 +14,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -132,6 +135,44 @@ class BackupArchiveRestoreTest {
                 assertTrue(preview.isArchive)
                 assertTrue(preview.imagesExcluded)
                 viewModel.discardPreparedBackup()
+            }
+        }
+    }
+
+    @Test
+    fun zipArchiveWithInvalidChronologyIsRejectedBeforeConfirmation() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val archiveService = AndroidBackupArchiveService(
+                    appVersion = "1.0",
+                    platform = "Android test"
+                )
+                val container = AppContainer(database, backupArchiveService = archiveService)
+                val viewModel = SettingsViewModel(
+                    container.preferencesRepository,
+                    container.backupAndRestoreManager,
+                    container.backupArchiveService
+                )
+                viewModel.restoreBackupJson(legacyV1BackupJson)
+                val original = viewModel.exportBackupJson()
+                val fixture = backupJson.decodeFromString<BackupData>(legacyV2BackupJson)
+                val reversed = fixture.copy(
+                    fuelEntries = listOf(
+                        fixture.fuelEntries[0].copy(dateMillis = 1700200000000L),
+                        fixture.fuelEntries[1].copy(dateMillis = 1700100000000L)
+                    )
+                )
+                val archive = archiveService.createArchive(
+                    backupJson.encodeToString(BackupData.serializer(), reversed)
+                )
+
+                assertFailsWith<InvalidBackupFileError> {
+                    viewModel.prepareRestore(archive.bytes)
+                }
+                assertFailsWith<IllegalStateException> {
+                    viewModel.restorePreparedBackup()
+                }
+                assertEquals(original, viewModel.exportBackupJson())
             }
         }
     }

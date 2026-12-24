@@ -69,15 +69,20 @@ half-written, and previous backups are never overwritten.
 
 Import reads the selected file, fully validates the archive (or legacy JSON)
 and payload relationships, and then shows a confirmation with counts of what
-will be restored. Nothing is written before confirmation. When an archive
-reports `imageStatus: "excluded"`, the warning is highlighted and tapping
-Restore opens a second **Restore Without Images?** confirmation; cancelling it
-returns to the first dialog with the validated backup still staged and nothing
-written. Restore replaces
-existing fuel entries, vehicles, refuelling gaps, and settings inside one Room
-transaction; a failed or cancelled restore rolls back all four together and
-leaves the original data unchanged. CSV files are viewing-only and cannot be
-restored.
+will be restored. Restore re-applies the same odometer chronology rules used
+when saving fuel entries: duplicate odometers or dates that decrease as the
+odometer increases reject the backup before confirmation, while equal dates on
+increasing odometers remain valid. On Android, the selected document is checked
+against its declared size when available and read through a bounded stream
+capped at the 100 MiB archive limit, so an oversized file is rejected without
+being loaded into memory. Nothing is written before confirmation. When an
+archive reports `imageStatus: "excluded"`, the warning is highlighted and
+tapping Restore opens a second **Restore Without Images?** confirmation;
+cancelling it returns to the first dialog with the validated backup still
+staged and nothing written. Restore replaces existing fuel entries, vehicles,
+refuelling gaps, and settings inside one Room transaction; a failed or
+cancelled restore rolls back all four together and leaves the original data
+unchanged. CSV files are viewing-only and cannot be restored.
 
 ## Platform notes
 

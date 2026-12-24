@@ -50,6 +50,41 @@ class ChronologyValidatorTest {
     }
 
     @Test
+    fun historyRejectsDuplicateOdometersAfterSortingByOdometerAndId() {
+        val duplicate = entry(id = 3, odometerKm = 2000.0, dateMillis = 3000L)
+
+        assertEquals(
+            hardBlock(last, entryNumber = 2),
+            ChronologyValidator.validateHistory(listOf(first, last, duplicate))
+        )
+        assertEquals(
+            hardBlock(first, entryNumber = 1),
+            ChronologyValidator.validateHistory(listOf(first, first.copy(id = 9, dateMillis = 1500L)))
+        )
+    }
+
+    @Test
+    fun historyRejectsDatesThatGoBackwardsAsOdometerIncreases() {
+        val late = entry(id = 6, odometerKm = 1500.0, dateMillis = 2500L)
+        val backwards = entry(id = 4, odometerKm = 1800.0, dateMillis = 1500L)
+
+        assertEquals(
+            hardBlock(late, entryNumber = 2),
+            ChronologyValidator.validateHistory(listOf(backwards, first, late))
+        )
+    }
+
+    @Test
+    fun historyAllowsEqualDatesAndUnsortedInput() {
+        val equalDate = entry(id = 4, odometerKm = 2000.0, dateMillis = 1000L)
+
+        assertEquals(
+            ChronologyValidationResult(type = ValidationType.VALID),
+            ChronologyValidator.validateHistory(listOf(equalDate, first))
+        )
+    }
+
+    @Test
     fun editsIgnoreTheirOwnReadingAndKeepConflictNumbersFromTheFullHistory() {
         assertEquals(
             ValidationType.VALID,

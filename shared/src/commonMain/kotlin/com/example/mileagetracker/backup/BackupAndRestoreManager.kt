@@ -8,6 +8,8 @@ import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
+import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
@@ -171,6 +173,11 @@ class BackupAndRestoreManager(
             .mapValues { (_, list) ->
                 list.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
             }
+        for (entries in entriesByVehicle.values) {
+            if (ChronologyValidator.validateHistory(entries).type != ValidationType.VALID) {
+                throw InvalidBackupFileError()
+            }
+        }
         val indexByVehicleAndId = entriesByVehicle.mapValues { (_, list) ->
             list.mapIndexed { index, entry -> entry.id to index }.toMap()
         }
