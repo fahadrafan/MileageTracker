@@ -128,6 +128,7 @@ fun HomeScreen(
     if (showDialog) {
 
         VehicleDialog(
+            isEditing = isEditMode,
             title =
                 if (isEditMode) "Edit Vehicle"
                 else "Add Vehicle",

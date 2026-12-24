@@ -8,6 +8,8 @@ import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
+import com.example.mileagetracker.domain.fuel.ChronologyValidator
+import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
@@ -39,7 +41,19 @@ class BackupAndRestoreManager(
                 )
             }
         }
-        return json.encodeToString(BackupData.serializer(), data)
+        // An export must satisfy the same data constraints as a restore.
+        try {
+            validateBackupPayload(data)
+        } catch (error: InvalidBackupFileError) {
+            throw BackupError("Cannot export data that would fail restore validation. Check the fuel history.", error)
+        }
+        return json.encodeToString(BackupData.serializer(), data).also {
+            try {
+                it.checkPayloadSize()
+            } catch (error: BackupFileTooLargeError) {
+                throw BackupArchiveTooLargeError("the backup data exceeds 20 MiB.")
+            }
+        }
     }
 
     suspend fun exportCsv(formatDate: (Long) -> String): String {
@@ -81,7 +95,8 @@ class BackupAndRestoreManager(
         }
     }
 
-    suspend fun restore(jsonText: String) {
+    suspend fun prepareRestore(jsonText: String): PreparedBackupRestore {
+        jsonText.checkPayloadSize()
         val backup = try {
             json.decodeFromString(BackupData.serializer(), jsonText)
         } catch (error: SerializationException) {
@@ -90,6 +105,10 @@ class BackupAndRestoreManager(
             throw InvalidBackupFileError(error)
         }
 
+        return prepareRestore(backup)
+    }
+
+    internal fun prepareRestore(backup: BackupData): PreparedBackupRestore {
         if (!BackupVersion.isSupported(backup.version)) {
             throw UnsupportedBackupVersionError(backup.version)
         }
@@ -104,6 +123,11 @@ class BackupAndRestoreManager(
 
         validateBackupPayload(backup)
 
+        return PreparedBackupRestore(backup)
+    }
+
+    suspend fun applyRestore(prepared: PreparedBackupRestore) {
+        val backup = prepared.data
         val vehicles = backup.vehicles.map { it.toEntity() }
         val entries = backup.fuelEntries.map { it.toEntity() }
         val gaps = backup.refuellingGaps.map { it.toEntity() }
@@ -125,6 +149,10 @@ class BackupAndRestoreManager(
         } catch (error: Exception) {
             throw RestoreFailedError(error)
         }
+    }
+
+    suspend fun restore(jsonText: String) {
+        applyRestore(prepareRestore(jsonText))
     }
 
     private fun validateBackupPayload(backup: BackupData) {
@@ -162,6 +190,11 @@ class BackupAndRestoreManager(
             .mapValues { (_, list) ->
                 list.sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
             }
+        for (entries in entriesByVehicle.values) {
+            if (ChronologyValidator.validateHistory(entries).type != ValidationType.VALID) {
+                throw InvalidBackupFileError()
+            }
+        }
         val indexByVehicleAndId = entriesByVehicle.mapValues { (_, list) ->
             list.mapIndexed { index, entry -> entry.id to index }.toMap()
         }
@@ -226,6 +259,14 @@ class BackupAndRestoreManager(
             escaped
         }
     }
+}
+
+class PreparedBackupRestore internal constructor(
+    internal val data: BackupData
+) {
+    val vehicleCount: Int get() = data.vehicles.size
+    val entryCount: Int get() = data.fuelEntries.size
+    val gapCount: Int get() = data.refuellingGaps.size
 }
 
 internal val backupJson = Json {

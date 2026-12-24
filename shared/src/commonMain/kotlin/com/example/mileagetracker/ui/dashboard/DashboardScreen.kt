@@ -137,6 +137,7 @@ fun DashboardScreen(
     if (showDialog) {
 
         VehicleDialog(
+            isEditing = true,
             title = "Edit Vehicle",
 
             vehicleName = vehicleName,

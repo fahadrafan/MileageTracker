@@ -1,6 +1,7 @@
 package com.example.mileagetracker.di
 
 import com.example.mileagetracker.backup.BackupAndRestoreManager
+import com.example.mileagetracker.backup.BackupArchiveService
 import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
@@ -14,6 +15,7 @@ import com.example.mileagetracker.domain.repository.VehicleRepository
 
 class AppContainer(
     database: FuelGarageDatabase,
+    val backupArchiveService: BackupArchiveService? = null,
     loadInitialSettings: suspend () -> AppSettings = { AppSettings() }
 ) {
     val vehicleRepository: VehicleRepository = RoomVehicleRepository(database.vehicleDao())

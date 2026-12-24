@@ -15,10 +15,17 @@ import androidx.compose.runtime.setValue
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.components.fields.FGDropdownField
 
+internal fun availableFuelTypes(original: FuelType?): List<FuelType> = buildList {
+    add(FuelType.PETROL)
+    add(FuelType.DIESEL)
+    if (original == FuelType.CNG || original == FuelType.EV) add(original)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VehicleDialog(
     title: String,
+    isEditing: Boolean,
     vehicleName: String,
     registrationNumber: String,
     selectedFuelType: FuelType,
@@ -34,6 +41,10 @@ fun VehicleDialog(
     onSave: () -> Unit,
     onCancel: () -> Unit
 ) {
+    // Keep the original legacy choice available while the user changes the draft.
+    val fuelChoices = remember(isEditing) {
+        availableFuelTypes(if (isEditing) selectedFuelType else null)
+    }
     var vehicleNameFocused by remember {
         mutableStateOf(false)
     }
@@ -117,7 +128,7 @@ fun VehicleDialog(
                         }
                     ) {
 
-                        FuelType.entries.forEach { fuel ->
+                        fuelChoices.forEach { fuel ->
 
                             DropdownMenuItem(
                                 text = {

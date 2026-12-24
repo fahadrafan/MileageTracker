@@ -122,6 +122,52 @@ class BackupPersistenceTest {
     }
 
     @Test
+    fun restoreRejectsChronologyViolationsAndAllowsEqualDates() = runBlocking {
+        withTestBackup { container ->
+            container.backupAndRestoreManager.restore(v1Fixture)
+            val original = container.backupAndRestoreManager.exportJson()
+            val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
+            val first = fixture.fuelEntries.single()
+            val second = first.copy(
+                id = first.id + 1,
+                dateMillis = first.dateMillis + 86_400_000L,
+                odometerKm = first.odometerKm + 100.0
+            )
+
+            val duplicateOdometer = backupJson.encodeToString(
+                fixture.copy(
+                    fuelEntries = listOf(first, second.copy(odometerKm = first.odometerKm))
+                )
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(duplicateOdometer)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val reversedDates = backupJson.encodeToString(
+                fixture.copy(
+                    fuelEntries = listOf(
+                        first.copy(dateMillis = second.dateMillis),
+                        second.copy(dateMillis = first.dateMillis)
+                    )
+                )
+            )
+            assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore(reversedDates)
+            }
+            assertEquals(original, container.backupAndRestoreManager.exportJson())
+
+            val equalDates = backupJson.encodeToString(
+                fixture.copy(fuelEntries = listOf(first, second.copy(dateMillis = first.dateMillis)))
+            )
+            container.backupAndRestoreManager.restore(equalDates)
+            val restored = container.fuelRepository.getAllEntriesList().sortedBy { it.id }
+            assertEquals(listOf(first.id, second.id), restored.map { it.id })
+            assertEquals(listOf(first.dateMillis, first.dateMillis), restored.map { it.dateMillis })
+        }
+    }
+
+    @Test
     fun csvEscapesTextAndPreservesLocalDatesAndExistingNumericColumns() = runBlocking {
         val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
         val vehicle = fixture.vehicles.single()

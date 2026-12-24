@@ -1,25 +1,56 @@
 package com.example.mileagetracker.ui.settings
 
-import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
-import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.backup.BackupAndRestoreManager
+import com.example.mileagetracker.backup.BackupArchiveExport
+import com.example.mileagetracker.backup.BackupArchiveFormat
+import com.example.mileagetracker.backup.BackupArchiveLimits
+import com.example.mileagetracker.backup.BackupArchiveService
+import com.example.mileagetracker.backup.BackupFileTooLargeError
+import com.example.mileagetracker.backup.BackupImageStatus
+import com.example.mileagetracker.backup.InvalidBackupFileError
+import com.example.mileagetracker.backup.PreparedBackupRestore
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
-import com.example.mileagetracker.data.preferences.model.ThemeMode
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.ThemeMode
+import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
+import com.example.mileagetracker.utils.formatLocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class RestorePreview internal constructor(
+    private val prepared: PreparedBackupRestore,
+    val isArchive: Boolean,
+    val imagesExcluded: Boolean
+) {
+    val vehicleCount get() = prepared.vehicleCount
+    val entryCount get() = prepared.entryCount
+    val gapCount get() = prepared.gapCount
+
+    // Consume this confirmation exactly once, even if two taps arrive together.
+    private val consumed = MutableStateFlow(false)
+
+    internal fun claim(): PreparedBackupRestore {
+        check(consumed.compareAndSet(false, true)) { "This backup was already confirmed." }
+        return prepared
+    }
+}
 
 class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
-    private val backupAndRestoreManager: BackupAndRestoreManager? = null
+    private val backupAndRestoreManager: BackupAndRestoreManager? = null,
+    private val backupArchiveService: BackupArchiveService? = null
 ) : ViewModel() {
+
+    val supportsBackupArchive: Boolean
+        get() = backupArchiveService != null
 
     val themeMode =
         preferencesRepository.themeMode
@@ -88,6 +119,49 @@ class SettingsViewModel(
         requireNotNull(backupAndRestoreManager).exportCsv { millis ->
             formatLocalDate(millis, ISO_LOCAL_DATE_PATTERN)
         }
+    }
+
+    suspend fun exportBackupArchive(): BackupArchiveExport = withContext(Dispatchers.Default) {
+        val manager = requireNotNull(backupAndRestoreManager)
+        val archive = requireNotNull(backupArchiveService)
+        archive.createArchive(manager.exportJson())
+    }
+
+    internal suspend fun prepareRestore(document: ImportDocument): RestorePreview =
+        withContext(Dispatchers.Default) {
+            val manager = requireNotNull(backupAndRestoreManager)
+            when (val input = document.read(backupArchiveService)) {
+                null -> error("The selected file could not be opened. Please choose another backup file.")
+                is BackupInput.Archive -> RestorePreview(
+                    manager.prepareRestore(input.inspection.data),
+                    isArchive = true,
+                    imagesExcluded = input.inspection.manifest.imageStatus == BackupImageStatus.EXCLUDED
+                )
+                is BackupInput.Legacy -> RestorePreview(
+                    manager.prepareRestore(input.json),
+                    isArchive = false,
+                    imagesExcluded = false
+                )
+            }
+        }
+
+    suspend fun prepareRestore(bytes: ByteArray): RestorePreview = prepareRestore(
+        ImportDocument { archive ->
+            if (archive != null && BackupArchiveFormat.isZip(bytes)) {
+                BackupInput.Archive(archive.inspectArchive(bytes))
+            } else {
+                if (bytes.size > BackupArchiveLimits().maxPayloadBytes) throw BackupFileTooLargeError()
+                try {
+                    BackupInput.Legacy(bytes.decodeToString(throwOnInvalidSequence = true))
+                } catch (error: CharacterCodingException) {
+                    throw InvalidBackupFileError(error)
+                }
+            }
+        }
+    )
+
+    suspend fun restorePreparedBackup(preview: RestorePreview) = withContext(Dispatchers.Default) {
+        requireNotNull(backupAndRestoreManager).applyRestore(preview.claim())
     }
 
     suspend fun restoreBackupJson(jsonText: String) = withContext(Dispatchers.Default) {
