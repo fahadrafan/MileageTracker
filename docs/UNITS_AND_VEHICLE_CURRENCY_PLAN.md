@@ -14,7 +14,7 @@ Implementation has not started. All delivery checks below are open.
 
 | Action | Result |
 |---|---|
-| Change **Default Currency** in Settings | Apply immediately, without a confirmation. Leave all existing vehicles alone, including empty ones. |
+| Change **Default Currency** in Settings | Confirm before saving a different default. Existing vehicles keep their currencies, including vehicles with no fuel entries. |
 | Add a vehicle | Preselect the saved default once when the form opens. Allow an override. Saving the vehicle leaves the default unchanged. |
 | Edit a vehicle without fuel entries | Allow a currency change. Clear any stale last amount and price if the currency changes. |
 | Edit a vehicle with fuel entries | Show the currency as read-only. Keep the other vehicle fields editable. |
@@ -22,6 +22,18 @@ Implementation has not started. All delivery checks below are open.
 | Export or restore | Preserve each vehicle's currency and the app default separately. |
 
 Settings subtitle — “Used when adding new vehicles. Existing vehicles are unaffected.”
+
+**Default currency confirmation**
+
+> **Change default currency from INR to AED?**
+>
+> AED will be preselected only when you add a new vehicle. You can choose a different currency then.
+>
+> Existing vehicles will keep their currencies for both past and future fuel entries. No amounts will be converted.
+>
+> **Cancel** · **Change default**
+
+Use the saved and proposed currency codes in the dialog. Show it for every actual change in Settings, even before the first vehicle is added. Selecting the current default does nothing. Cancel, Back or dismissal discards the pending choice. Confirming updates only the app default. Restoring a backup uses its own confirmation flow.
 
 Edit Vehicle helper — “This vehicle has fuel records in INR. Changing currency would give those amounts a different meaning.” Substitute the vehicle's actual code.
 
@@ -33,13 +45,16 @@ Store the currency code, such as `INR` or `AED`, once on the vehicle. Derive the
 
 Keep distance and fuel preferences application-wide. Offer kilometres and miles, plus litres, US gallons and Imperial gallons. Always distinguish the two gallons, including in mileage labels. The [UK Vehicle Certification Agency](https://www.vehicle-certification-agency.gov.uk/fuel-consumption-co2/fuel-consumption-guide/fuel-cost/) uses Imperial mpg alongside fuel prices per litre.
 
-Propose one **Measurement Units** dialog with distance and fuel selectors and one Apply action. Keep selections local until the user applies them. Check all vehicles, including those with only recorded gap odometer bounds.
+Use one **Measurement Units** dialog with distance, fuel and mileage selectors and one Apply action. Keep selections local until the user applies them. Check all vehicles, including those with only recorded gap odometer bounds.
+
+**Mileage unit** offers Automatic (default), km/L, MPG (US), MPG (UK) and L/100 km. Show the resolved unit beside Automatic, such as “Automatic (km/L)”, and update it as the pending distance and fuel selections change. The six automatic combinations appear in Section 3. A manual selection stays fixed until the driver changes it or returns to Automatic. For example, a UK driver can enter miles and litres while viewing MPG (UK).
 
 | Situation | Behaviour |
 |---|---|
 | Same selection | Close without a write or warning. |
-| No vehicles, or no fuel entries and no recorded gap readings anywhere | Apply immediately. |
-| Any fuel entry or recorded gap reading exists | Show a preview and require confirmation. |
+| Only the mileage preference changes | Apply without a second dialog, even with fuel history. |
+| Distance or fuel unit changes with no fuel entries or recorded gap readings anywhere | Apply without a second dialog. |
+| Distance or fuel unit changes with any fuel entry or recorded gap reading | Show one preview and require one confirmation for all pending changes, including mileage. |
 | Cancel, Back or dismiss | Discard pending changes. Keep the previous settings and all records. |
 | Confirm | Save the preferences together, refresh all affected screens and leave stored readings untouched. |
 
@@ -59,10 +74,9 @@ Propose one **Measurement Units** dialog with distance and fuel selectors and on
 
 Generate the example from the old and new preferences using the same conversion functions as the app. Show only affected quantities and use the actual selected unit names. Keep the sample clearly labelled so it cannot be mistaken for a real fill.
 
-## 2. Choices to settle before implementation
+## 2. Open question before implementation
 
-1. **Mileage display.** Start with automatic mileage based on both selectors. An optional independent override would let UK drivers enter litres and miles while viewing Imperial mpg. Recommend offering **Automatic** plus an explicit mileage choice if that workflow is wanted. Decide before finalising the schema, settings and backup fields. The two-selector design below works without an override.
-2. **Pre-release readings.** Older records contain raw numbers and no per-entry unit history. Even a field named `odometerKm` may contain miles. With no production users, skip a full migration wizard. Recommend confirming the development dataset's original units once before migration and using a documented fixture convention for old backups. Never infer source units solely from the last selected setting. See Phase 1 for ambiguous data.
+**Pre-release readings.** Older records contain raw numbers and no per-entry unit history. Even a field named `odometerKm` may contain miles. With no production users, skip a full migration wizard. Recommend confirming the development dataset's original units once before migration and using a documented fixture convention for old backups. Never infer source units solely from the last selected setting. See Phase 1 for ambiguous data.
 
 ## 3. Conversion contract
 
@@ -75,11 +89,12 @@ Let **D** be kilometres per selected distance unit and **V** be litres per selec
 | Odometer, gap bounds, distance, range | km ÷ D | reading × D |
 | Fuel quantity | L ÷ V | quantity × V |
 | Price per fuel unit | price/L × V | price ÷ V |
-| Mileage | km/L × V ÷ D | Derived only |
+| Distance per fuel unit | km/L × V ÷ D | Derived only |
+| Litres per 100 km | 100 ÷ mileage in km/L | Derived only |
 | Cost per distance | cost/km × D | Derived only |
 | Amount paid and total spent | Unchanged | Unchanged |
 
-For an independent mileage override, take D and V for the mileage row from that override alone. Never change fuel input, fuel price or odometer units as a side effect.
+For a manual distance-per-fuel selection, use its own D and V for mileage only. Changing mileage alone leaves inputs, prices, cost per distance and range calculations unchanged. For L/100 km, lower values indicate better economy. Convert the engine's final result, including its existing average, once for display. Keep warning comparisons in km/L and adapt their wording to the displayed unit. Show the existing unavailable state for missing, non-positive or non-finite mileage before division.
 
 ### Reference values for tests
 
@@ -98,7 +113,8 @@ For 400 km travelled on 10 L at ₹100/L, the purchase remains ₹1,000 througho
 
 ### Phase 1 — Storage, migration and backup
 
-- [ ] Confirm the two open choices. Check the current Room and JSON versions again before assigning new ones. Retain an untouched copy of development data for comparison.
+- [ ] Confirm the original units of pre-release data. Check the current Room and JSON versions again before assigning new ones. Retain an untouched copy of development data for comparison.
+- [ ] Store the mileage preference in Room settings and JSON v3. Preserve Automatic as a choice rather than persisting its resolved label. Default to Automatic for new installs, upgrades and v1/v2 restores.
 - [ ] Add a required currency code to the vehicle entity, domain model and mappers. Keep `app_settings.currency` as the default. Do not duplicate currency on fuel entries or gaps.
 - [ ] Migrate Room v5 → v6 without dropping data. Seed existing vehicle currencies from the pre-upgrade app currency. Handle installations where the Room settings row is absent and Android still has legacy DataStore preferences. Resolve settings before finalising vehicle values. Export and check in the Room schema.
 - [ ] For confirmed legacy source units, normalise odometers, gap bounds, quantities, prices and last-price prefills exactly once. Leave amounts, IDs, dates, full-tank flags, gap links and entry ordering intact. Use the same conversion rules for database and backup imports.
@@ -109,7 +125,8 @@ For 400 km travelled on 10 L at ₹100/L, the purchase remains ₹1,000 througho
 
 ### Phase 2 — Vehicle and default currency
 
-- [ ] Add the default subtitle and currency selector to the shared vehicle dialog on Home and Dashboard. Preserve a user's override through recomposition and validation failures.
+- [ ] Add the Default Currency subtitle and confirmation in Settings. Keep the proposed code separate from the saved default until confirmation.
+- [ ] Add the currency selector to the shared vehicle dialog on Home and Dashboard. Preserve a user's override through recomposition and validation failures.
 - [ ] Enforce the lock in the repository within a write transaction. Recheck for fuel entries when saving an edit. Reject a stale currency edit if the first fill was added while the dialog was open. Similarly, guard a pending first fill against a currency change.
 - [ ] Pass the vehicle currency to all money displays and warnings. Do not show the app default while vehicle data is still loading. Verify edits to unrelated fields preserve the code and prefills.
 
@@ -130,9 +147,11 @@ For 400 km travelled on 10 L at ₹100/L, the purchase remains ₹1,000 througho
 ### Phase 5 — Verification and closeout
 
 - [ ] Cover all six combinations above, each unit changed independently, zero readings and repeated switches. Verify stored measurements are identical before and after 100 switches and after a cold restart.
+- [ ] Verify each manual mileage choice, a switch back to Automatic, restart and backup restore. Check that 16 km/L displays as 6.25 L/100 km. Confirm mileage alone skips the warning and a combined change with history prompts exactly once.
 - [ ] Test no vehicles, empty vehicles, gap-only readings and an empty vehicle alongside another with history. Check Apply, Cancel, Back, unchanged selection and failed writes.
 - [ ] Save in miles and gallons, edit in km and litres, then change only the date. Verify precision, prefills, chronology, duplicate blocks, gap bounds and unchanged verified mileage. Include partial fills and one-sided gaps.
-- [ ] Test INR and AED vehicles together. Change the default, override it on creation, attempt locked edits from both screens, delete the last fill and verify the agreed unlock behaviour.
+- [ ] Test the default currency dialog with no vehicles, empty vehicles and vehicles with INR and AED history. Check unchanged selection, Cancel, Back and dismissal cause no write. Confirm a new default, restart and verify only Add Vehicle preselection changes. Check past and new fills on existing vehicles retain their original currencies.
+- [ ] Override the default on creation, attempt locked edits from both screens, delete the last fill and verify the proposed unlock behaviour.
 - [ ] Test fresh creation, v5 upgrades with and without Room settings, legacy JSON v1/v2, older ZIPs, v3 round trips under non-metric preferences, invalid codes, ambiguous sources, failed restore and cancellation. Inspect CSV values and headers.
 - [ ] Run Android host, device and Compose tests. Verify dialog readability with large text, a small screen and dark theme. Record commands, device, pass/fail counts and any unresolved issues here before marking complete.
 
@@ -150,7 +169,7 @@ Paths below are relative to `shared/src/commonMain/kotlin/com/example/mileagetra
 | Area | Files to review or change |
 |---|---|
 | Vehicle data | `data/entity/Vehicle.kt`, `domain/model/Vehicle.kt`, `data/repository/EntityMappers.kt`, `data/dao/VehicleDao.kt`, `domain/repository/VehicleRepository.kt`, `data/repository/RoomVehicleRepository.kt` |
-| Database and preferences | `data/database/{FuelGarageDatabase,DatabaseMigrations,TypeConverters}.kt`, `data/preferences/{SettingsDao,UserPreferencesRepository}.kt`, `data/preferences/model/FuelUnit.kt`, repository `shared/schemas/` |
+| Database and preferences | `data/database/{FuelGarageDatabase,DatabaseMigrations,TypeConverters}.kt`, `data/preferences/{SettingsDao,UserPreferencesRepository}.kt`, `data/preferences/model/{FuelUnit,MileageUnit}.kt`, repository `shared/schemas/` |
 | Backup and CSV | `backup/{BackupData,BackupVersion,BackupAndRestoreManager,BackupArchiveManifest}.kt`, Android `AndroidBackupArchiveService.kt` |
 | Settings and vehicle forms | `ui/settings/{SettingsScreen,SettingsViewModel}.kt`, `ui/vehicle/VehicleDialog.kt`, `navigation/AppNavigation.kt`, `ui/dashboard/DashboardViewModel.kt` |
 | Conversion and validation | `utils/{UnitConverter,Formatters,MileageCalculator}.kt`, `domain/fuel/{FuelInput,FuelCalculator,ChronologyValidator,GapBounds}.kt`, `ui/fuel/{FuelEntryScreen,FuelEntryUiState,FuelEntryViewModel}.kt` |
