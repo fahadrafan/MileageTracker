@@ -15,7 +15,12 @@ internal fun writeEmptyDocument(
     openWithoutTruncation().use { output ->
         // Check the same seekable descriptor we will write, not just provider metadata.
         val channel = output.channel
-        if (channel.size() != 0L || channel.position() != 0L) throw IOException(message)
+        val emptyAtStart = try {
+            channel.size() == 0L && channel.position() == 0L
+        } catch (error: IOException) {
+            throw IOException(message, error)
+        }
+        if (!emptyAtStart) throw IOException(message)
         try {
             write(output)
             output.flush()

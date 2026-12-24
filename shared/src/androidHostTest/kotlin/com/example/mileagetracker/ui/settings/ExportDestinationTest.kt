@@ -2,9 +2,11 @@ package com.example.mileagetracker.ui.settings
 
 import java.io.File
 import java.io.IOException
+import java.nio.channels.ClosedChannelException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 
@@ -24,6 +26,20 @@ class ExportDestinationTest {
         assertFailsWith<IOException> {
             writeEmptyDocument(0L, { file.appendStream() }) { error("wrote") }
         }
+        assertEquals("original", file.readText())
+    }
+
+    @Test
+    fun failedChannelCheckShowsSafeExportGuidanceBeforeWriting() = withDocument { file ->
+        file.writeText("original")
+        // A closed channel reliably fails the descriptor check on any host OS.
+        val failure = assertFailsWith<IOException> {
+            writeEmptyDocument(0L, { file.appendStream().apply { channel.close() } }) {
+                error("Writing must not start when the channel cannot be checked")
+            }
+        }
+        assertEquals("Choose a new, empty file in a location that supports safe exports.", failure.message)
+        assertIs<ClosedChannelException>(failure.cause)
         assertEquals("original", file.readText())
     }
 
