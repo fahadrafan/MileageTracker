@@ -47,24 +47,26 @@ private class IosSettingsFiles(private val presenter: UIViewController) : Settin
             asCopy = false
         )
         val url = pick(picker) ?: return null
-        return ImportDocument {
-            withContext(Dispatchers.IO) {
-                val hasAccess = url.startAccessingSecurityScopedResource()
-                try {
-                    var contents: String? = null
-                    NSFileCoordinator().coordinateReadingItemAtURL(url, 0u, null) { readableUrl ->
-                        if (readableUrl != null) {
-                            contents = NSString.stringWithContentsOfURL(
-                                readableUrl, NSUTF8StringEncoding, null
-                            )
+        return ImportDocument(
+            read = {
+                withContext(Dispatchers.IO) {
+                    val hasAccess = url.startAccessingSecurityScopedResource()
+                    try {
+                        var contents: String? = null
+                        NSFileCoordinator().coordinateReadingItemAtURL(url, 0u, null) { readableUrl ->
+                            if (readableUrl != null) {
+                                contents = NSString.stringWithContentsOfURL(
+                                    readableUrl, NSUTF8StringEncoding, null
+                                )
+                            }
                         }
+                        contents
+                    } finally {
+                        if (hasAccess) url.stopAccessingSecurityScopedResource()
                     }
-                    contents
-                } finally {
-                    if (hasAccess) url.stopAccessingSecurityScopedResource()
                 }
             }
-        }
+        )
     }
 
     override suspend fun export(name: String, mimeType: String, content: String): ExportDocument? {

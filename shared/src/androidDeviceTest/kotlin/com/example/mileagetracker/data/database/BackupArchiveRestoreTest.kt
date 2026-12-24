@@ -1,0 +1,161 @@
+package com.example.mileagetracker.data.database
+
+import com.example.mileagetracker.backup.AndroidBackupArchiveService
+import com.example.mileagetracker.backup.BackupArchiveManifest
+import com.example.mileagetracker.backup.BackupImageStatus
+import com.example.mileagetracker.backup.backupJson
+import com.example.mileagetracker.di.AppContainer
+import com.example.mileagetracker.ui.settings.SettingsViewModel
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class BackupArchiveRestoreTest {
+
+    @Test
+    fun zipArchiveRoundTripPreservesVehiclesEntriesGapsAndSettings() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(
+                    database = database,
+                    backupArchiveService = AndroidBackupArchiveService(
+                        appVersion = "1.0",
+                        platform = "Android test"
+                    )
+                )
+                val viewModel = SettingsViewModel(
+                    container.preferencesRepository,
+                    container.backupAndRestoreManager,
+                    container.backupArchiveService
+                )
+                viewModel.restoreBackupJson(legacyV2BackupJson)
+                val original = viewModel.exportBackupJson()
+                val archive = viewModel.exportBackupArchive()
+                assertTrue(archive.fileName.startsWith("fuel_garage_backup_"))
+                assertTrue(archive.fileName.endsWith(".zip"))
+
+                viewModel.restoreBackupJson(legacyV1BackupJson)
+                val current = viewModel.exportBackupJson()
+                assertNotEquals(original, current)
+
+                val preview = viewModel.prepareRestore(archive.bytes)
+                assertTrue(preview.isArchive)
+                assertFalse(preview.imagesExcluded)
+                assertEquals(1, preview.vehicleCount)
+                assertEquals(2, preview.entryCount)
+                assertEquals(1, preview.gapCount)
+                assertEquals(current, viewModel.exportBackupJson())
+
+                viewModel.discardPreparedBackup()
+                assertEquals(current, viewModel.exportBackupJson())
+
+                viewModel.prepareRestore(archive.bytes)
+                viewModel.restorePreparedBackup()
+                assertEquals(original, viewModel.exportBackupJson())
+            }
+        }
+    }
+
+    @Test
+    fun legacyJsonRemainsRestorableWhenArchiveSupportIsInstalled() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(
+                    database = database,
+                    backupArchiveService = AndroidBackupArchiveService(
+                        appVersion = "1.0",
+                        platform = "Android test"
+                    )
+                )
+                val viewModel = SettingsViewModel(
+                    container.preferencesRepository,
+                    container.backupAndRestoreManager,
+                    container.backupArchiveService
+                )
+                viewModel.restoreBackupJson(legacyV2BackupJson)
+                val v2 = viewModel.exportBackupJson()
+
+                val preview = viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
+                assertFalse(preview.isArchive)
+                viewModel.restorePreparedBackup()
+                val v1 = viewModel.exportBackupJson()
+                assertNotEquals(v2, v1)
+
+                viewModel.prepareRestore(v2.encodeToByteArray())
+                viewModel.restorePreparedBackup()
+                assertEquals(v2, viewModel.exportBackupJson())
+            }
+        }
+    }
+
+    @Test
+    fun archiveImagesExcludedStatusIsSurfacedInRestorePreview() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val archiveService = AndroidBackupArchiveService(
+                    appVersion = "1.0",
+                    platform = "Android test"
+                )
+                val container = AppContainer(database, backupArchiveService = archiveService)
+                val viewModel = SettingsViewModel(
+                    container.preferencesRepository,
+                    container.backupAndRestoreManager,
+                    container.backupArchiveService
+                )
+                viewModel.restoreBackupJson(legacyV1BackupJson)
+                val archive = viewModel.exportBackupArchive()
+
+                val entries = zipEntries(archive.bytes)
+                val manifest = backupJson.decodeFromString(
+                    BackupArchiveManifest.serializer(),
+                    entries.getValue("manifest.json").decodeToString()
+                )
+                assertEquals(BackupImageStatus.ABSENT, manifest.imageStatus)
+
+                val excludedBytes = zipOf(
+                    listOf(
+                        "backup.json" to entries.getValue("backup.json"),
+                        "manifest.json" to backupJson.encodeToString(
+                            BackupArchiveManifest.serializer(),
+                            manifest.copy(imageStatus = BackupImageStatus.EXCLUDED)
+                        ).encodeToByteArray()
+                    )
+                )
+                val preview = viewModel.prepareRestore(excludedBytes)
+                assertTrue(preview.isArchive)
+                assertTrue(preview.imagesExcluded)
+                viewModel.discardPreparedBackup()
+            }
+        }
+    }
+
+    private fun zipEntries(bytes: ByteArray): Map<String, ByteArray> {
+        val entries = linkedMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+            }
+        }
+        return entries
+    }
+
+    private fun zipOf(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { (name, data) ->
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(data)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+}

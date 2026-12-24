@@ -40,7 +40,10 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var pendingImport by remember { mutableStateOf<ImportDocument?>(null) }
+    val supportsArchive = viewModel.supportsBackupArchive
+
+    var restorePreview by remember { mutableStateOf<RestorePreview?>(null) }
+    var confirmRestoreWithoutImages by remember { mutableStateOf(false) }
     var fileOperationInProgress by remember { mutableStateOf(false) }
     var exportedFile by remember { mutableStateOf<ExportedFile?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
@@ -52,6 +55,30 @@ fun SettingsScreen(
     fun showMessage(message: String) {
         scope.launch {
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    fun applyPreparedBackup() {
+        if (fileOperationInProgress) return
+        fileOperationInProgress = true
+        scope.launch {
+            try {
+                viewModel.restorePreparedBackup()
+                importResult = ImportResult(
+                    title = "Success ✅",
+                    message = "Your vehicles, fuel entries, refuelling gaps, and settings were restored successfully."
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                importResult = ImportResult(
+                    title = "Import Failed ❌",
+                    message = error.message
+                        ?: "Restore failed. Your existing data was not changed."
+                )
+            } finally {
+                fileOperationInProgress = false
+            }
         }
     }
 
@@ -142,14 +169,29 @@ fun SettingsScreen(
                         title = "Choose Format"
                     ) {
 
-                        SettingsRow(
-                            title = "Export as Backup JSON",
-                            value = "For restoring app data later",
-                            showChevron = false,
-                            onClick = {
-                                if (!fileOperationInProgress) exportFormat = ExportFormat.JSON
-                            }
-                        )
+                        if (supportsArchive) {
+
+                            SettingsRow(
+                                title = "Export Backup ZIP",
+                                value = "Recommended. For restoring app data later",
+                                showChevron = false,
+                                onClick = {
+                                    if (!fileOperationInProgress) exportFormat = ExportFormat.ZIP
+                                }
+                            )
+
+                        } else {
+
+                            SettingsRow(
+                                title = "Export as Backup JSON",
+                                value = "For restoring app data later",
+                                showChevron = false,
+                                onClick = {
+                                    if (!fileOperationInProgress) exportFormat = ExportFormat.JSON
+                                }
+                            )
+
+                        }
 
                         HorizontalDivider()
 
@@ -244,7 +286,7 @@ fun SettingsScreen(
 
                         SettingsRow(
                             title = "Export Backup",
-                            value = "Choose JSON or CSV",
+                            value = if (supportsArchive) "Choose ZIP or CSV" else "Choose JSON or CSV",
                             onClick = {
                                 showExportScreen = true
                             }
@@ -254,7 +296,11 @@ fun SettingsScreen(
 
                         SettingsRow(
                             title = "Import Backup",
-                            value = "Choose backup JSON file",
+                            value = if (supportsArchive) {
+                                "Choose backup ZIP or JSON file"
+                            } else {
+                                "Choose backup JSON file"
+                            },
                             onClick = {
                                 if (!fileOperationInProgress) showImportInfoDialog = true
                             }
@@ -371,11 +417,27 @@ fun SettingsScreen(
                         fileOperationInProgress = true
                         scope.launch {
                             try {
-                                val content = when (format) {
-                                    ExportFormat.JSON -> viewModel.exportBackupJson()
-                                    ExportFormat.CSV -> viewModel.exportBackupCsv()
+                                val document = when (format) {
+                                    ExportFormat.ZIP -> {
+                                        val archive = viewModel.exportBackupArchive()
+                                        files.exportBytes(
+                                            archive.fileName,
+                                            format.mimeType,
+                                            archive.bytes
+                                        )
+                                    }
+                                    ExportFormat.JSON -> files.export(
+                                        checkNotNull(format.fileName),
+                                        format.mimeType,
+                                        viewModel.exportBackupJson()
+                                    )
+                                    ExportFormat.CSV -> files.export(
+                                        checkNotNull(format.fileName),
+                                        format.mimeType,
+                                        viewModel.exportBackupCsv()
+                                    )
                                 }
-                                files.export(format.fileName, format.mimeType, content)?.let { document ->
+                                if (document != null) {
                                     exportedFile = ExportedFile(format, document)
                                 }
                             } catch (error: CancellationException) {
@@ -410,10 +472,16 @@ fun SettingsScreen(
                 showImportInfoDialog = false
             },
             title = {
-                Text("Import Backup JSON")
+                Text("Import Backup")
             },
             text = {
-                Text("Only backup JSON files exported from Fuel Garage can be imported. CSV files are for viewing only and cannot restore app data.\n\nNote: Any existing vehicle data will be erased before importing.\n\nDo you want to continue?")
+                Text(
+                    if (supportsArchive) {
+                        "Choose a Fuel Garage backup ZIP or a legacy backup JSON file. CSV files are for viewing only and cannot restore app data.\n\nNote: Any existing vehicle data will be erased before importing.\n\nDo you want to continue?"
+                    } else {
+                        "Only backup JSON files exported from Fuel Garage can be imported. CSV files are for viewing only and cannot restore app data.\n\nNote: Any existing vehicle data will be erased before importing.\n\nDo you want to continue?"
+                    }
+                )
             },
             confirmButton = {
                 TextButton(
@@ -422,13 +490,21 @@ fun SettingsScreen(
                         fileOperationInProgress = true
                         scope.launch {
                             try {
-                                pendingImport = files.pickImport()
+                                val document = files.pickImport() ?: return@launch
+                                val bytes = document.bytes()
+                                    ?: error(
+                                        "The selected file could not be opened. Please choose another backup file."
+                                    )
+                                confirmRestoreWithoutImages = false
+                                restorePreview = viewModel.prepareRestore(bytes)
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
+                                viewModel.discardPreparedBackup()
                                 importResult = ImportResult(
-                                    "Import Failed",
-                                    error.message ?: "The file picker could not be opened."
+                                    "Import Failed ❌",
+                                    error.message
+                                        ?: "Restore failed. Your existing data was not changed."
                                 )
                             } finally {
                                 fileOperationInProgress = false
@@ -451,60 +527,102 @@ fun SettingsScreen(
         )
     }
 
-    pendingImport?.let { document ->
+    restorePreview?.let { preview ->
 
-        AlertDialog(
-            onDismissRequest = {
-                pendingImport = null
-            },
-            title = {
-                Text("Import Backup?")
-            },
-            text = {
-                Text("This will replace your current vehicles, fuel entries, and settings.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingImport = null
+        if (confirmRestoreWithoutImages) {
 
-                        fileOperationInProgress = true
-                        scope.launch {
-                            try {
-                                val text = document.read()
-                                    ?: error("The selected file could not be opened. Please choose another backup JSON file.")
-                                viewModel.restoreBackupJson(text)
-                                importResult = ImportResult(
-                                    title = "Success ✅",
-                                    message = "Your vehicles, fuel entries, and settings were restored successfully."
-                                )
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (error: Exception) {
-                                importResult = ImportResult(
-                                    title = "Import Failed ❌",
-                                    message = error.message
-                                        ?: "Restore failed. Your existing data was not changed."
-                                )
-                            } finally {
-                                fileOperationInProgress = false
+            AlertDialog(
+                onDismissRequest = {
+                    confirmRestoreWithoutImages = false
+                },
+                title = {
+                    Text("Restore Without Images?")
+                },
+                text = {
+                    Text(
+                        "Images were excluded from this backup, so no images will be restored and they cannot be recovered from this backup.\n\nAre you sure you want to continue?"
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmRestoreWithoutImages = false
+                            restorePreview = null
+                            applyPreparedBackup()
+                        }
+                    ) {
+                        Text("Restore Anyway")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            confirmRestoreWithoutImages = false
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
+
+        } else {
+
+            AlertDialog(
+                onDismissRequest = {
+                    restorePreview = null
+                    confirmRestoreWithoutImages = false
+                    viewModel.discardPreparedBackup()
+                },
+                title = {
+                    Text("Restore Backup?")
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            buildString {
+                                appendLine("Vehicles: ${preview.vehicleCount}")
+                                appendLine("Fuel entries: ${preview.entryCount}")
+                                append("Refuelling gaps: ${preview.gapCount}")
                             }
+                        )
+                        Text("This will replace your current vehicles, fuel entries, refuelling gaps, and settings.")
+                        if (preview.imagesExcluded) {
+                            Text(
+                                text = "Images were excluded from this backup, so they cannot be recovered.",
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        pendingImport = null
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (preview.imagesExcluded) {
+                                confirmRestoreWithoutImages = true
+                            } else {
+                                restorePreview = null
+                                confirmRestoreWithoutImages = false
+                                applyPreparedBackup()
+                            }
+                        }
+                    ) {
+                        Text("Restore")
                     }
-                ) {
-                    Text("Cancel")
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            restorePreview = null
+                            confirmRestoreWithoutImages = false
+                            viewModel.discardPreparedBackup()
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
                 }
-            }
-        )
+            )
+
+        }
     }
 
     if (showThemeDialog) {
@@ -730,26 +848,33 @@ fun SettingsRow(
 private enum class ExportFormat(
     val title: String,
     val message: String,
-    val fileName: String,
     val mimeType: String,
     val successTitle: String,
-    val successMessage: String
+    val successMessage: String,
+    val fileName: String? = null
 ) {
+    ZIP(
+        title = "Export Backup ZIP?",
+        message = "This will create a backup ZIP containing all vehicles, fuel entries, refuelling gaps, and settings, with integrity checks. You can use it later to restore your app data.",
+        mimeType = "application/zip",
+        successTitle = "Backup ZIP Exported",
+        successMessage = "Your backup ZIP file has been saved. Do you want to share it now?"
+    ),
     JSON(
         title = "Export Backup JSON?",
-        message = "This will export all vehicles, fuel entries, and settings into a backup JSON file. You can use this file later to restore your app data.",
-        fileName = "fuel_garage_backup.json",
+        message = "This will export all vehicles, fuel entries, and settings into a legacy backup JSON file. You can use this file later to restore your app data.",
         mimeType = "application/json",
         successTitle = "Backup Exported",
-        successMessage = "Your backup JSON file has been saved. Do you want to share it now?"
+        successMessage = "Your backup JSON file has been saved. Do you want to share it now?",
+        fileName = "fuel_garage_backup.json"
     ),
     CSV(
         title = "Export CSV File?",
         message = "This will export your vehicle and fuel entry data as a spreadsheet-friendly CSV file. CSV exports are for viewing or analysis only and cannot restore app data.",
-        fileName = "fuel_garage_data.csv",
         mimeType = "text/csv",
         successTitle = "CSV Exported",
-        successMessage = "Your CSV file has been saved. Do you want to share it now?"
+        successMessage = "Your CSV file has been saved. Do you want to share it now?",
+        fileName = "fuel_garage_data.csv"
     )
 }
 

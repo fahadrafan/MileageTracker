@@ -81,7 +81,7 @@ class BackupAndRestoreManager(
         }
     }
 
-    suspend fun restore(jsonText: String) {
+    suspend fun prepareRestore(jsonText: String): PreparedBackupRestore {
         val backup = try {
             json.decodeFromString(BackupData.serializer(), jsonText)
         } catch (error: SerializationException) {
@@ -104,6 +104,11 @@ class BackupAndRestoreManager(
 
         validateBackupPayload(backup)
 
+        return PreparedBackupRestore(backup)
+    }
+
+    suspend fun applyRestore(prepared: PreparedBackupRestore) {
+        val backup = prepared.data
         val vehicles = backup.vehicles.map { it.toEntity() }
         val entries = backup.fuelEntries.map { it.toEntity() }
         val gaps = backup.refuellingGaps.map { it.toEntity() }
@@ -125,6 +130,10 @@ class BackupAndRestoreManager(
         } catch (error: Exception) {
             throw RestoreFailedError(error)
         }
+    }
+
+    suspend fun restore(jsonText: String) {
+        applyRestore(prepareRestore(jsonText))
     }
 
     private fun validateBackupPayload(backup: BackupData) {
@@ -226,6 +235,14 @@ class BackupAndRestoreManager(
             escaped
         }
     }
+}
+
+class PreparedBackupRestore internal constructor(
+    internal val data: BackupData
+) {
+    val vehicleCount: Int get() = data.vehicles.size
+    val entryCount: Int get() = data.fuelEntries.size
+    val gapCount: Int get() = data.refuellingGaps.size
 }
 
 internal val backupJson = Json {

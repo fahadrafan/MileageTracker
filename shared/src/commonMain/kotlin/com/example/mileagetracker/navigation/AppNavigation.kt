@@ -112,7 +112,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
         composable<Settings> {
 
             val viewModel = viewModel {
-                SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+                SettingsViewModel(
+                    container.preferencesRepository,
+                    container.backupAndRestoreManager,
+                    container.backupArchiveService
+                )
             }
 
             SettingsScreen(

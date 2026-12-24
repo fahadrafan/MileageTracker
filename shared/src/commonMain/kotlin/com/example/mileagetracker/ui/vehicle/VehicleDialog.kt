@@ -19,6 +19,7 @@ import com.example.mileagetracker.ui.components.fields.FGDropdownField
 @Composable
 fun VehicleDialog(
     title: String,
+    isEditing: Boolean,
     vehicleName: String,
     registrationNumber: String,
     selectedFuelType: FuelType,
@@ -117,7 +118,12 @@ fun VehicleDialog(
                         }
                     ) {
 
-                        FuelType.entries.forEach { fuel ->
+                        val availableFuelTypes = if (isEditing) {
+                            FuelType.entries
+                        } else {
+                            listOf(FuelType.PETROL, FuelType.DIESEL)
+                        }
+                        availableFuelTypes.forEach { fuel ->
 
                             DropdownMenuItem(
                                 text = {

@@ -123,13 +123,22 @@ fuel_garage_backup_YYYYMMDDHHmm.zip
 
 ### 4.5 Acceptance criteria
 
-- [ ] Manual ZIP export and restore work offline without a Drive connection or image controls.
-- [ ] Timestamped filenames never overwrite another backup, including same-minute exports.
-- [ ] The ZIP contains only `backup.json` and `manifest.json`. The manifest records zero images and a valid payload checksum.
-- [ ] Standalone JSON v1 and v2 restore, including gap details and placement in v2.
-- [ ] A local ZIP round trip preserves all vehicles, fuel entries, gaps and settings.
-- [ ] Corrupt, oversized or unsupported archives are rejected before replacement.
-- [ ] Cancellation and failed or interrupted restores leave the original data recoverable.
+- [x] Manual ZIP export and restore work offline without a Drive connection or image controls.
+- [x] Timestamped filenames never overwrite another backup, including same-minute exports.
+- [x] The ZIP contains only `backup.json` and `manifest.json`. The manifest records zero images and a valid payload checksum.
+- [x] Standalone JSON v1 and v2 restore, including gap details and placement in v2.
+- [x] A local ZIP round trip preserves all vehicles, fuel entries, gaps and settings.
+- [x] Corrupt, oversized or unsupported archives are rejected before replacement.
+- [x] Cancellation and failed or interrupted restores leave the original data recoverable.
+
+**Status — implemented on Android and manually verified on a physical device, 24 December 2026.**
+
+- Archive contract, manifest and limits: `shared/src/commonMain/kotlin/com/example/mileagetracker/backup/BackupArchive*.kt`.
+- Android ZIP codec, validation and local-time naming: `shared/src/androidMain/kotlin/com/example/mileagetracker/backup/AndroidBackupArchiveService.kt`.
+- Two-phase restore (`prepareRestore` validates without writing, `applyRestore` replaces all four tables in one Room transaction): `BackupAndRestoreManager.kt`.
+- Settings export offers ZIP + CSV; import accepts ZIP or legacy JSON and confirms the validated contents before replacing data. Archives whose manifest reports `imageStatus: "excluded"` highlight the missing-images warning and require a second **Restore Without Images?** confirmation; cancelling returns to the first dialog with nothing written. iOS keeps the JSON/CSV flow and reports ZIP unavailable.
+- Verification: `:shared:testAndroidHostTest` (89 tests, including 11 archive service tests) covers naming/collisions/DST, manifest schema, checksums, corrupt/duplicate/traversal/encrypted/unsupported entries, manifest tampering and all archive limits. `:shared:connectedAndroidDeviceTest` (53 tests) covers legacy v1/v2 JSON bytes, ZIP round trips preserving vehicles/entries/gaps/settings, cancel-before-apply, and rollback on failure. App instrumentation tests (16) pass. See [backup-restore documentation](backup-restore.md).
+- Manual verification on a physical Android phone (24 December 2026): ZIP export produced a same-minute `_01` archive containing only `backup.json` and `manifest.json` (package format 1, zero attachments); the excluded-images import highlighted the warning, opened **Restore Without Images?** on **Restore**, returned to the first dialog unchanged on **Cancel**, restored on **Restore Anyway**, and a normal ZIP showed only one confirmation.
 
 ## 5. Workstream 2 — UPI app launch
 
