@@ -2,12 +2,14 @@ package com.example.mileagetracker.di
 
 import android.content.Context
 import com.example.mileagetracker.backup.AndroidBackupArchiveService
+import com.example.mileagetracker.backup.BackupStaging
 import com.example.mileagetracker.data.database.openFuelGarageDatabase
 import com.example.mileagetracker.data.preferences.readLegacySettings
 import com.example.mileagetracker.shared.getPlatformName
 
 fun openAndroidAppContainer(context: Context): AppContainer {
     val applicationContext = context.applicationContext
+    BackupStaging.removeOrphans(applicationContext.cacheDir)
     return AppContainer(
         database = openFuelGarageDatabase(applicationContext),
         backupArchiveService = AndroidBackupArchiveService(

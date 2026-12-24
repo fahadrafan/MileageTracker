@@ -12,7 +12,7 @@ class BackupArchiveExport(
 )
 
 class BackupArchiveInspection(
-    val payloadJson: String,
+    val data: BackupData,
     val manifest: BackupArchiveManifest
 )
 

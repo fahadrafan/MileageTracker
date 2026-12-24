@@ -10,7 +10,13 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.di.AppContainer
+import com.example.mileagetracker.ui.settings.BackupInput
+import com.example.mileagetracker.ui.settings.ImportDocument
 import com.example.mileagetracker.ui.settings.SettingsViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,14 +47,11 @@ class BackupRestoreFlowTest {
                 assertFalse(preview.imagesExcluded)
                 assertEquals(original, viewModel.exportBackupJson())
 
-                viewModel.discardPreparedBackup()
-                assertEquals(original, viewModel.exportBackupJson())
-                assertFailsWith<IllegalStateException> {
-                    runBlocking { viewModel.restorePreparedBackup() }
-                }
-
-                viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
-                viewModel.restorePreparedBackup()
+                // A later choice or failed validation must not replace the earlier preview.
+                viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
+                assertFailsWith<InvalidBackupFileError> { viewModel.prepareRestore("{".encodeToByteArray()) }
+                viewModel.restorePreparedBackup(preview)
+                assertFailsWith<IllegalStateException> { viewModel.restorePreparedBackup(preview) }
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -78,11 +81,9 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray()))
 
-                viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray()))
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -93,6 +94,38 @@ class BackupRestoreFlowTest {
                     AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
                     container.preferencesRepository.getSettingsSnapshot()
                 )
+            }
+        }
+    }
+
+    @Test
+    fun cancelledSlowPreparationCannotReplaceNewerPreview() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val vm = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+                val started = CompletableDeferred<Unit>()
+                val finish = CompletableDeferred<Unit>()
+                val old = launch {
+                    vm.prepareRestore(ImportDocument {
+                        started.complete(Unit)
+                        withContext(NonCancellable) { finish.await() }
+                        BackupInput.Legacy(legacyV1BackupJson)
+                    })
+                }
+                started.await()
+                old.cancel()
+                val preview = try {
+                    vm.prepareRestore(legacyV2BackupJson.encodeToByteArray())
+                } finally {
+                    finish.complete(Unit)
+                }
+                old.join()
+                assertTrue(old.isCancelled)
+                vm.restorePreparedBackup(preview)
+                val restored = backupJson.decodeFromString(BackupData.serializer(), vm.exportBackupJson())
+                assertEquals(2, restored.fuelEntries.size)
+                assertEquals("Highway", restored.vehicles.single().name)
             }
         }
     }
@@ -120,9 +153,6 @@ class BackupRestoreFlowTest {
                         legacyV1BackupJson.replace("\"version\": 1", "\"version\": 99")
                             .encodeToByteArray()
                     )
-                }
-                assertFailsWith<IllegalStateException> {
-                    viewModel.restorePreparedBackup()
                 }
                 assertEquals(original, viewModel.exportBackupJson())
             }

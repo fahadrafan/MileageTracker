@@ -1,6 +1,6 @@
 # Fuel Garage 2.0 — Android Enhancement Roadmap
 
-> **Status** — Refuelling Gap complete on Android · Gate 0 review pending
+> **Status** — Refuelling Gap complete on Android · Workstream 1 acceptance passed locally · Gate 0 review pending
 > **Implementation gate:** Android baseline and data-safety readiness (Gate 0); iOS completion is not required.
 > **Platforms:** Android only for all future features. Existing iOS implementation is frozen and retained.
 > **Scope rule:** Owner decision, 2026-12-11: defer iOS development and distribution to prioritize Android. Resume only with explicit owner approval. Preserve existing iOS source and project configuration; avoid unnecessary shared-code breakage, but iOS parity, builds, device testing and release are not gates for Android. This decision supersedes earlier cross-platform requirements and iOS migration dependencies in related plans.
@@ -50,7 +50,7 @@ Refuelling Gap is complete on `main`. [PR #28](https://github.com/fahadrafan/Mil
 
 **Verification** — 134 automated tests passed across 72 host tests, 47 Android device tests and 15 Compose UI tests. See the [implementation plan](refuellling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md), [release notes](refuellling-gap/RELEASE_NOTES_REFUELLING_GAP.md) and [defect checklist](refuellling-gap/REFUELLING_GAP_DEFECT_RESOLUTION_PLAN.md).
 
-**Next milestone** — Gate 0 Android baseline readiness. The owner approved Refuelling Gap ahead of Gate 0 on 11 December 2026. Build, migration, backup and physical-device evidence still require review before Workstream 1. The Android reinstall and restore policy (DEF-09) remains deferred.
+**Gate 0** — The owner approved Refuelling Gap ahead of Gate 0 on 11 December 2026. The [Workstream 1 results](#45-acceptance-criteria) provide Android build, backup and device evidence. The separate baseline review remains open. The Android reinstall and restore policy (DEF-09) remains deferred.
 
 ### Shared Add Fuel / Edit Fuel layout
 
@@ -131,15 +131,45 @@ fuel_garage_backup_YYYYMMDDHHmm.zip
 - [x] Corrupt, oversized or unsupported archives are rejected before replacement.
 - [x] Cancellation and failed or interrupted restores leave the original data recoverable.
 
-**Status — implemented on Android and manually verified on a physical device, 24 December 2026.**
+**24 December 2026 · Workstream 1 passed all seven acceptance criteria on the local PR #29 changes.**
+
+#### Automated verification
+
+The Gradle XML reports show 177 passes, zero failures, zero errors and zero skips. The owner also confirmed that the debug build and installation passed.
+
+| Suite | Passed | Environment |
+|---|---:|---|
+| `:shared:testAndroidHostTest` | 104 | JVM |
+| `:app:testDebugUnitTest` | 1 | JVM |
+| `:shared:connectedAndroidDeviceTest` | 56 | CPH2585, Android 16 |
+| `:app:connectedDebugAndroidTest` | 16 | CPH2585, Android 16 |
+
+- The device suite passed `cancelledSlowPreparationCannotReplaceNewerPreview`, ZIP and legacy JSON round trips, chronology rejection and transaction rollback. A separate controlled ViewModel check confirmed that a cancelled 10-entry import could not replace the newer 20-entry preview. A second confirmation was rejected.
+- Host tests covered the stored ZIP fallback, incomplete and inconsistent archive records, unsupported file types, the 20 MiB JSON limit, staging cleanup and export protection. Direct Kotlin compilation also passed for the iOS simulator ARM64 library.
+
+#### Owner-reported manual checks
+
+| Cases | Coverage | Result |
+|---|---|---|
+| TC01–TC03 | JSON v1, JSON v2 with a gap, offline ZIP round trip and settings | Pass |
+| TC04–TC05 | Same-minute exports and existing backup protection | Pass |
+| TC06–TC08 | Cancellation, rotation during import and double-tap confirmation | Pass |
+| TC09–TC10 | Image exclusion confirmation and restart after interruption during validation | Pass |
+| TC11 | CNG and EV restrictions when adding or editing vehicles | Pass |
+
+**Additional device coverage outside TC01–TC11**
+
+- [ ] Check low storage with a controlled test device or emulator.
+- [ ] Verify that a provider reporting an unknown size or failing mid-write leaves existing backups intact.
+
+#### Implementation
 
 - Archive contract, manifest and limits: `shared/src/commonMain/kotlin/com/example/mileagetracker/backup/BackupArchive*.kt`.
 - Android ZIP codec, validation and local-time naming: `shared/src/androidMain/kotlin/com/example/mileagetracker/backup/AndroidBackupArchiveService.kt`.
 - Two-phase restore (`prepareRestore` validates without writing, `applyRestore` replaces all four tables in one Room transaction): `BackupAndRestoreManager.kt`.
 - Settings export offers ZIP + CSV; import accepts ZIP or legacy JSON and confirms the validated contents before replacing data. Archives whose manifest reports `imageStatus: "excluded"` highlight the missing-images warning and require a second **Restore Without Images?** confirmation; cancelling returns to the first dialog with nothing written. iOS keeps the JSON/CSV flow and reports ZIP unavailable.
-- Restore re-applies the odometer chronology rules from `ChronologyValidator`: duplicate odometers and dates that go backwards as odometer increases reject the backup before confirmation, while equal dates on increasing odometers remain valid. Android import checks the document's declared size when available and reads through a bounded stream capped at the 100 MiB archive limit before validation.
-- Verification: `:shared:testAndroidHostTest` (94 tests, including 11 archive service tests, 8 chronology validation tests and 2 bounded-read tests) covers naming/collisions/DST, manifest schema, checksums, corrupt/duplicate/traversal/encrypted/unsupported entries, manifest tampering, archive limits, chronology rules and bounded reading. `:shared:connectedAndroidDeviceTest` (55 tests) covers legacy v1/v2 JSON bytes, ZIP round trips preserving vehicles/entries/gaps/settings, cancel-before-apply, rollback on failure and chronology rejection for legacy JSON and ZIP archives. `:app:testDebugUnitTest` (1 test) and app instrumentation tests (16) pass; `:shared:compileKotlinIosSimulatorArm64` passes. See [backup-restore documentation](backup-restore.md).
-- Manual verification on a physical Android phone (24 December 2026): ZIP export produced a same-minute `_01` archive containing only `backup.json` and `manifest.json` (package format 1, zero attachments); the excluded-images import highlighted the warning, opened **Restore Without Images?** on **Restore**, returned to the first dialog unchanged on **Cancel**, restored on **Restore Anyway**, and a normal ZIP showed only one confirmation. The post-review chronology restore and bounded-read safeguards are covered by automated tests above; a physical-device recheck is not yet recorded.
+- Restore re-applies the odometer chronology rules from `ChronologyValidator`: duplicate odometers and dates that go backwards as odometer increases reject the backup before confirmation, while equal dates on increasing odometers remain valid. Android stages imports in private cache with a 100 MiB ZIP limit and a 20 MiB standalone JSON limit. Each preview owns its validated records and is single-use.
+- See [Backup and Restore](backup-restore.md) for format limits and file handling.
 
 ## 5. Workstream 2 — UPI app launch
 

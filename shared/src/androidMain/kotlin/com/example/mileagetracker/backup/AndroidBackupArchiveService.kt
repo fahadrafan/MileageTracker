@@ -2,15 +2,18 @@ package com.example.mileagetracker.backup
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
-import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.serialization.SerializationException
@@ -70,7 +73,15 @@ class AndroidBackupArchiveService(
         if (payloadBytes.size.toLong() + manifestBytes.size.toLong() > limits.maxUncompressedBytes) {
             throw BackupArchiveTooLargeError("the backup contents are larger than the supported size limit.")
         }
-        val archiveBytes = writeZip(payloadBytes, manifestBytes)
+        if (limits.maxEntries < 2) throw BackupArchiveTooLargeError("the ZIP entry limit is too low.")
+        val total = payloadBytes.size.toLong() + manifestBytes.size
+        var archiveBytes = writeZip(payloadBytes, manifestBytes, stored = false)
+        if (limits.exceedsRatio(total, archiveBytes.size.toLong())) {
+            archiveBytes = writeZip(payloadBytes, manifestBytes, stored = true)
+        }
+        if (limits.exceedsRatio(total, archiveBytes.size.toLong())) {
+            throw BackupArchiveTooLargeError("the ZIP exceeds the supported compression ratio.")
+        }
         if (archiveBytes.size.toLong() > limits.maxArchiveBytes) {
             throw BackupArchiveTooLargeError("the backup ZIP is larger than the supported size limit.")
         }
@@ -85,116 +96,86 @@ class AndroidBackupArchiveService(
         return BackupArchiveExport(fileName = fileName, bytes = archiveBytes)
     }
 
-    override fun inspectArchive(bytes: ByteArray): BackupArchiveInspection {
-        if (bytes.size.toLong() > limits.maxArchiveBytes) {
+    override fun inspectArchive(bytes: ByteArray): BackupArchiveInspection =
+        inspect(bytes.size.toLong(), { offset, count ->
+            bytes.copyOfRange(offset.toInt(), offset.toInt() + count)
+        }) { ByteArrayInputStream(bytes) }
+
+    internal fun inspectArchive(file: File): BackupArchiveInspection =
+        RandomAccessFile(file, "r").use { source ->
+            inspect(source.length(), { offset, count ->
+                source.seek(offset)
+                ByteArray(count).also { source.readFully(it) }
+            }) { file.inputStream().buffered() }
+        }
+
+    private fun inspect(
+        length: Long,
+        read: (Long, Int) -> ByteArray,
+        open: () -> InputStream
+    ): BackupArchiveInspection {
+        if (length > limits.maxArchiveBytes) {
             throw InvalidBackupArchiveError("the ZIP is larger than the supported archive size limit.")
         }
-        if (!BackupArchiveFormat.isZip(bytes)) {
-            throw InvalidBackupArchiveError("the file is not a ZIP archive.")
-        }
-
-        val contents = readEntries(bytes)
-        val payloadBytes = contents.payload
-            ?: throw InvalidBackupArchiveError("$BACKUP_ARCHIVE_PAYLOAD_NAME is missing.")
-        val manifestBytes = contents.manifest
-            ?: throw InvalidBackupArchiveError("$BACKUP_ARCHIVE_MANIFEST_NAME is missing.")
-
-        val manifest = parseManifest(manifestBytes)
-        val payloadJson = decodeUtf8(payloadBytes, BACKUP_ARCHIVE_PAYLOAD_NAME)
-        val payloadData = parsePayload(payloadJson)
-        validateManifest(manifest, payloadBytes, payloadData)
-
-        return BackupArchiveInspection(payloadJson = payloadJson, manifest = manifest)
-    }
-
-    private fun writeZip(payloadBytes: ByteArray, manifestBytes: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip ->
-            zip.putNextEntry(ZipEntry(BACKUP_ARCHIVE_PAYLOAD_NAME))
-            zip.write(payloadBytes)
-            zip.closeEntry()
-            zip.putNextEntry(ZipEntry(BACKUP_ARCHIVE_MANIFEST_NAME))
-            zip.write(manifestBytes)
-            zip.closeEntry()
-        }
-        return out.toByteArray()
-    }
-
-    private fun readEntries(bytes: ByteArray): ArchiveContents {
-        var payload: ByteArray? = null
-        var manifest: ByteArray? = null
-        var entryCount = 0
-        var totalUncompressed = 0L
-        val seenNames = HashSet<String>()
-
-        try {
-            ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    entryCount++
-                    if (entryCount > limits.maxEntries) {
-                        throw InvalidBackupArchiveError("the ZIP contains too many files.")
+        val contents = try {
+            val entries = BackupZipDirectory(length, read).entries(limits)
+            val total = entries.sumOf { it.size }
+            if (total > limits.maxUncompressedBytes || limits.exceedsRatio(total, length)) {
+                throw InvalidBackupArchiveError("the ZIP exceeds the size or compression limit.")
+            }
+            ZipInputStream(open()).use { zip ->
+                entries.associate { expected ->
+                    val entry = zip.nextEntry ?: throw InvalidBackupArchiveError("missing ZIP entry.")
+                    if (entry.name != expected.name || entry.method != expected.method) {
+                        throw InvalidBackupArchiveError("the ZIP entries do not match the directory.")
                     }
-
-                    val name = entry.name.orEmpty()
-                    if (name.startsWith(ATTACHMENTS_DIRECTORY)) {
-                        throw UnsupportedBackupArchiveContentError(
-                            "it contains image attachments, which this version of the app cannot restore."
-                        )
+                    // The directory sizes have already passed all limits. Read exactly that many
+                    // bytes and require EOF so actual decompression cannot exceed the budget.
+                    val bytes = ByteArray(expected.size.toInt())
+                    var offset = 0
+                    while (offset < bytes.size) {
+                        val count = zip.read(bytes, offset, minOf(READ_BUFFER_SIZE, bytes.size - offset))
+                        if (count <= 0) throw InvalidBackupArchiveError("a ZIP entry is incomplete.")
+                        offset += count
                     }
-                    if (name != BACKUP_ARCHIVE_PAYLOAD_NAME && name != BACKUP_ARCHIVE_MANIFEST_NAME) {
-                        throw InvalidBackupArchiveError("the ZIP contains an unexpected file: $name.")
-                    }
-                    if (!seenNames.add(name)) {
-                        throw InvalidBackupArchiveError("the ZIP contains duplicate files.")
-                    }
-
-                    val entryLimit = when (name) {
-                        BACKUP_ARCHIVE_PAYLOAD_NAME -> limits.maxPayloadBytes
-                        else -> limits.maxManifestBytes
-                    }
-                    val content = readEntry(zip, name, entryLimit)
-                    totalUncompressed += content.size
-                    if (totalUncompressed > limits.maxUncompressedBytes) {
-                        throw InvalidBackupArchiveError(
-                            "the ZIP contents are larger than the supported size limit."
-                        )
-                    }
-                    if (totalUncompressed > limits.compressionRatioFloorBytes &&
-                        totalUncompressed > bytes.size.toLong() * limits.maxCompressionRatio
-                    ) {
-                        throw InvalidBackupArchiveError(
-                            "the ZIP is compressed beyond the supported limit."
-                        )
-                    }
-
-                    when (name) {
-                        BACKUP_ARCHIVE_PAYLOAD_NAME -> payload = content
-                        else -> manifest = content
-                    }
+                    if (zip.read() != -1 || entry.crc != expected.crc ||
+                        entry.size != expected.size || entry.compressedSize != expected.compressed
+                    ) throw InvalidBackupArchiveError("a ZIP entry size or checksum is inconsistent.")
+                    entry.name to bytes
+                }.also {
+                    if (zip.nextEntry != null) throw InvalidBackupArchiveError("unexpected ZIP entry.")
                 }
             }
-        } catch (error: ZipException) {
-            throw InvalidBackupArchiveError("the ZIP file is corrupt or uses an unsupported feature.", error)
         } catch (error: IOException) {
             throw InvalidBackupArchiveError("the ZIP file could not be read.", error)
         }
-
-        return ArchiveContents(payload = payload, manifest = manifest)
+        val manifest = parseManifest(contents.getValue(BACKUP_ARCHIVE_MANIFEST_NAME))
+        val payload = contents.getValue(BACKUP_ARCHIVE_PAYLOAD_NAME)
+        validateManifest(manifest, payload)
+        val data = parsePayload(decodeUtf8(payload, BACKUP_ARCHIVE_PAYLOAD_NAME))
+        if (manifest.backupPayload.schemaVersion != data.version || manifest.entryCount != data.fuelEntries.size) {
+            throw InvalidBackupArchiveError("the manifest version or entry count does not match the payload.")
+        }
+        return BackupArchiveInspection(data, manifest)
     }
 
-    private fun readEntry(zip: ZipInputStream, name: String, maxBytes: Long): ByteArray {
+    private fun writeZip(payloadBytes: ByteArray, manifestBytes: ByteArray, stored: Boolean): ByteArray {
         val out = ByteArrayOutputStream()
-        val buffer = ByteArray(READ_BUFFER_SIZE)
-        var total = 0L
-        while (true) {
-            val read = zip.read(buffer)
-            if (read == -1) break
-            total += read
-            if (total > maxBytes) {
-                throw InvalidBackupArchiveError("$name is larger than the supported size limit.")
+        ZipOutputStream(out).use { zip ->
+            fun write(name: String, bytes: ByteArray) {
+                val entry = ZipEntry(name)
+                if (stored) {
+                    entry.method = ZipEntry.STORED
+                    entry.size = bytes.size.toLong()
+                    entry.compressedSize = entry.size
+                    entry.crc = CRC32().apply { update(bytes) }.value
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
             }
-            out.write(buffer, 0, read)
+            write(BACKUP_ARCHIVE_PAYLOAD_NAME, payloadBytes)
+            write(BACKUP_ARCHIVE_MANIFEST_NAME, manifestBytes)
         }
         return out.toByteArray()
     }
@@ -220,8 +201,7 @@ class AndroidBackupArchiveService(
 
     private fun validateManifest(
         manifest: BackupArchiveManifest,
-        payloadBytes: ByteArray,
-        payloadData: BackupData
+        payloadBytes: ByteArray
     ) {
         if (manifest.packageFormatVersion != BACKUP_ARCHIVE_FORMAT_VERSION) {
             throw UnsupportedBackupArchiveVersionError(manifest.packageFormatVersion)
@@ -241,11 +221,6 @@ class AndroidBackupArchiveService(
         }
         if (!BackupVersion.isSupported(payloadRef.schemaVersion)) {
             throw UnsupportedBackupVersionError(payloadRef.schemaVersion)
-        }
-        if (payloadRef.schemaVersion != payloadData.version) {
-            throw InvalidBackupArchiveError(
-                "$BACKUP_ARCHIVE_MANIFEST_NAME does not match the backup data version."
-            )
         }
         if (payloadRef.byteLength != payloadBytes.size.toLong()) {
             throw InvalidBackupArchiveError(
@@ -269,11 +244,6 @@ class AndroidBackupArchiveService(
         if (manifest.imageStatus == BackupImageStatus.INCLUDED) {
             throw UnsupportedBackupArchiveContentError(
                 "it includes image attachments, which this version of the app cannot restore."
-            )
-        }
-        if (manifest.entryCount < 0 || manifest.entryCount != payloadData.fuelEntries.size) {
-            throw InvalidBackupArchiveError(
-                "$BACKUP_ARCHIVE_MANIFEST_NAME entry count does not match the backup data."
             )
         }
     }
@@ -300,13 +270,7 @@ class AndroidBackupArchiveService(
             (byte.toInt() and 0xff).toString(16).padStart(2, '0')
         }
 
-    private class ArchiveContents(
-        val payload: ByteArray?,
-        val manifest: ByteArray?
-    )
-
     private companion object {
-        const val ATTACHMENTS_DIRECTORY = "attachments/"
         const val READ_BUFFER_SIZE = 16 * 1024
         val UTC_OFFSET_REGEX = Regex("^[+-](\\d{2}):(\\d{2})$")
         val backupTimestampFormat: DateTimeFormatter =

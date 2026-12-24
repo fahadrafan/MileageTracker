@@ -1,6 +1,8 @@
 package com.example.mileagetracker.ui.settings
 
 import androidx.compose.runtime.Composable
+import com.example.mileagetracker.backup.BackupArchiveInspection
+import com.example.mileagetracker.backup.BackupArchiveService
 import com.example.mileagetracker.backup.BackupArchiveUnavailableError
 
 internal interface SettingsFiles {
@@ -10,12 +12,12 @@ internal interface SettingsFiles {
         throw BackupArchiveUnavailableError()
 }
 
-internal class ImportDocument(
-    val read: suspend () -> String?,
-    val readBytes: (suspend () -> ByteArray?)? = null
-) {
-    suspend fun bytes(): ByteArray? = readBytes?.invoke() ?: read()?.encodeToByteArray()
+internal sealed interface BackupInput {
+    class Legacy(val json: String) : BackupInput
+    class Archive(val inspection: BackupArchiveInspection) : BackupInput
 }
+
+internal class ImportDocument(val read: suspend (BackupArchiveService?) -> BackupInput?)
 
 internal class ExportDocument(
     val share: () -> Unit,

@@ -60,7 +60,7 @@ private class IosSettingsFiles(private val presenter: UIViewController) : Settin
                                 )
                             }
                         }
-                        contents
+                        contents?.let { BackupInput.Legacy(it) }
                     } finally {
                         if (hasAccess) url.stopAccessingSecurityScopedResource()
                     }

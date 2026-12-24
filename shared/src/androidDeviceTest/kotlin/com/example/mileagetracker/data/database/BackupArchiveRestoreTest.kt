@@ -56,11 +56,8 @@ class BackupArchiveRestoreTest {
                 assertEquals(1, preview.gapCount)
                 assertEquals(current, viewModel.exportBackupJson())
 
-                viewModel.discardPreparedBackup()
-                assertEquals(current, viewModel.exportBackupJson())
-
-                viewModel.prepareRestore(archive.bytes)
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(preview)
+                assertFailsWith<IllegalStateException> { viewModel.restorePreparedBackup(preview) }
                 assertEquals(original, viewModel.exportBackupJson())
             }
         }
@@ -87,12 +84,11 @@ class BackupArchiveRestoreTest {
 
                 val preview = viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
                 assertFalse(preview.isArchive)
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(preview)
                 val v1 = viewModel.exportBackupJson()
                 assertNotEquals(v2, v1)
 
-                viewModel.prepareRestore(v2.encodeToByteArray())
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(viewModel.prepareRestore(v2.encodeToByteArray()))
                 assertEquals(v2, viewModel.exportBackupJson())
             }
         }
@@ -134,7 +130,6 @@ class BackupArchiveRestoreTest {
                 val preview = viewModel.prepareRestore(excludedBytes)
                 assertTrue(preview.isArchive)
                 assertTrue(preview.imagesExcluded)
-                viewModel.discardPreparedBackup()
             }
         }
     }
@@ -168,9 +163,6 @@ class BackupArchiveRestoreTest {
 
                 assertFailsWith<InvalidBackupFileError> {
                     viewModel.prepareRestore(archive.bytes)
-                }
-                assertFailsWith<IllegalStateException> {
-                    viewModel.restorePreparedBackup()
                 }
                 assertEquals(original, viewModel.exportBackupJson())
             }

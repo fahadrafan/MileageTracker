@@ -58,12 +58,12 @@ fun SettingsScreen(
         }
     }
 
-    fun applyPreparedBackup() {
+    fun applyPreparedBackup(preview: RestorePreview) {
         if (fileOperationInProgress) return
         fileOperationInProgress = true
         scope.launch {
             try {
-                viewModel.restorePreparedBackup()
+                viewModel.restorePreparedBackup(preview)
                 importResult = ImportResult(
                     title = "Success ✅",
                     message = "Your vehicles, fuel entries, refuelling gaps, and settings were restored successfully."
@@ -491,16 +491,11 @@ fun SettingsScreen(
                         scope.launch {
                             try {
                                 val document = files.pickImport() ?: return@launch
-                                val bytes = document.bytes()
-                                    ?: error(
-                                        "The selected file could not be opened. Please choose another backup file."
-                                    )
                                 confirmRestoreWithoutImages = false
-                                restorePreview = viewModel.prepareRestore(bytes)
+                                restorePreview = viewModel.prepareRestore(document)
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
-                                viewModel.discardPreparedBackup()
                                 importResult = ImportResult(
                                     "Import Failed ❌",
                                     error.message
@@ -548,7 +543,7 @@ fun SettingsScreen(
                         onClick = {
                             confirmRestoreWithoutImages = false
                             restorePreview = null
-                            applyPreparedBackup()
+                            applyPreparedBackup(preview)
                         }
                     ) {
                         Text("Restore Anyway")
@@ -571,7 +566,6 @@ fun SettingsScreen(
                 onDismissRequest = {
                     restorePreview = null
                     confirmRestoreWithoutImages = false
-                    viewModel.discardPreparedBackup()
                 },
                 title = {
                     Text("Restore Backup?")
@@ -602,7 +596,7 @@ fun SettingsScreen(
                             } else {
                                 restorePreview = null
                                 confirmRestoreWithoutImages = false
-                                applyPreparedBackup()
+                                applyPreparedBackup(preview)
                             }
                         }
                     ) {
@@ -614,7 +608,6 @@ fun SettingsScreen(
                         onClick = {
                             restorePreview = null
                             confirmRestoreWithoutImages = false
-                            viewModel.discardPreparedBackup()
                         }
                     ) {
                         Text("Cancel")

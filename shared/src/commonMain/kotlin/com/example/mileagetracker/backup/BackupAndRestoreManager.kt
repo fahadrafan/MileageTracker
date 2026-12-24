@@ -41,7 +41,19 @@ class BackupAndRestoreManager(
                 )
             }
         }
-        return json.encodeToString(BackupData.serializer(), data)
+        // An export must satisfy the same data constraints as a restore.
+        try {
+            validateBackupPayload(data)
+        } catch (error: InvalidBackupFileError) {
+            throw BackupError("Cannot export data that would fail restore validation. Check the fuel history.", error)
+        }
+        return json.encodeToString(BackupData.serializer(), data).also {
+            try {
+                it.checkPayloadSize()
+            } catch (error: BackupFileTooLargeError) {
+                throw BackupArchiveTooLargeError("the backup data exceeds 20 MiB.")
+            }
+        }
     }
 
     suspend fun exportCsv(formatDate: (Long) -> String): String {
@@ -84,6 +96,7 @@ class BackupAndRestoreManager(
     }
 
     suspend fun prepareRestore(jsonText: String): PreparedBackupRestore {
+        jsonText.checkPayloadSize()
         val backup = try {
             json.decodeFromString(BackupData.serializer(), jsonText)
         } catch (error: SerializationException) {
@@ -92,6 +105,10 @@ class BackupAndRestoreManager(
             throw InvalidBackupFileError(error)
         }
 
+        return prepareRestore(backup)
+    }
+
+    internal fun prepareRestore(backup: BackupData): PreparedBackupRestore {
         if (!BackupVersion.isSupported(backup.version)) {
             throw UnsupportedBackupVersionError(backup.version)
         }

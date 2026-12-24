@@ -4,18 +4,20 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import com.example.mileagetracker.backup.BackupArchiveLimits
-import com.example.mileagetracker.backup.BackupFileTooLargeError
-import com.example.mileagetracker.backup.readBoundedBytes
+import com.example.mileagetracker.backup.AndroidBackupArchiveService
+import com.example.mileagetracker.backup.BackupArchiveUnavailableError
+import com.example.mileagetracker.backup.BackupStaging
+import com.example.mileagetracker.backup.InvalidBackupFileError
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -53,17 +55,34 @@ internal actual fun rememberSettingsFiles(): SettingsFiles {
                         )
                     )
                 } ?: return null
-                return ImportDocument(
-                    read = { readBoundedImportText(resolver, uri) },
-                    readBytes = { readBoundedImportBytes(resolver, uri) }
-                )
+                return ImportDocument { archive ->
+                    withContext(Dispatchers.IO) {
+                        resolver.openInputStream(uri)?.use { input ->
+                            BackupStaging.read(context.cacheDir, input, resolver.declaredSize(uri)) { file, zip ->
+                                if (zip) {
+                                    val codec = archive as? AndroidBackupArchiveService
+                                        ?: throw BackupArchiveUnavailableError()
+                                    BackupInput.Archive(codec.inspectArchive(file))
+                                } else {
+                                    try {
+                                        BackupInput.Legacy(file.readBytes().decodeToString(throwOnInvalidSequence = true))
+                                    } catch (error: CharacterCodingException) {
+                                        throw InvalidBackupFileError(error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             override suspend fun export(name: String, mimeType: String, content: String): ExportDocument? {
                 val launcher = if (mimeType == "text/csv") exportCsv else exportJson
                 val uri = selection.await { launcher.launch(name) } ?: return null
                 writeExport(uri) { stream ->
-                    stream.bufferedWriter().use { it.write(content) }
+                    val writer = stream.bufferedWriter()
+                    writer.write(content)
+                    writer.flush()
                 }
                 return ExportDocument(share = { shareDocument(context, uri, mimeType) })
             }
@@ -71,46 +90,28 @@ internal actual fun rememberSettingsFiles(): SettingsFiles {
             override suspend fun exportBytes(name: String, mimeType: String, content: ByteArray): ExportDocument? {
                 val uri = selection.await { exportZip.launch(name) } ?: return null
                 writeExport(uri) { stream ->
-                    stream.use { it.write(content) }
+                    stream.write(content)
                 }
                 return ExportDocument(share = { shareDocument(context, uri, mimeType) })
             }
 
             private suspend fun writeExport(uri: Uri, write: (java.io.OutputStream) -> Unit) {
-                try {
-                    withContext(Dispatchers.IO) {
-                        checkNotNull(resolver.openOutputStream(uri)) {
+                withContext(Dispatchers.IO) {
+                    writeEmptyDocument(resolver.declaredSize(uri), openWithoutTruncation = {
+                        val descriptor = checkNotNull(resolver.openFileDescriptor(uri, "rw")) {
                             "The selected file could not be opened."
-                        }.let(write)
+                        }
+                        ParcelFileDescriptor.AutoCloseOutputStream(descriptor)
+                    }) { output ->
+                        ensureActive()
+                        write(output)
+                        ensureActive()
                     }
-                } catch (error: Exception) {
-                    // Remove an incomplete export without touching any previous backup.
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        runCatching { resolver.delete(uri, null, null) }
-                    }
-                    throw error
                 }
             }
         }
     }
 }
-
-private suspend fun readBoundedImportBytes(resolver: ContentResolver, uri: Uri): ByteArray? =
-    withContext(Dispatchers.IO) {
-        val maxBytes = BackupArchiveLimits().maxArchiveBytes
-        val declaredSize = resolver.declaredSize(uri)
-        if (declaredSize != null && declaredSize > maxBytes) {
-            throw BackupFileTooLargeError()
-        }
-        resolver.openInputStream(uri)?.use { stream ->
-            readBoundedBytes(stream, maxBytes)
-        }
-    }
-
-private suspend fun readBoundedImportText(resolver: ContentResolver, uri: Uri): String? =
-    withContext(Dispatchers.IO) {
-        readBoundedImportBytes(resolver, uri)?.decodeToString()
-    }
 
 private fun ContentResolver.declaredSize(uri: Uri): Long? = runCatching {
     query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->

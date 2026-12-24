@@ -54,7 +54,7 @@ class AndroidBackupArchiveServiceTest {
         assertEquals(sha256Hex(payloadBytes), manifest.backupPayload.sha256)
 
         val inspection = service().inspectArchive(export.bytes)
-        assertEquals(samplePayloadJson, inspection.payloadJson)
+        assertEquals(sampleData, inspection.data)
         assertEquals(manifest, inspection.manifest)
     }
 
@@ -69,7 +69,7 @@ class AndroidBackupArchiveServiceTest {
         assertEquals(1, manifest.backupPayload.schemaVersion)
 
         val inspection = service().inspectArchive(export.bytes)
-        assertEquals(legacyPayload, inspection.payloadJson)
+        assertEquals(sampleData.copy(version = BackupVersion.LEGACY_V1, refuellingGaps = emptyList()), inspection.data)
     }
 
     @Test
@@ -384,6 +384,58 @@ class AndroidBackupArchiveServiceTest {
         )
         assertFailsWith<InvalidBackupArchiveError> {
             service(limits = strictLimits).inspectArchive(export.bytes)
+        }
+    }
+
+    @Test
+    fun highlyCompressibleExportFallsBackToStoredAndRestoresUnderDefaultLimits() {
+        val data = sampleData.copy(refuellingGaps = listOf(
+            sampleData.refuellingGaps.single().copy(notes = "Missed one fill. ".repeat(80_000))
+        ))
+        val payload = backupJson.encodeToString(BackupData.serializer(), data)
+        val export = service().createArchive(payload)
+        ZipInputStream(export.bytes.inputStream()).use { zip ->
+            assertEquals(ZipEntry.STORED, zip.nextEntry.method)
+        }
+        assertEquals(data, service().inspectArchive(export.bytes).data)
+        assertFailsWith<BackupArchiveTooLargeError> {
+            service(limits = BackupArchiveLimits(maxArchiveBytes = 100_000)).createArchive(payload)
+        }
+    }
+
+    @Test
+    fun directoryAndLocalRecordsMustDescribeTheSameRegularFiles() {
+        val bytes = service().createArchive(samplePayloadJson).bytes
+        val end = bytes.size - 22
+        val central = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(end + 16)
+        fun reject(input: ByteArray) {
+            assertFailsWith<InvalidBackupArchiveError> { service().inspectArchive(input) }
+        }
+        reject(bytes.copyOf(end))
+        reject(bytes.copyOf(end - 5) + bytes.copyOfRange(end, bytes.size))
+        reject(bytes.copyOf().apply { this[end + 4] = 1 }) // multi-disk
+        reject(bytes.copyOf().apply { fill(0xff.toByte(), end + 16, end + 20) }) // ZIP64 marker
+        reject(bytes.copyOf().apply { this[central + 41] = 0xa0.toByte() }) // symbolic link
+        reject(bytes.copyOf().apply { this[central + 41] = 0x10 }) // FIFO
+        reject(bytes.copyOf().apply { this[central + 38] = 0x10 }) // directory
+        reject(bytes.copyOf().apply { this[central + 46] = 'x'.code.toByte() })
+        reject(bytes.copyOf().apply { this[30] = 'x'.code.toByte() })
+        reject(bytes.copyOf().apply { this[central + 8] = 1 })
+        reject(bytes.copyOf().apply { this[central + 16] = (this[central + 16].toInt() xor 1).toByte() })
+    }
+
+    @Test
+    fun stagedFileUsesTheSameValidationAndStoredEntriesAreAccepted() {
+        val entries = zipEntries(service().createArchive(samplePayloadJson).bytes)
+        val bytes = rawZip(*entries.map { RawEntry(it.key, it.value) }.toTypedArray())
+        val file = java.io.File.createTempFile("archive", ".zip")
+        try {
+            file.writeBytes(bytes)
+            assertEquals(sampleData, service().inspectArchive(file).data)
+            file.writeBytes(bytes.copyOf(bytes.size - 22))
+            assertFailsWith<InvalidBackupArchiveError> { service().inspectArchive(file) }
+        } finally {
+            file.delete()
         }
     }
 
