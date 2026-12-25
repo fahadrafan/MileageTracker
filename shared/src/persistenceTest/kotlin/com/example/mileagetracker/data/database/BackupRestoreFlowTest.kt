@@ -36,7 +36,7 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(legacyV1BackupJson)
                 val original = viewModel.exportBackupJson()
 
                 val preview = viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
@@ -142,7 +142,7 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(legacyV1BackupJson)
                 val original = viewModel.exportBackupJson()
 
                 assertFailsWith<InvalidBackupFileError> {

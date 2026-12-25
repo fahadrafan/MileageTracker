@@ -90,16 +90,20 @@ class BackupPersistenceTest {
     fun malformedAndUnsupportedFilesReportErrorsWithoutReplacingData() = runBlocking {
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture)
             val original = viewModel.exportBackupJson()
 
-            val malformed = assertFailsWith<InvalidBackupFileError> { viewModel.restoreBackupJson("{") }
+            val malformed = assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore("{")
+            }
             assertTrue(malformed.message.orEmpty().contains("valid Fuel Garage backup"))
             assertEquals(original, viewModel.exportBackupJson())
 
             val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
             val newer = backupJson.encodeToString(fixture.copy(version = 99))
-            val unsupported = assertFailsWith<UnsupportedBackupVersionError> { viewModel.restoreBackupJson(newer) }
+            val unsupported = assertFailsWith<UnsupportedBackupVersionError> {
+                container.backupAndRestoreManager.restore(newer)
+            }
             assertTrue(unsupported.message.orEmpty().contains("99"))
             assertEquals(original, viewModel.exportBackupJson())
         }
@@ -121,7 +125,7 @@ class BackupPersistenceTest {
 
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(largeBackup)
+            container.backupAndRestoreManager.restore(largeBackup)
             val exported = backupJson.decodeFromString<BackupData>(viewModel.exportBackupJson())
             assertEquals(entries, exported.fuelEntries.sortedBy { it.id })
             assertEquals(
@@ -193,7 +197,7 @@ class BackupPersistenceTest {
         )
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(backupJson.encodeToString(source))
+            container.backupAndRestoreManager.restore(backupJson.encodeToString(source))
             val expectedRows = setOf(
                 "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,EUR,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
                 "\"Spare\nCar\",BACKUP,CAR,DIESEL,EUR,,,,,,\n"
@@ -311,7 +315,7 @@ class BackupPersistenceTest {
 
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(multiBackup)
+            container.backupAndRestoreManager.restore(multiBackup)
 
             val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
             assertEquals(setOf(10L, 20L, 30L), restoredVehicles.map { it.id }.toSet())

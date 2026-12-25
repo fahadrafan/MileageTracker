@@ -197,8 +197,4 @@ class SettingsViewModel(
             legacySourceFuel = legacySourceFuel
         )
     }
-
-    suspend fun restoreBackupJson(jsonText: String) = withContext(Dispatchers.Default) {
-        requireNotNull(backupAndRestoreManager).restore(jsonText)
-    }
 }

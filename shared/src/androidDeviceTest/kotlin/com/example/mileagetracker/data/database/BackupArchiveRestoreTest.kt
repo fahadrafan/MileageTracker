@@ -38,13 +38,13 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                viewModel.restoreBackupJson(legacyV2BackupJson)
+                container.backupAndRestoreManager.restore(legacyV2BackupJson)
                 val original = viewModel.exportBackupJson()
                 val archive = viewModel.exportBackupArchive()
                 assertTrue(archive.fileName.startsWith("fuel_garage_backup_"))
                 assertTrue(archive.fileName.endsWith(".zip"))
 
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(legacyV1BackupJson)
                 val current = viewModel.exportBackupJson()
                 assertNotEquals(original, current)
 
@@ -79,7 +79,7 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                viewModel.restoreBackupJson(legacyV2BackupJson)
+                container.backupAndRestoreManager.restore(legacyV2BackupJson)
                 val v2 = viewModel.exportBackupJson()
 
                 val preview = viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
@@ -108,7 +108,7 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(legacyV1BackupJson)
                 val archive = viewModel.exportBackupArchive()
 
                 val entries = zipEntries(archive.bytes)
@@ -148,7 +148,7 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(legacyV1BackupJson)
                 val original = viewModel.exportBackupJson()
                 val fixture = backupJson.decodeFromString<BackupData>(legacyV2BackupJson)
                 val reversed = fixture.copy(
