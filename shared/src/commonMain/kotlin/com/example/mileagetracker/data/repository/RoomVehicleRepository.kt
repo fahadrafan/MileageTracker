@@ -1,13 +1,20 @@
 package com.example.mileagetracker.data.repository
 
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.VehicleDao
+import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.domain.repository.VehicleCurrencyLockedException
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.repository.VehicleRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class RoomVehicleRepository(
-    private val vehicleDao: VehicleDao
+    private val vehicleDao: VehicleDao,
+    private val fuelEntryDao: FuelEntryDao? = null,
+    private val database: FuelGarageDatabase? = null
 ) : VehicleRepository {
 
     override fun getVehicles(): Flow<List<Vehicle>> {
@@ -57,7 +64,18 @@ class RoomVehicleRepository(
     }
 
     override suspend fun updateVehicle(vehicle: Vehicle) {
-        vehicleDao.updateVehicle(vehicle.toEntity())
+        val update = suspend {
+            val current = vehicleDao.getVehicleById(vehicle.id)
+                ?: error("Vehicle not found: ${vehicle.id}")
+            val fuelCount = fuelEntryDao?.getEntryCountForVehicle(vehicle.id) ?: 0
+            if (fuelCount > 0 && current.currency != vehicle.currency) {
+                throw VehicleCurrencyLockedException(current.currency.name)
+            }
+            vehicleDao.updateVehicle(vehicle.toEntity())
+        }
+        if (database == null) update() else database.useWriterConnection { writer ->
+            writer.immediateTransaction { update() }
+        }
     }
 
     override suspend fun getVehicleByName(name: String): Vehicle? {

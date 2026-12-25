@@ -32,6 +32,9 @@ interface VehicleDao {
     @Query("DELETE FROM vehicles")
     suspend fun deleteAllVehicles()
 
+    @Query("UPDATE vehicles SET currency = :currency")
+    suspend fun seedCurrencyForExistingVehicles(currency: String)
+
     @Query("SELECT COUNT(*) FROM vehicles")
     suspend fun getVehicleCount(): Int
 

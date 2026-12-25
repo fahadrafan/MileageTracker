@@ -1,6 +1,9 @@
 package com.example.mileagetracker.ui.home
 
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
+import com.example.mileagetracker.data.preferences.model.Currency
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +52,10 @@ import com.example.mileagetracker.ui.components.empty.FGEmptyState
 fun HomeScreen(
     vehicles: List<Vehicle>,
     distanceUnit: DistanceUnit,
+    fuelUnit: FuelUnit,
+    mileageUnit: MileageUnit,
+    defaultCurrency: Currency,
+    vehiclesWithFuelEntries: Set<Long>,
     mileageMap: Map<Long, Double>,
     onVehicleClick: (Long) -> Unit,
     onSettingsClick: () -> Unit,
@@ -56,7 +63,8 @@ fun HomeScreen(
         String,
         String,
         FuelType,
-        VehicleType
+        VehicleType,
+        Currency
     ) -> Unit,
 
     onUpdateVehicle: (
@@ -64,7 +72,8 @@ fun HomeScreen(
         String,
         String,
         FuelType,
-        VehicleType
+        VehicleType,
+        Currency
     ) -> Unit,
 
     onDeleteVehicle: (Long) -> Unit,
@@ -106,6 +115,9 @@ fun HomeScreen(
         mutableStateOf(FuelType.PETROL)
     }
 
+    var selectedCurrency by remember { mutableStateOf(defaultCurrency) }
+    var currencyExpanded by remember { mutableStateOf(false) }
+
     var fuelTypeExpanded by remember {
         mutableStateOf(false)
     }
@@ -137,9 +149,12 @@ fun HomeScreen(
             registrationNumber = registrationNumber,
             selectedFuelType = selectedFuelType,
             selectedType = selectedType,
+            selectedCurrency = selectedCurrency,
+            currencyReadOnly = isEditMode && editingVehicleId in vehiclesWithFuelEntries,
 
             fuelTypeExpanded = fuelTypeExpanded,
             vehicleTypeExpanded = vehicleTypeExpanded,
+            currencyExpanded = currencyExpanded,
 
             onVehicleNameChange = {
                 vehicleName = it
@@ -156,6 +171,7 @@ fun HomeScreen(
             onVehicleTypeChange = {
                 selectedType = it
             },
+            onCurrencyChange = { selectedCurrency = it },
 
             onFuelExpandedChange = {
                 fuelTypeExpanded = it
@@ -164,6 +180,7 @@ fun HomeScreen(
             onVehicleExpandedChange = {
                 vehicleTypeExpanded = it
             },
+            onCurrencyExpandedChange = { currencyExpanded = it },
 
             onSave = {
                 if (isEditMode) {
@@ -174,7 +191,8 @@ fun HomeScreen(
                             vehicleName,
                             registrationNumber,
                             selectedFuelType,
-                            selectedType
+                            selectedType,
+                            selectedCurrency
                         )
                     }
                 } else {
@@ -182,7 +200,8 @@ fun HomeScreen(
                         vehicleName,
                         registrationNumber,
                         selectedFuelType,
-                        selectedType
+                        selectedType,
+                        selectedCurrency
                     )
                 }
             },
@@ -194,6 +213,8 @@ fun HomeScreen(
 
                 selectedFuelType = FuelType.PETROL
                 selectedType = VehicleType.CAR
+                selectedCurrency = defaultCurrency
+                currencyExpanded = false
 
                 isEditMode = false
                 editingVehicleId = null
@@ -302,6 +323,8 @@ fun HomeScreen(
                                 registrationNumber = ""
                                 selectedFuelType = FuelType.PETROL
                                 selectedType = VehicleType.CAR
+                                selectedCurrency = defaultCurrency
+                                currencyExpanded = false
                                 showDialog = true
                             }
                         ) {
@@ -357,6 +380,8 @@ fun HomeScreen(
                         type = vehicle.type.name,
                         mileage = mileageMap[vehicle.id],
                         distanceUnit = distanceUnit,
+                        fuelUnit = fuelUnit,
+                        mileageUnit = mileageUnit,
                         onClick = {
                             onVehicleClick(vehicle.id)
                         },
@@ -369,6 +394,8 @@ fun HomeScreen(
                             registrationNumber = vehicle.registrationNumber
                             selectedFuelType = vehicle.fuelType
                             selectedType = vehicle.type
+                            selectedCurrency = vehicle.currency
+                            currencyExpanded = false
                             showDialog = true
                         },
 

@@ -109,7 +109,7 @@ class GapBoundsTest {
         val minimum = GapAnchorConflict.Odometer(1950.25, minimum = true)
         val maximum = GapAnchorConflict.Odometer(1100.75, minimum = false)
         assertTrue(minimum.guidance(DistanceUnit.KM).contains("1951 km or more"))
-        assertTrue(maximum.guidance(DistanceUnit.MILES).contains("1100 mi or less"))
+        assertTrue(maximum.guidance(DistanceUnit.MILES).contains("683 mi or less"))
     }
 
     @Test
@@ -198,5 +198,21 @@ class GapBoundsTest {
         assertNull(cleared.date.millis)
         assertNull(cleared.start)
         assertNull(cleared.errors.first)
+    }
+
+    @Test
+    fun optionalDraftConvertsDisplayedMilesToCanonicalKilometres() {
+        val bounds = GapBounds(null, null)
+        val draft = bounds.readInput("", "100.0", "", null, DistanceUnit.MILES)
+        assertEquals(160.9344, draft.start!!, 0.000001)
+        assertNull(draft.errors.first)
+    }
+
+    @Test
+    fun unchangedDisplayedGapReadingPreservesOriginalCanonicalPrecision() {
+        val bounds = GapBounds(null, null)
+        val previous = RefuellingGap(vehicleId = 1, startOdometerKm = 4023.36)
+        val draft = bounds.readInput("", "2500", "", previous, DistanceUnit.MILES)
+        assertEquals(4023.36, draft.start!!, 0.000001)
     }
 }

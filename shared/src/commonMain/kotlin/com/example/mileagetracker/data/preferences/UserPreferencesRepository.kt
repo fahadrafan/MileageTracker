@@ -1,9 +1,11 @@
 package com.example.mileagetracker.data.preferences
 
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -11,7 +13,8 @@ import kotlinx.coroutines.flow.onStart
 
 class UserPreferencesRepository(
     database: FuelGarageDatabase,
-    private val loadInitialSettings: suspend () -> AppSettings = { AppSettings() }
+    private val loadInitialSettings: suspend () -> AppSettings = { AppSettings() },
+    private val vehicleDao: VehicleDao? = null
 ) {
     private val dao = database.settingsDao()
     internal val settings = dao.observe()
@@ -21,6 +24,7 @@ class UserPreferencesRepository(
     val themeMode = settings.map { it.themeMode }.distinctUntilChanged()
     val distanceUnit = settings.map { it.distanceUnit }.distinctUntilChanged()
     val fuelUnit = settings.map { it.fuelUnit }.distinctUntilChanged()
+    val mileageUnit = settings.map { it.mileageUnit }.distinctUntilChanged()
     val currency = settings.map { it.currency }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -38,6 +42,20 @@ class UserPreferencesRepository(
         dao.setFuelUnit(unit.name)
     }
 
+    suspend fun setMileageUnit(unit: MileageUnit) {
+        initialize()
+        dao.setMileageUnit(unit.name)
+    }
+
+    suspend fun setMeasurementUnits(
+        distanceUnit: DistanceUnit,
+        fuelUnit: FuelUnit,
+        mileageUnit: MileageUnit
+    ) {
+        initialize()
+        dao.setMeasurementUnits(distanceUnit.name, fuelUnit.name, mileageUnit.name)
+    }
+
     suspend fun setCurrency(currency: Currency) {
         initialize()
         dao.setCurrency(currency.name)
@@ -51,7 +69,9 @@ class UserPreferencesRepository(
     internal suspend fun initialize() {
         if (dao.read() == null) {
             // An import or a concurrent caller may have already stored newer settings.
-            dao.initialize(loadInitialSettings().toStoredSettings())
+            val initialSettings = loadInitialSettings()
+            dao.initialize(initialSettings.toStoredSettings())
+            vehicleDao?.seedCurrencyForExistingVehicles(initialSettings.currency.name)
         }
     }
 
@@ -67,30 +87,34 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val fuelUnit: FuelUnit = FuelUnit.LITRES,
-    val currency: Currency = Currency.INR
+    val currency: Currency = Currency.INR,
+    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC
 ) {
     companion object {
         fun fromStoredValues(
             themeMode: String?,
             distanceUnit: String?,
             fuelUnit: String?,
+            mileageUnit: String?,
             currency: String?
         ) = AppSettings(
             ThemeMode.entries.find { it.name == themeMode } ?: ThemeMode.SYSTEM,
             DistanceUnit.entries.find { it.name == distanceUnit } ?: DistanceUnit.KM,
             FuelUnit.entries.find { it.name == fuelUnit } ?: FuelUnit.LITRES,
-            Currency.entries.find { it.name == currency } ?: Currency.INR
+            Currency.entries.find { it.name == currency } ?: Currency.INR,
+            MileageUnit.entries.find { it.name == mileageUnit } ?: MileageUnit.AUTOMATIC
         )
     }
 }
 
 private fun StoredSettings.toAppSettings() = AppSettings.fromStoredValues(
-    themeMode, distanceUnit, fuelUnit, currency
+    themeMode, distanceUnit, fuelUnit, mileageUnit, currency
 )
 
 private fun AppSettings.toStoredSettings() = StoredSettings(
     themeMode = themeMode.name,
     distanceUnit = distanceUnit.name,
     fuelUnit = fuelUnit.name,
+    mileageUnit = mileageUnit.name,
     currency = currency.name
 )

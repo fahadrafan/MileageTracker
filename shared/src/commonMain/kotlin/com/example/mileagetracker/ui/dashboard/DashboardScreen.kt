@@ -45,6 +45,9 @@ import com.example.mileagetracker.utils.formatCurrency
 import com.example.mileagetracker.utils.formatWholeDistance
 import com.example.mileagetracker.utils.formatFuel
 import com.example.mileagetracker.utils.formatMileage
+import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.calculateDriveEstimate
+import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog
 import com.example.mileagetracker.ui.vehicle.VehicleDeletionErrorDialog
 import androidx.compose.runtime.LaunchedEffect
@@ -60,10 +63,10 @@ fun DashboardScreen(
 ) {
     val distanceUnit = settings.distanceUnit
     val fuelUnit = settings.fuelUnit
-    val currency = settings.currency
-
-
+    val mileageUnit = settings.mileageUnit
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Do not briefly render money using the app default while the selected vehicle is loading.
+    val currency = uiState.selectedVehicle?.currency
     val stats = uiState.statistics
     var showDialog by remember {
         mutableStateOf(false)
@@ -88,6 +91,9 @@ fun DashboardScreen(
     var selectedFuelType by remember {
         mutableStateOf(FuelType.PETROL)
     }
+
+    var selectedCurrency by remember { mutableStateOf(Currency.INR) }
+    var currencyExpanded by remember { mutableStateOf(false) }
 
     var fuelTypeExpanded by remember {
         mutableStateOf(false)
@@ -144,9 +150,12 @@ fun DashboardScreen(
             registrationNumber = registrationNumber,
             selectedFuelType = selectedFuelType,
             selectedType = selectedType,
+            selectedCurrency = selectedCurrency,
+            currencyReadOnly = uiState.selectedVehicle?.let { it.id in uiState.vehiclesWithFuelEntries } == true,
 
             fuelTypeExpanded = fuelTypeExpanded,
             vehicleTypeExpanded = vehicleTypeExpanded,
+            currencyExpanded = currencyExpanded,
 
             onVehicleNameChange = {
                 vehicleName = it
@@ -163,6 +172,7 @@ fun DashboardScreen(
             onVehicleTypeChange = {
                 selectedType = it
             },
+            onCurrencyChange = { selectedCurrency = it },
 
             onFuelExpandedChange = {
                 fuelTypeExpanded = it
@@ -171,6 +181,7 @@ fun DashboardScreen(
             onVehicleExpandedChange = {
                 vehicleTypeExpanded = it
             },
+            onCurrencyExpandedChange = { currencyExpanded = it },
 
             onSave = {
                 editingVehicleId?.let { id ->
@@ -179,7 +190,8 @@ fun DashboardScreen(
                         name = vehicleName,
                         registrationNumber = registrationNumber,
                         fuelType = selectedFuelType,
-                        type = selectedType
+                        type = selectedType,
+                        currency = selectedCurrency
                     )
                 }
             },
@@ -245,21 +257,13 @@ fun DashboardScreen(
         }
 
         val currentOdoInput = driveCalcOdometer.toDoubleOrNull()
-        val distDriven = if (currentOdoInput != null && lastOdo > 0 && currentOdoInput >= lastOdo) {
-            currentOdoInput - lastOdo
-        } else {
-            0.0
-        }
-
-        val estMaxDistOnLastRefuel = if (effectiveMileage > 0 && lastLitres > 0) {
-            lastLitres * effectiveMileage
-        } else {
-            0.0
-        }
-
-        val estRangeRemaining = maxOf(0.0, estMaxDistOnLastRefuel - distDriven)
-        val estFuelConsumed = if (effectiveMileage > 0) distDriven / effectiveMileage else 0.0
-        val estFuelRemaining = maxOf(0.0, lastLitres - estFuelConsumed)
+        val estimate = calculateDriveEstimate(
+            lastOdometerKm = lastOdo,
+            lastRefuelLitres = lastLitres,
+            effectiveMileageKmPerLitre = effectiveMileage,
+            currentOdometerDisplay = currentOdoInput,
+            distanceUnit = distanceUnit
+        )
         val unitLabel = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
 
         AlertDialog(
@@ -283,7 +287,7 @@ fun DashboardScreen(
                         ) {
                             if (lastOdo > 0) {
                                 Text(
-                                    text = "Last Reading: ${lastOdo.toInt()} $unitLabel (${formatDate(stats.lastRefuelDate)})",
+                                    text = "Last Reading: ${formatDistance(lastOdo, distanceUnit)} (${formatDate(stats.lastRefuelDate)})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -298,7 +302,13 @@ fun DashboardScreen(
                             if (effectiveMileage > 0) {
                                 val typeLabel = if (stats.averageVerifiedMileage > 0) "Avg Mileage" else "Current Mileage"
                                 Text(
-                                    text = "Est. Efficiency: ${formatMileage(effectiveMileage, distanceUnit)} ($typeLabel)",
+                                    text = "Est. Efficiency: " +
+                                        formatMileage(
+                                            effectiveMileage,
+                                            distanceUnit,
+                                            fuelUnit,
+                                            mileageUnit
+                                        ) + " (" + typeLabel + ")",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -311,12 +321,12 @@ fun DashboardScreen(
                         acceptsInput = FuelInput::odometer,
                         onValueChange = { driveCalcOdometer = it },
                         label = { Text("Current Odometer Reading ($unitLabel)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (currentOdoInput != null && currentOdoInput >= lastOdo && lastOdo > 0) {
+                    if (estimate.isValidInput) {
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -328,7 +338,7 @@ fun DashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Distance Driven: +${distDriven.toInt()} $unitLabel",
+                                    text = "Distance Driven: +${formatDistance(estimate.distanceDrivenKm, distanceUnit)}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -341,21 +351,21 @@ fun DashboardScreen(
                                     )
 
                                     Text(
-                                        text = "Estimated Remaining Range: ~${estRangeRemaining.toInt()} $unitLabel",
+                                        text = "Estimated Remaining Range: ~${estimate.estimatedRangeRemainingDisplay.toInt()} $unitLabel",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
 
                                     Text(
-                                        text = "Estimated Fuel Left: ~${formatFuel(estFuelRemaining, fuelUnit)} of ${formatFuel(lastLitres, fuelUnit)}",
+                                        text = "Estimated Fuel Left: ~${formatFuel(estimate.estimatedFuelRemainingLitres, fuelUnit)} of ${formatFuel(lastLitres, fuelUnit)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                     )
 
                                     Spacer(modifier = Modifier.height(2.dp))
 
-                                    if (estFuelRemaining <= (0.25 * lastLitres) || estRangeRemaining < 50) {
+                                    if (estimate.isRefuelRecommended) {
                                         Text(
                                             text = "⛽ Refuel recommended soon",
                                             style = MaterialTheme.typography.labelMedium,
@@ -373,9 +383,9 @@ fun DashboardScreen(
                                 }
                             }
                         }
-                    } else if (currentOdoInput != null && currentOdoInput < lastOdo) {
+                    } else if (estimate.isBelowLastReading) {
                         Text(
-                            text = "Odometer reading must be at least ${lastOdo.toInt()} $unitLabel",
+                            text = "Odometer reading must be at least ${formatDistance(lastOdo, distanceUnit)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -390,10 +400,10 @@ fun DashboardScreen(
                 }
             },
             dismissButton = {
-                if (currentOdoInput != null && currentOdoInput > lastOdo) {
+                if (estimate.canLogFill) {
                     TextButton(
                         onClick = {
-                            val initialOdo = currentOdoInput.toInt().toString()
+                            val initialOdo = driveCalcOdometer.trim()
                             showDriveCalculatorDialog = false
                             onAddFuelClick(initialOdo)
                         }
@@ -453,6 +463,8 @@ fun DashboardScreen(
                                 registrationNumber = vehicle.registrationNumber
                                 selectedFuelType = vehicle.fuelType
                                 selectedType = vehicle.type
+                                selectedCurrency = vehicle.currency
+                                currencyExpanded = false
                                 isEditVehicle = true
                                 showDialog = true
                             }
@@ -514,67 +526,15 @@ fun DashboardScreen(
                         modifier = Modifier.padding(24.dp)
                     ) {
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-
-                            Column {
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SuggestionChip(
-                                        onClick = {},
-                                        label = {
-                                            uiState.selectedVehicle?.type?.name
-                                                ?.lowercase()
-                                                ?.replaceFirstChar { it.uppercase() }
-                                                ?.let { Text(it) }
-                                        },
-                                        colors = SuggestionChipDefaults.suggestionChipColors(
-                                            labelColor = MaterialTheme.colorScheme.primary
-                                        ),
-                                        border = SuggestionChipDefaults.suggestionChipBorder(
-                                            enabled = true,
-                                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                                            borderWidth = 1.dp
-                                        )
-                                    )
-
-                                    SuggestionChip(
-                                        onClick = {},
-                                        label = {
-                                            uiState.selectedVehicle?.fuelType?.name
-                                                ?.lowercase()
-                                                ?.replaceFirstChar { it.uppercase() }
-                                                ?.let { Text(it) }
-                                        },
-                                        colors = SuggestionChipDefaults.suggestionChipColors(
-                                            labelColor = MaterialTheme.colorScheme.primary
-                                        ),
-                                        border = SuggestionChipDefaults.suggestionChipBorder(
-                                            enabled = true,
-                                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                                            borderWidth = 1.dp
-                                        )
-                                    )
-                                }
+                        uiState.selectedVehicle?.registrationNumber?.takeIf { it.isNotBlank() }
+                            ?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
-
-                                uiState.selectedVehicle?.registrationNumber?.takeIf { it.isNotBlank() }
-                                    ?.let {
-                                        Spacer(modifier = Modifier.height(4.dp))
-
-                                        Text(
-                                            text = it,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
                             text = "Current Mileage",
@@ -585,7 +545,9 @@ fun DashboardScreen(
                         Text(
                             text = formatMileage(
                                 stats.estimatedMileage,
-                                distanceUnit
+                            distanceUnit,
+                            fuelUnit,
+                            mileageUnit
                             ),
                             style = MaterialTheme.typography.displayMedium,
                             modifier = Modifier.clickable {
@@ -606,7 +568,8 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-                        val odoSuffix = if (stats.lastOdometerKm > 0) " @ ${stats.lastOdometerKm.toInt()} $unitStr" else ""
+                        val lastOdoDisplayed = UnitConverter.odometerToDisplay(stats.lastOdometerKm, distanceUnit).toInt()
+                        val odoSuffix = if (stats.lastOdometerKm > 0) " @ $lastOdoDisplayed $unitStr" else ""
                         Text(
                             text = "Last refuel • ${formatDate(stats.lastRefuelDate)}$odoSuffix",
                             style = MaterialTheme.typography.bodyMedium,
@@ -616,6 +579,48 @@ fun DashboardScreen(
                                 showDriveCalculatorDialog = true
                             }
                         )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = {
+                                    uiState.selectedVehicle?.type?.name
+                                        ?.lowercase()
+                                        ?.replaceFirstChar { it.uppercase() }
+                                        ?.let { Text(it) }
+                                },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    labelColor = MaterialTheme.colorScheme.primary
+                                ),
+                                border = SuggestionChipDefaults.suggestionChipBorder(
+                                    enabled = true,
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                                    borderWidth = 1.dp
+                                )
+                            )
+
+                            SuggestionChip(
+                                onClick = {},
+                                label = {
+                                    uiState.selectedVehicle?.fuelType?.name
+                                        ?.lowercase()
+                                        ?.replaceFirstChar { it.uppercase() }
+                                        ?.let { Text(it) }
+                                },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    labelColor = MaterialTheme.colorScheme.primary
+                                ),
+                                border = SuggestionChipDefaults.suggestionChipBorder(
+                                    enabled = true,
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                                    borderWidth = 1.dp
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -632,7 +637,9 @@ fun DashboardScreen(
                         title = "Average Mileage",
                         value = formatMileage(
                             stats.averageVerifiedMileage,
-                            distanceUnit
+                            distanceUnit,
+                            fuelUnit,
+                            mileageUnit
                         ),
                         tooltipContent = averageTooltip,
                         tooltipExpanded = tooltip.active == DashboardTooltipKey.AverageMileage,
@@ -644,10 +651,10 @@ fun DashboardScreen(
                             .fillMaxHeight()
                     )
                     StatCard(
-                        title = "Cost/km",
+                        title = if (distanceUnit == DistanceUnit.MILES) "Cost/mi" else "Cost/km",
                         value = if (stats.costPerKm > 0.0) {
                             formatCurrency(
-                                stats.costPerKm,
+                                UnitConverter.costPerDistanceToDisplay(stats.costPerKm, distanceUnit),
                                 currency
                             )
                         } else {
@@ -716,7 +723,9 @@ fun DashboardScreen(
                         title = "Last Verified",
                         value = formatMileage(
                             stats.lastVerifiedMileage,
-                            distanceUnit
+                            distanceUnit,
+                            fuelUnit,
+                            mileageUnit
                         ),
                         subtitle = stats.lastVerifiedDateMillis?.let { formatLocalDate(it) },
                         tooltipContent = lastVerifiedTooltip,

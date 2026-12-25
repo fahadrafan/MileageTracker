@@ -71,9 +71,9 @@ The plan was reviewed against the current repository documentation and implement
 - Existing restore replaces vehicles, fuel entries, refuelling gaps and settings in one Room transaction. Android uses legacy DataStore preferences only to initialize missing Room settings.
 - Existing backup documentation describes a storage-agnostic JSON engine and Android Storage Access Framework integration.
 - The current fuel-entry entity is `shared/src/commonMain/kotlin/com/example/mileagetracker/data/entity/FuelEntry.kt`.
-- Room uses schema v5 with `exportSchema = true`. Snapshots for versions 3, 4 and 5 are checked in.
+- Room uses schema v6 with `exportSchema = true`. Snapshots for versions 3, 4, 5 and 6 are checked in.
 - The iOS migration plan already identifies database migration safety, JVM/Android framework coupling, and backup/restore portability as risks to resolve during migration.
-- Currency is an application setting and currently includes INR among the supported currencies.
+- Each vehicle stores its own currency code; `app_settings.currency` provides the default currency for newly added vehicles (including INR).
 
 ### Non-negotiable migration safeguards
 
@@ -176,7 +176,7 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 ### 5.1 Agreed user experience
 
 - Add a distinct **Save and Pay Using UPI** action alongside the existing **Save Without UPI** action.
-- UPI option is available only when the app's selected currency is INR.
+- UPI option is available only when the selected vehicle's currency is INR.
 - Before leaving Fuel Garage, show a confirmation that the fuel entry will be saved before opening the UPI payment app selection/launch experience.
 - After confirmation, save the fuel entry using the existing validation and chronology rules, then attempt to launch a compatible UPI payment app.
 - If no compatible app is available or launch fails, keep the saved fuel entry and show a clear message. Never discard the entry because payment launch failed.
@@ -378,7 +378,7 @@ Retain the existing multiplatform structure where practical; Android is the only
 - Backup domain models, version rules, archive manifest contract, validation rules, and restore orchestration where technically appropriate.
 - Attachment metadata model and fuel-entry relationship.
 - Fuel-entry validation and chronology rules.
-- UPI eligibility rule (selected currency is INR) and payment-launch request model.
+- UPI eligibility rule (selected vehicle's currency is INR) and payment-launch request model.
 - OCR result models and field mapping/review rules.
 - Shared tests and backup fixtures.
 

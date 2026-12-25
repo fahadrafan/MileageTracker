@@ -30,6 +30,8 @@ import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.formatLocalDate
+import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.domain.fuel.GapBounds
 import com.example.mileagetracker.domain.fuel.GapNeighbours
 import com.example.mileagetracker.domain.fuel.GapErrors
@@ -98,10 +100,20 @@ fun HistoryGapDialog(
     }
     var dateText by remember(existingGap) { mutableStateOf(originalDate) }
     var startOdoText by remember(existingGap) {
-        mutableStateOf(existingGap?.startOdometerKm?.toString()?.removeSuffix(".0").orEmpty())
+        mutableStateOf(
+            existingGap?.startOdometerKm
+                ?.let { UnitConverter.odometerToDisplay(it, distanceUnit) }
+                ?.let { formatDecimal(it, 2, forInput = true) }
+                .orEmpty()
+        )
     }
     var endOdoText by remember(existingGap) {
-        mutableStateOf(existingGap?.endOdometerKm?.toString()?.removeSuffix(".0").orEmpty())
+        mutableStateOf(
+            existingGap?.endOdometerKm
+                ?.let { UnitConverter.odometerToDisplay(it, distanceUnit) }
+                ?.let { formatDecimal(it, 2, forInput = true) }
+                .orEmpty()
+        )
     }
     var selectedReason by remember(existingGap) { mutableStateOf(existingGap?.reason) }
     var reasonExpanded by remember { mutableStateOf(false) }

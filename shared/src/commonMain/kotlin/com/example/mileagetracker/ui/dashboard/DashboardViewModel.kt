@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.domain.repository.VehicleCurrencyLockedException
 import com.example.mileagetracker.utils.MileageCalculator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -56,7 +58,8 @@ class DashboardViewModel(
         name: String,
         registrationNumber: String,
         fuelType: FuelType,
-        type: VehicleType
+        type: VehicleType,
+        currency: Currency
     ) {
         viewModelScope.launch {
             val formattedName = formatVehicleName(name)
@@ -78,7 +81,8 @@ class DashboardViewModel(
                 name = formattedName,
                 registrationNumber = trimmedRegistration,
                 fuelType = fuelType,
-                type = type
+                type = type,
+                currency = currency
             )
 
             val vehicleId = vehicleRepository.addVehicle(vehicle)
@@ -121,7 +125,8 @@ class DashboardViewModel(
         name: String,
         registrationNumber: String,
         fuelType: FuelType,
-        type: VehicleType
+        type: VehicleType,
+        currency: Currency
     ) {
         viewModelScope.launch {
             val formattedName = formatVehicleName(name)
@@ -139,14 +144,27 @@ class DashboardViewModel(
                     )
                 return@launch
             }
-            val vehicle = Vehicle(
-                id = vehicleId,
+            val current = vehicleRepository.getVehicleById(vehicleId)
+                ?: return@launch
+            val currencyChanged = current.currency != currency
+            val vehicle = current.copy(
                 name = formattedName,
                 registrationNumber = trimmedRegistration,
                 fuelType = fuelType,
-                type = type
+                type = type,
+                currency = currency,
+                lastAmountPaid = if (currencyChanged) 0.0 else current.lastAmountPaid,
+                lastFuelPrice = if (currencyChanged) 0.0 else current.lastFuelPrice
             )
-            vehicleRepository.updateVehicle(vehicle)
+            try {
+                vehicleRepository.updateVehicle(vehicle)
+            } catch (error: VehicleCurrencyLockedException) {
+                _uiState.value = _uiState.value.copy(
+                    vehicleValidationError =
+                        "This vehicle has fuel records in ${error.currencyCode}. Its currency cannot be changed."
+                )
+                return@launch
+            }
             _uiState.value =
                 _uiState.value.copy(
                     vehicleSaveSuccessful = true
@@ -190,7 +208,9 @@ class DashboardViewModel(
     private fun observeVehicleMileages(vehicles: List<Vehicle>) {
         vehicleMileageJob?.cancel()
         if (vehicles.isEmpty()) {
-            _uiState.update { it.copy(vehicleMileageMap = emptyMap()) }
+            _uiState.update {
+                it.copy(vehicleMileageMap = emptyMap(), vehiclesWithFuelEntries = emptySet())
+            }
             return
         }
 
@@ -201,14 +221,21 @@ class DashboardViewModel(
             ) { entries, gaps ->
                 val mileage = if (entries.isEmpty()) null
                 else MileageCalculator.calculateStatistics(entries, gaps).lastVerifiedMileage
-                vehicle.id to mileage
+                vehicle.id to (mileage to entries.isNotEmpty())
             }
         }
         vehicleMileageJob = viewModelScope.launch {
-            combine(*mileageFlows.toTypedArray()) { results ->
-                results.mapNotNull { (vehicleId, mileage) -> mileage?.let { vehicleId to it } }.toMap()
-            }.collect { mileageMap ->
-                _uiState.update { it.copy(vehicleMileageMap = mileageMap) }
+            combine(*mileageFlows.toTypedArray()) { results -> results.toList() }
+                .collect { results ->
+                _uiState.update {
+                    it.copy(
+                        vehicleMileageMap = results.mapNotNull { (vehicleId, result) ->
+                            result.first?.let { mileage -> vehicleId to mileage }
+                        }.toMap(),
+                        vehiclesWithFuelEntries = results.filter { it.second.second }
+                            .map { it.first }.toSet()
+                    )
+                }
             }
         }
     }

@@ -34,6 +34,7 @@ import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.ui.theme.FGSuccess
 import com.example.mileagetracker.utils.formatDecimal
+import com.example.mileagetracker.utils.fuelUnitLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,17 +45,13 @@ fun FuelEntryScreen(
     isEditMode: Boolean = false,
     onBack: () -> Unit
 ) {
-    val distanceUnit = settings.distanceUnit
-    val fuelUnit = settings.fuelUnit
-    val currency = settings.currency
-
-
+    val distanceUnit = viewModel.distanceUnit
+    val fuelUnit = viewModel.fuelUnit
+    val mileageUnit = settings.mileageUnit
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currency = uiState.currency
+    val currencySymbol = currency?.symbol ?: "Currency"
 
-    LaunchedEffect(currency, distanceUnit) {
-        viewModel.distanceUnit = distanceUnit
-        viewModel.setCurrency(currency)
-    }
     LaunchedEffect(uiState.saveSuccessful) {
         if (uiState.saveSuccessful) {
             onBack()
@@ -101,7 +98,19 @@ fun FuelEntryScreen(
     uiState.anomalyReview?.let { review ->
         val first = review.candidates.firstOrNull()
         val message = if (review.candidates.size == 1 && first != null) {
-            "Calculated mileage (${formatDecimal(first.interval.mileageKmPerLitre, 1)} km/L) differs significantly from your typical ${formatDecimal(first.baselineMedianKmPerLitre, 1)} km/L. If refuelling history is missing before this entry, you can mark a refuelling gap."
+            val actual = com.example.mileagetracker.utils.UnitConverter.mileageToDisplay(
+                first.interval.mileageKmPerLitre,
+                distanceUnit,
+                fuelUnit,
+                mileageUnit
+            )
+            val baseline = com.example.mileagetracker.utils.UnitConverter.mileageToDisplay(
+                first.baselineMedianKmPerLitre,
+                distanceUnit,
+                fuelUnit,
+                mileageUnit
+            )
+            "Calculated mileage (${formatDecimal(actual.value, 1)} ${actual.label}) differs significantly from your typical ${formatDecimal(baseline.value, 1)} ${baseline.label}. If refuelling history is missing before this entry, you can mark a refuelling gap."
         } else {
             "${review.candidates.size} calculated intervals differ significantly from your typical mileage. Review the entry or mark a refuelling gap if refuelling history is missing."
         }
@@ -180,7 +189,7 @@ fun FuelEntryScreen(
                 acceptsInput = FuelInput::odometer,
                 onValueChange = { viewModel.updateOdometer(it) },
                 isError = uiState.odometerError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 label = {
                     Text(
                         "Odometer Reading (${
@@ -262,7 +271,7 @@ fun FuelEntryScreen(
                 acceptsInput = FuelInput::amount,
                 onValueChange = { viewModel.updateAmountPaid(it) },
                 isError = uiState.amountPaidError != null,
-                label = { Text("Amount Paid (${currency.symbol})") },
+                label = { Text("Amount Paid ($currencySymbol)") },
                 modifier = Modifier.fillMaxWidth()
             )
             uiState.amountPaidError?.let {
@@ -292,9 +301,8 @@ fun FuelEntryScreen(
                     ),
                 label = {
                     Text(
-                        "Fuel Price (${currency.symbol}/${
-                            if (fuelUnit == FuelUnit.GALLONS) "gal"
-                            else "L"
+                        "Fuel Price ($currencySymbol/${
+                            fuelUnitLabel(fuelUnit)
                         })"
                     )
                 },
@@ -326,8 +334,11 @@ fun FuelEntryScreen(
                 label = {
                     Text(
                         "Fuel Quantity (${
-                            if (fuelUnit == FuelUnit.GALLONS) "Gallons"
-                            else "Litres"
+                            when (fuelUnit) {
+                                FuelUnit.LITRES -> "Litres"
+                                FuelUnit.GALLONS, FuelUnit.US_GALLONS -> "Gallons"
+                                FuelUnit.IMPERIAL_GALLONS -> "Imperial Gallons"
+                            }
                         })"
                     )
                 },

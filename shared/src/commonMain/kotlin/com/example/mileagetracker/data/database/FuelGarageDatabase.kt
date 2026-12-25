@@ -22,7 +22,7 @@ import com.example.mileagetracker.data.preferences.StoredSettings
         RefuellingGap::class,
         StoredSettings::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(

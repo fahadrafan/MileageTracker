@@ -5,9 +5,11 @@ import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.utils.formatDistance
+import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.localDateToPickerMillis
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.abs
 
 /** Resolve one-sided markers against today's odometer order without rewriting their placement. */
 internal class GapNeighbours(entries: List<FuelEntry>) {
@@ -79,8 +81,17 @@ internal class GapBounds(private val left: FuelEntry?, private val right: FuelEn
         val date = if (original != null && dateText == formatRefuelDateInput(original)) {
             RefuelDateInput(original, dateText)
         } else readRefuelDate(dateText, optional = true)
-        val start = startText.toDoubleOrNull()
-        val end = endText.toDoubleOrNull()
+        fun parseReading(text: String, previousValue: Double?): Double? {
+            val displayed = text.toDoubleOrNull() ?: return null
+            val previousDisplay = previousValue?.let { UnitConverter.odometerToDisplay(it, unit) }
+            return if (previousDisplay != null && abs(displayed - previousDisplay) < 1e-9) {
+                previousValue
+            } else {
+                UnitConverter.odometerToInternal(displayed, unit)
+            }
+        }
+        val start = parseReading(startText, previous?.startOdometerKm)
+        val end = parseReading(endText, previous?.endOdometerKm)
         val checked = validate(date.millis, start, end, previous, unit)
         val errors = checked.copy(
             date = date.error ?: checked.date,
@@ -161,7 +172,8 @@ internal sealed class GapAnchorConflict(val minimum: Boolean) :
             is Date -> "Choose a date on or ${if (minimum) "after" else "before"} ${formatRefuelDateInput(millis)}"
             is Odometer -> {
                 // Fuel entries accept whole readings even when History has a fractional limit.
-                val limit = if (minimum) ceil(reading) else floor(reading)
+                val displayedReading = UnitConverter.odometerToDisplay(reading, unit)
+                val limit = if (minimum) ceil(displayedReading) else floor(displayedReading)
                 val suffix = if (unit == DistanceUnit.MILES) "mi" else "km"
                 "Enter an odometer reading of ${limit.toLong()} $suffix or ${if (minimum) "more" else "less"}"
             }

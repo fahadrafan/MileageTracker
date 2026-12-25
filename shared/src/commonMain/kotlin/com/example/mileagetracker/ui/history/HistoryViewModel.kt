@@ -14,11 +14,13 @@ import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.data.preferences.model.Currency
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -35,6 +37,14 @@ class HistoryViewModel(
 
     private val _gapError = MutableStateFlow<String?>(null)
     val gapError: StateFlow<String?> = _gapError.asStateFlow()
+
+    val vehicleCurrency: StateFlow<Currency?> = flow {
+        emit(vehicleRepository.getVehicleById(vehicleId)?.currency)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
+    )
 
     val entries: StateFlow<List<FuelEntry>> =
         repository

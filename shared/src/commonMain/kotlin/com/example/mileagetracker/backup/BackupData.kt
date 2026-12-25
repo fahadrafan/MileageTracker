@@ -11,6 +11,7 @@ import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -30,7 +31,8 @@ data class BackupVehicle(
     val fuelType: FuelType,
     val type: VehicleType,
     val lastAmountPaid: Double,
-    val lastFuelPrice: Double
+    val lastFuelPrice: Double,
+    val currency: Currency? = null
 )
 
 @Serializable
@@ -64,15 +66,17 @@ data class BackupSettings(
     val themeMode: ThemeMode,
     val distanceUnit: DistanceUnit,
     val fuelUnit: FuelUnit,
-    val currency: Currency
+    val currency: Currency,
+    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC
 )
 
 fun Vehicle.toBackup() = BackupVehicle(
-    id, name, registrationNumber, fuelType, type, lastAmountPaid, lastFuelPrice
+    id, name, registrationNumber, fuelType, type, lastAmountPaid, lastFuelPrice, currency
 )
 
-fun BackupVehicle.toEntity() = Vehicle(
-    id, name, registrationNumber, fuelType, type, lastAmountPaid, lastFuelPrice
+fun BackupVehicle.toEntity(defaultCurrency: Currency = Currency.INR) = Vehicle(
+    id, name, registrationNumber, fuelType, type, lastAmountPaid, lastFuelPrice,
+    currency ?: defaultCurrency
 )
 
 fun FuelEntry.toBackup() = BackupFuelEntry(
@@ -109,6 +113,6 @@ fun BackupRefuellingGap.toEntity() = RefuellingGap(
     notes = notes
 )
 
-fun AppSettings.toBackup() = BackupSettings(themeMode, distanceUnit, fuelUnit, currency)
+fun AppSettings.toBackup() = BackupSettings(themeMode, distanceUnit, fuelUnit, currency, mileageUnit)
 
-fun BackupSettings.toAppSettings() = AppSettings(themeMode, distanceUnit, fuelUnit, currency)
+fun BackupSettings.toAppSettings() = AppSettings(themeMode, distanceUnit, fuelUnit, currency, mileageUnit)

@@ -123,7 +123,7 @@ class FuelEntrySaveWarningTest {
                     amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = false
                 ))
                 withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
-                withTimeout(5000) { model.uiState.first { it.odometer == "2000" } }
+                withTimeout(5000) { model.uiState.first { it.odometer.toDoubleOrNull() == 2000.0 } }
                 // History changed after the editor opened. The transaction must see the new gap.
                 container.refuellingGapMutationService.add(
                     RefuellingGap(vehicleId = vehicleId, rightFuelEntryId = id, endOdometerKm = 1950.0)
@@ -165,7 +165,7 @@ class FuelEntrySaveWarningTest {
                 )
                 fuel.insert(firstEntry)
                 withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
-                withTimeout(5_000) { model.uiState.first { it.lastOdometer == "10000" } }
+                withTimeout(5_000) { model.uiState.first { it.lastOdometer.toDoubleOrNull() == 10000.0 } }
 
                 withContext(Dispatchers.Main) {
                     model.setDateMillis(date)

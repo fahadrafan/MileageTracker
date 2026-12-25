@@ -12,6 +12,7 @@ fun FGDropdownField(
     value: String,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     label: @Composable (() -> Unit)? = null,
     resetScrollOnSelection: Boolean = false,
@@ -21,7 +22,7 @@ fun FGDropdownField(
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = {
-            onExpandedChange(!expanded)
+            if (enabled) onExpandedChange(!expanded)
         }
     ) {
 
@@ -31,6 +32,7 @@ fun FGDropdownField(
                 value = value,
                 onValueChange = {},
                 readOnly = true,
+                enabled = enabled,
                 modifier = modifier
                     .menuAnchor()
                     .fillMaxWidth(),

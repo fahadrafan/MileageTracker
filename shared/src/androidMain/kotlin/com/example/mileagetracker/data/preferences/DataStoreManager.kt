@@ -12,6 +12,7 @@ internal suspend fun readLegacySettings(context: Context): AppSettings {
         preferences[PreferenceKeys.THEME_MODE],
         preferences[PreferenceKeys.DISTANCE_UNIT],
         preferences[PreferenceKeys.FUEL_UNIT],
+        null,
         preferences[PreferenceKeys.CURRENCY]
     )
 }

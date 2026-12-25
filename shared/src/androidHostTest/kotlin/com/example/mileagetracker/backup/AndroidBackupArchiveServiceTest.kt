@@ -49,7 +49,7 @@ class AndroidBackupArchiveServiceTest {
         assertEquals(0, manifest.attachmentCount)
         assertEquals(2, manifest.entryCount)
         assertEquals("backup.json", manifest.backupPayload.path)
-        assertEquals(2, manifest.backupPayload.schemaVersion)
+        assertEquals(BackupVersion.CURRENT, manifest.backupPayload.schemaVersion)
         assertEquals(payloadBytes.size.toLong(), manifest.backupPayload.byteLength)
         assertEquals(sha256Hex(payloadBytes), manifest.backupPayload.sha256)
 
@@ -249,7 +249,7 @@ class AndroidBackupArchiveServiceTest {
             inspect(payloadBytes, baseManifest.copy(packageFormatVersion = 2))
         }
         assertFailsWith<UnsupportedBackupVersionError> {
-            inspect(payloadBytes, baseManifest.copy(backupPayload = baseManifest.backupPayload.copy(schemaVersion = 3)))
+            inspect(payloadBytes, baseManifest.copy(backupPayload = baseManifest.backupPayload.copy(schemaVersion = BackupVersion.CURRENT + 1)))
         }
         val legacyPayload = backupJson.encodeToString(
             BackupData.serializer(), sampleData.copy(version = BackupVersion.LEGACY_V1, refuellingGaps = emptyList())
@@ -570,7 +570,7 @@ class AndroidBackupArchiveServiceTest {
                 BackupFuelEntry(100L, 1L, 1_700_000_000_000L, 12_000.0, 55.0, 1.5, 36.67, true),
                 BackupFuelEntry(101L, 1L, 1_700_100_000_000L, 12_500.0, 60.0, 1.5, 40.0, false)
             ),
-            settings = BackupSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+            settings = BackupSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.US_GALLONS, Currency.EUR),
             refuellingGaps = listOf(
                 BackupRefuellingGap(
                     id = 10L,

@@ -42,9 +42,14 @@ class BackupPersistenceTest {
             id = 10, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2,
             dateMillis = 0L, endOdometerKm = 1500.0
         )
-        val payload = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-            version = BackupVersion.CURRENT, fuelEntries = listOf(left, right), refuellingGaps = listOf(legacy)
-        )
+        val payload = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+            base.copy(
+                version = BackupVersion.CURRENT,
+                vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                fuelEntries = listOf(left, right),
+                refuellingGaps = listOf(legacy)
+            )
+        }
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(backupJson.encodeToString(payload))
             val mutations = container.refuellingGapMutationService
@@ -67,10 +72,13 @@ class BackupPersistenceTest {
             assertTrue(container.refuellingGapRepository.getAll().isEmpty())
             container.backupAndRestoreManager.exportJson()
         }
-        val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-            version = BackupVersion.CURRENT,
-            refuellingGaps = emptyList()
-        )
+        val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+            base.copy(
+                version = BackupVersion.CURRENT,
+                vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                refuellingGaps = emptyList()
+            )
+        }
         assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(exported)
@@ -116,7 +124,10 @@ class BackupPersistenceTest {
             viewModel.restoreBackupJson(largeBackup)
             val exported = backupJson.decodeFromString<BackupData>(viewModel.exportBackupJson())
             assertEquals(entries, exported.fuelEntries.sortedBy { it.id })
-            assertEquals(fixture.vehicles, exported.vehicles)
+            assertEquals(
+                fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
+                exported.vehicles
+            )
             assertEquals(fixture.settings, exported.settings)
         }
     }
@@ -184,11 +195,11 @@ class BackupPersistenceTest {
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
             viewModel.restoreBackupJson(backupJson.encodeToString(source))
             val expectedRows = setOf(
-                "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
-                "\"Spare\nCar\",BACKUP,CAR,DIESEL,,,,,,\n"
+                "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,EUR,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
+                "\"Spare\nCar\",BACKUP,CAR,DIESEL,EUR,,,,,,\n"
             )
-            val header = "vehicle_name,registration_number,vehicle_type,fuel_type,date,odometer_km," +
-                "amount_paid,fuel_price,fuel_quantity,full_tank\n"
+            val header = "vehicle_name,registration_number,vehicle_type,fuel_type,currency,date,odometer_km," +
+                "amount_paid,fuel_price_per_litre,fuel_quantity_litres,full_tank\n"
             val csv = viewModel.exportBackupCsv()
             assertTrue(csv.startsWith(header))
             val body = csv.removePrefix(header)
@@ -380,10 +391,13 @@ class BackupPersistenceTest {
             assertFalse("futureVehicleTag" in exported)
             assertFalse("futureNote" in exported)
             assertFalse("futureFlag" in exported)
-            val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-                version = BackupVersion.CURRENT,
-                refuellingGaps = emptyList()
-            )
+            val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+                base.copy(
+                    version = BackupVersion.CURRENT,
+                    vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                    refuellingGaps = emptyList()
+                )
+            }
             assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         }
     }
@@ -480,7 +494,7 @@ class BackupPersistenceTest {
         )
         val v2Backup = fixture.copy(
             version = BackupVersion.CURRENT,
-            vehicles = listOf(mainVehicle, emptyVehicle),
+            vehicles = listOf(mainVehicle, emptyVehicle).map { it.copy(currency = it.currency ?: fixture.settings.currency) },
             fuelEntries = entries,
             refuellingGaps = gaps
         )
@@ -515,7 +529,7 @@ class BackupPersistenceTest {
         val entryOtherVehicle = BackupFuelEntry(3, 6, 1700086400000, 500.0, 50.0, 5.0, 10.0, true)
         val baseV2 = fixture.copy(
             version = BackupVersion.CURRENT,
-            vehicles = listOf(vehicle1, vehicle2),
+            vehicles = listOf(vehicle1, vehicle2).map { it.copy(currency = it.currency ?: fixture.settings.currency) },
             fuelEntries = listOf(entry1, entry2, entryOtherVehicle)
         )
 
@@ -615,6 +629,7 @@ class BackupPersistenceTest {
         )
         val payload = fixture.copy(
             version = BackupVersion.CURRENT,
+            vehicles = fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
             fuelEntries = entries,
             refuellingGaps = listOf(spanningGap)
         )
@@ -641,6 +656,7 @@ class BackupPersistenceTest {
         )
         val payload = fixture.copy(
             version = BackupVersion.CURRENT,
+            vehicles = fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
             fuelEntries = entries,
             refuellingGaps = oneSidedGaps
         )

@@ -16,6 +16,7 @@ internal data class StoredSettings(
     @ColumnInfo(name = "theme_mode") val themeMode: String,
     @ColumnInfo(name = "distance_unit") val distanceUnit: String,
     @ColumnInfo(name = "fuel_unit") val fuelUnit: String,
+    @ColumnInfo(name = "mileage_unit") val mileageUnit: String = "AUTOMATIC",
     val currency: String
 )
 
@@ -42,6 +43,12 @@ internal interface SettingsDao {
     @Query("UPDATE app_settings SET fuel_unit = :value WHERE id = 1")
     suspend fun setFuelUnit(value: String)
 
+    @Query("UPDATE app_settings SET mileage_unit = :value WHERE id = 1")
+    suspend fun setMileageUnit(value: String)
+
     @Query("UPDATE app_settings SET currency = :value WHERE id = 1")
     suspend fun setCurrency(value: String)
+
+    @Query("UPDATE app_settings SET distance_unit = :distance, fuel_unit = :fuel, mileage_unit = :mileage WHERE id = 1")
+    suspend fun setMeasurementUnits(distance: String, fuel: String, mileage: String)
 }
