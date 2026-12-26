@@ -175,11 +175,12 @@ internal sealed class GapAnchorConflict(val minimum: Boolean) :
         val action = when (this) {
             is Date -> "Choose a date on or ${if (minimum) "after" else "before"} ${formatRefuelDateInput(millis)}"
             is Odometer -> {
-                // Fuel entries accept whole readings even when History has a fractional limit.
+                // Fuel entries accept up to two decimal places; round the bound outward so the suggested limit is valid.
                 val displayedReading = UnitConverter.odometerToDisplay(reading, unit)
-                val limit = if (minimum) ceil(displayedReading) else floor(displayedReading)
+                val scaled = displayedReading * 100.0
+                val rounded = (if (minimum) ceil(scaled) else floor(scaled)) / 100.0
                 val suffix = if (unit == DistanceUnit.MILES) "mi" else "km"
-                "Enter an odometer reading of ${limit.toLong()} $suffix or ${if (minimum) "more" else "less"}"
+                "Enter an odometer reading of ${formatDecimal(rounded, 2)} $suffix or ${if (minimum) "more" else "less"}"
             }
         }
         return "$message $action, or edit the gap in Fuel History."

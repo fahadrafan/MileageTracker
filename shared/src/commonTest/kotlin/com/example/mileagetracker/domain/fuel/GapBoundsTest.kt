@@ -105,11 +105,11 @@ class GapBoundsTest {
     }
 
     @Test
-    fun fractionalLimitsSuggestTheNearestAllowedWholeFuelReading() {
+    fun fractionalLimitsRoundOutwardToTwoDecimalPlaces() {
         val minimum = GapAnchorConflict.Odometer(1950.25, minimum = true)
         val maximum = GapAnchorConflict.Odometer(1100.75, minimum = false)
-        assertTrue(minimum.guidance(DistanceUnit.KM).contains("1951 km or more"))
-        assertTrue(maximum.guidance(DistanceUnit.MILES).contains("683 mi or less"))
+        assertTrue(minimum.guidance(DistanceUnit.KM).contains("1950.25 km or more"))
+        assertTrue(maximum.guidance(DistanceUnit.MILES).contains("683.97 mi or less"))
     }
 
     @Test

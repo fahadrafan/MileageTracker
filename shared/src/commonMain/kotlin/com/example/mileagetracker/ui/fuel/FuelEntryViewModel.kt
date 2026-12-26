@@ -96,12 +96,6 @@ class FuelEntryViewModel(
         val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
         val valueKm = UnitConverter.odometerToInternal(value, distanceUnit)
         if (valueKm < 0) return "Odometer cannot be negative"
-        val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull()
-        val lastOdoKm = lastOdo?.let { UnitConverter.odometerToInternal(it, distanceUnit) }
-        if (lastOdoKm != null && valueKm < lastOdoKm && !isEditMode) {
-            val unitLabel = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-            return "Odometer cannot be less than last reading (${formatDecimal(lastOdo, 2)} $unitLabel)"
-        }
         return null
     }
 

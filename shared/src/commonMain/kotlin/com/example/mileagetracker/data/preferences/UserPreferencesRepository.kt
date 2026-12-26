@@ -107,13 +107,17 @@ data class AppSettings(
             fuelUnit: String?,
             mileageUnit: String?,
             currency: String?
-        ) = AppSettings(
-            ThemeMode.entries.find { it.name == themeMode } ?: ThemeMode.SYSTEM,
-            DistanceUnit.entries.find { it.name == distanceUnit } ?: DistanceUnit.KM,
-            FuelUnit.entries.find { it.name == fuelUnit } ?: FuelUnit.LITRES,
-            Currency.entries.find { it.name == currency } ?: Currency.INR,
-            MileageUnit.entries.find { it.name == mileageUnit } ?: MileageUnit.AUTOMATIC
-        )
+        ): AppSettings {
+            val rawFuelUnit = FuelUnit.entries.find { it.name == fuelUnit } ?: FuelUnit.LITRES
+            val normalizedFuelUnit = if (rawFuelUnit == FuelUnit.GALLONS) FuelUnit.US_GALLONS else rawFuelUnit
+            return AppSettings(
+                ThemeMode.entries.find { it.name == themeMode } ?: ThemeMode.SYSTEM,
+                DistanceUnit.entries.find { it.name == distanceUnit } ?: DistanceUnit.KM,
+                normalizedFuelUnit,
+                Currency.entries.find { it.name == currency } ?: Currency.INR,
+                MileageUnit.entries.find { it.name == mileageUnit } ?: MileageUnit.AUTOMATIC
+            )
+        }
     }
 }
 

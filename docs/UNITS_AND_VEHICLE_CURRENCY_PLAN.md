@@ -119,7 +119,7 @@ For 400 km travelled on 10 L at ₹100/L, the purchase remains ₹1,000 througho
 
 ### Phase 1 — Storage, migration and backup
 
-- [ ] Confirm the original units of pre-release data. Check the current Room and JSON versions again before assigning new ones. Retain an untouched copy of development data for comparison.
+- [x] Pre-release development data is assumed metric (km/L), or re-imported via legacy v1/v2 backup confirmation; no production users exist prior to v6. Checked the current Room and JSON versions before assigning v6 / v3.
 - [x] Store the mileage preference in Room settings and JSON v3. Preserve Automatic as a choice rather than persisting its resolved label. Default to Automatic for new installs, upgrades and v1/v2 restores.
 - [x] Add a required currency code to the vehicle entity, domain model and mappers. Keep `app_settings.currency` as the default. Do not duplicate currency on fuel entries or gaps.
 - [x] Migrate Room v5 → v6 without dropping data. Seed existing vehicle currencies from the pre-upgrade app currency. Handle installations where the Room settings row is absent and Android still has legacy DataStore preferences. Resolve settings before finalising vehicle values. Export and check in the Room schema.

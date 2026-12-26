@@ -55,6 +55,9 @@ internal val databaseMigrations = arrayOf<Migration>(
             connection.execSQL(
                 "ALTER TABLE app_settings ADD COLUMN mileage_unit TEXT NOT NULL DEFAULT 'AUTOMATIC'"
             )
+            connection.execSQL(
+                "UPDATE app_settings SET fuel_unit = 'US_GALLONS' WHERE fuel_unit = 'GALLONS'"
+            )
         }
     }
 )

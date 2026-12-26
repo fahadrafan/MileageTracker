@@ -1,6 +1,7 @@
 package com.example.mileagetracker.data.database
 
 import androidx.room.useWriterConnection
+import androidx.sqlite.execSQL
 import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.BackupFuelEntry
 import com.example.mileagetracker.backup.BackupRefuellingGap
@@ -685,6 +686,75 @@ class BackupPersistenceTest {
         }
         val decoded = backupJson.decodeFromString<BackupData>(exported)
         assertEquals(oneSidedGaps, decoded.refuellingGaps)
+    }
+
+    @Test
+    fun v5DatabaseWithGallonsNormalizesAndRoundTripsBackup() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.driver.open(file.path).use { connection ->
+                connection.execSQL(
+                    """
+                    CREATE TABLE vehicles (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                        registrationNumber TEXT NOT NULL, fuelType TEXT NOT NULL, type TEXT NOT NULL,
+                        lastAmountPaid REAL NOT NULL, lastFuelPrice REAL NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE fuel_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                        dateMillis INTEGER NOT NULL, odometerKm REAL NOT NULL, amountPaid REAL NOT NULL,
+                        fuelPrice REAL NOT NULL, fuelQuantity REAL NOT NULL, fullTank INTEGER NOT NULL,
+                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX index_fuel_entries_vehicleId ON fuel_entries(vehicleId)")
+                connection.execSQL(
+                    """
+                    CREATE TABLE app_settings (
+                        id INTEGER NOT NULL PRIMARY KEY, theme_mode TEXT NOT NULL,
+                        distance_unit TEXT NOT NULL, fuel_unit TEXT NOT NULL, currency TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE refuelling_gaps (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                        leftFuelEntryId INTEGER, rightFuelEntryId INTEGER, associatedFuelEntryId INTEGER,
+                        dateMillis INTEGER, startOdometerKm REAL, endOdometerKm REAL,
+                        reasonCode TEXT, notes TEXT,
+                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX index_refuelling_gaps_vehicleId ON refuelling_gaps(vehicleId)")
+                connection.execSQL("INSERT INTO app_settings VALUES (1, 'DARK', 'MILES', 'GALLONS', 'USD')")
+                connection.execSQL("INSERT INTO vehicles VALUES (5, 'Touring', 'CAR-05', 'PETROL', 'CAR', 50, 5)")
+                connection.execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
+                connection.execSQL("PRAGMA user_version = 5")
+            }
+
+            lateinit var exportedJson: String
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val settings = container.preferencesRepository.getSettingsSnapshot()
+                assertEquals(FuelUnit.US_GALLONS, settings.fuelUnit)
+                assertEquals(DistanceUnit.MILES, settings.distanceUnit)
+                assertEquals(Currency.USD, settings.currency)
+                assertEquals(Currency.USD, container.vehicleRepository.getVehicleById(5L)?.currency)
+                exportedJson = container.backupAndRestoreManager.exportJson()
+            }
+
+            withTestBackup { fresh ->
+                fresh.backupAndRestoreManager.restore(exportedJson)
+                assertEquals(FuelUnit.US_GALLONS, fresh.preferencesRepository.getSettingsSnapshot().fuelUnit)
+                assertEquals(Currency.USD, fresh.vehicleRepository.getVehicleById(5L)?.currency)
+            }
+        }
     }
 
     private inline fun <T> withTestBackup(block: (AppContainer) -> T): T {
