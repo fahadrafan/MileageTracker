@@ -18,12 +18,13 @@ class FuelInputTest {
     }
 
     @Test
-    fun wholeAndDecimalFieldsKeepTheirOwnLimits() {
+    fun decimalFieldsKeepTheirOwnLimits() {
         assertTrue(FuelInput.odometer("123456"))
         assertFalse(FuelInput.odometer("1234567"))
-        assertFalse(FuelInput.odometer("1.2"))
+        assertTrue(FuelInput.odometer("1.2"))
         assertFalse(FuelInput.gapReading("1234567.125"))
         for ((accepts, size) in listOf(
+            FuelInput::odometer to 6,
             FuelInput::amount to 7, FuelInput::price to 6, FuelInput::quantity to 4, FuelInput::gapReading to 6
         )) {
             val limit = "1".repeat(size)

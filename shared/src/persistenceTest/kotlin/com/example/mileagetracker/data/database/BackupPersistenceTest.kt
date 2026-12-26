@@ -1,6 +1,7 @@
 package com.example.mileagetracker.data.database
 
 import androidx.room.useWriterConnection
+import androidx.sqlite.execSQL
 import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.BackupFuelEntry
 import com.example.mileagetracker.backup.BackupRefuellingGap
@@ -42,9 +43,15 @@ class BackupPersistenceTest {
             id = 10, vehicleId = 5, leftFuelEntryId = 1, rightFuelEntryId = 2,
             dateMillis = 0L, endOdometerKm = 1500.0
         )
-        val payload = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-            version = BackupVersion.CURRENT, fuelEntries = listOf(left, right), refuellingGaps = listOf(legacy)
-        )
+        val payload = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+            base.copy(
+                version = BackupVersion.CURRENT,
+                vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                settings = base.settings.copy(fuelUnit = FuelUnit.US_GALLONS),
+                fuelEntries = listOf(left, right),
+                refuellingGaps = listOf(legacy)
+            )
+        }
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(backupJson.encodeToString(payload))
             val mutations = container.refuellingGapMutationService
@@ -62,15 +69,19 @@ class BackupPersistenceTest {
     @Test
     fun v1BackupRoundTripsThroughIndependentDatabases() = runBlocking {
         val exported = withTestBackup { container ->
-            container.backupAndRestoreManager.restore(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
             assertEquals(importedSettings, container.preferencesRepository.getSettingsSnapshot())
             assertTrue(container.refuellingGapRepository.getAll().isEmpty())
             container.backupAndRestoreManager.exportJson()
         }
-        val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-            version = BackupVersion.CURRENT,
-            refuellingGaps = emptyList()
-        )
+        val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+            base.copy(
+                version = BackupVersion.CURRENT,
+                vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                settings = base.settings.copy(fuelUnit = FuelUnit.LITRES),
+                refuellingGaps = emptyList()
+            )
+        }
         assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         withTestBackup { container ->
             container.backupAndRestoreManager.restore(exported)
@@ -82,16 +93,20 @@ class BackupPersistenceTest {
     fun malformedAndUnsupportedFilesReportErrorsWithoutReplacingData() = runBlocking {
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
             val original = viewModel.exportBackupJson()
 
-            val malformed = assertFailsWith<InvalidBackupFileError> { viewModel.restoreBackupJson("{") }
+            val malformed = assertFailsWith<InvalidBackupFileError> {
+                container.backupAndRestoreManager.restore("{")
+            }
             assertTrue(malformed.message.orEmpty().contains("valid Fuel Garage backup"))
             assertEquals(original, viewModel.exportBackupJson())
 
             val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
             val newer = backupJson.encodeToString(fixture.copy(version = 99))
-            val unsupported = assertFailsWith<UnsupportedBackupVersionError> { viewModel.restoreBackupJson(newer) }
+            val unsupported = assertFailsWith<UnsupportedBackupVersionError> {
+                container.backupAndRestoreManager.restore(newer)
+            }
             assertTrue(unsupported.message.orEmpty().contains("99"))
             assertEquals(original, viewModel.exportBackupJson())
         }
@@ -113,18 +128,21 @@ class BackupPersistenceTest {
 
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(largeBackup)
+            container.backupAndRestoreManager.restore(largeBackup, DistanceUnit.KM, FuelUnit.LITRES)
             val exported = backupJson.decodeFromString<BackupData>(viewModel.exportBackupJson())
             assertEquals(entries, exported.fuelEntries.sortedBy { it.id })
-            assertEquals(fixture.vehicles, exported.vehicles)
-            assertEquals(fixture.settings, exported.settings)
+            assertEquals(
+                fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
+                exported.vehicles
+            )
+            assertEquals(fixture.settings.copy(fuelUnit = FuelUnit.LITRES), exported.settings)
         }
     }
 
     @Test
     fun restoreRejectsChronologyViolationsAndAllowsEqualDates() = runBlocking {
         withTestBackup { container ->
-            container.backupAndRestoreManager.restore(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
             val original = container.backupAndRestoreManager.exportJson()
             val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
             val first = fixture.fuelEntries.single()
@@ -160,7 +178,7 @@ class BackupPersistenceTest {
             val equalDates = backupJson.encodeToString(
                 fixture.copy(fuelEntries = listOf(first, second.copy(dateMillis = first.dateMillis)))
             )
-            container.backupAndRestoreManager.restore(equalDates)
+            container.backupAndRestoreManager.restore(equalDates, DistanceUnit.KM, FuelUnit.LITRES)
             val restored = container.fuelRepository.getAllEntriesList().sortedBy { it.id }
             assertEquals(listOf(first.id, second.id), restored.map { it.id })
             assertEquals(listOf(first.dateMillis, first.dateMillis), restored.map { it.dateMillis })
@@ -182,13 +200,17 @@ class BackupPersistenceTest {
         )
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(backupJson.encodeToString(source))
-            val expectedRows = setOf(
-                "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
-                "\"Spare\nCar\",BACKUP,CAR,DIESEL,,,,,,\n"
+            container.backupAndRestoreManager.restore(
+                backupJson.encodeToString(source),
+                DistanceUnit.KM,
+                FuelUnit.LITRES
             )
-            val header = "vehicle_name,registration_number,vehicle_type,fuel_type,date,odometer_km," +
-                "amount_paid,fuel_price,fuel_quantity,full_tank\n"
+            val expectedRows = setOf(
+                "\"Touring, \"\"GT\"\"\",\"CAR\r05\",CAR,DIESEL,EUR,2024-02-29,1000.0,50.0,5.0,10.0,true\n",
+                "\"Spare\nCar\",BACKUP,CAR,DIESEL,EUR,,,,,,\n"
+            )
+            val header = "vehicle_name,registration_number,vehicle_type,fuel_type,currency,date,odometer_km," +
+                "amount_paid,fuel_price_per_litre,fuel_quantity_litres,full_tank\n"
             val csv = viewModel.exportBackupCsv()
             assertTrue(csv.startsWith(header))
             val body = csv.removePrefix(header)
@@ -208,11 +230,11 @@ class BackupPersistenceTest {
         withTestDatabaseFile { file ->
             file.open().useDatabase { database ->
                 val manager = AppContainer(database).backupAndRestoreManager
-                manager.restore(v1Fixture)
+                manager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
                 val original = manager.exportJson()
 
                 assertFailsWith<InvalidBackupFileError> {
-                    manager.restore(v1Fixture.replace("\"vehicleId\": 5", "\"vehicleId\": 99"))
+                    manager.restore(v1Fixture.replace("\"vehicleId\": 5", "\"vehicleId\": 99"), DistanceUnit.KM, FuelUnit.LITRES)
                 }
                 assertEquals(original, manager.exportJson())
 
@@ -229,7 +251,7 @@ class BackupPersistenceTest {
                     ) { it.step() }
                 }
                 assertFailsWith<RestoreFailedError> {
-                    manager.restore(v1Fixture.replace("Touring", "Replacement").replace("EUR", "USD"))
+                    manager.restore(v1Fixture.replace("Touring", "Replacement").replace("EUR", "USD"), DistanceUnit.KM, FuelUnit.LITRES)
                 }
                 assertEquals(original, manager.exportJson())
             }
@@ -254,7 +276,10 @@ class BackupPersistenceTest {
             }
             file.open().useDatabase { database ->
                 val preferences = AppContainer(database) { error("Existing settings must win") }.preferencesRepository
-                assertEquals(importedSettings, preferences.getSettingsSnapshot())
+                assertEquals(
+                    importedSettings.copy(fuelUnit = FuelUnit.US_GALLONS),
+                    preferences.getSettingsSnapshot()
+                )
             }
         }
     }
@@ -300,7 +325,7 @@ class BackupPersistenceTest {
 
         withTestBackup { container ->
             val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
-            viewModel.restoreBackupJson(multiBackup)
+            container.backupAndRestoreManager.restore(multiBackup, DistanceUnit.KM, FuelUnit.LITRES)
 
             val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
             assertEquals(setOf(10L, 20L, 30L), restoredVehicles.map { it.id }.toSet())
@@ -362,7 +387,7 @@ class BackupPersistenceTest {
         """.trimIndent()
 
         withTestBackup { container ->
-            container.backupAndRestoreManager.restore(fixtureWithUnknownFields)
+            container.backupAndRestoreManager.restore(fixtureWithUnknownFields, DistanceUnit.KM, FuelUnit.LITRES)
 
             val restoredVehicles = container.vehicleRepository.getAllVehiclesList()
             assertEquals(1, restoredVehicles.size)
@@ -380,10 +405,14 @@ class BackupPersistenceTest {
             assertFalse("futureVehicleTag" in exported)
             assertFalse("futureNote" in exported)
             assertFalse("futureFlag" in exported)
-            val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).copy(
-                version = BackupVersion.CURRENT,
+            val expectedV2 = backupJson.decodeFromString<BackupData>(v1Fixture).let { base ->
+                base.copy(
+                    version = BackupVersion.CURRENT,
+                    vehicles = base.vehicles.map { it.copy(currency = it.currency ?: base.settings.currency) },
+                    settings = base.settings.copy(fuelUnit = FuelUnit.LITRES),
                 refuellingGaps = emptyList()
-            )
+                )
+            }
             assertEquals(expectedV2, backupJson.decodeFromString<BackupData>(exported))
         }
     }
@@ -391,7 +420,7 @@ class BackupPersistenceTest {
     @Test
     fun invalidIdsEmptyVehiclesAndUnknownEnumsAreRejectedWithoutMutatingData() = runBlocking {
         withTestBackup { container ->
-            container.backupAndRestoreManager.restore(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
             val original = container.backupAndRestoreManager.exportJson()
             val fixture = backupJson.decodeFromString<BackupData>(v1Fixture)
             val vehicle = fixture.vehicles.single()
@@ -480,7 +509,8 @@ class BackupPersistenceTest {
         )
         val v2Backup = fixture.copy(
             version = BackupVersion.CURRENT,
-            vehicles = listOf(mainVehicle, emptyVehicle),
+            vehicles = listOf(mainVehicle, emptyVehicle).map { it.copy(currency = it.currency ?: fixture.settings.currency) },
+            settings = fixture.settings.copy(fuelUnit = FuelUnit.US_GALLONS),
             fuelEntries = entries,
             refuellingGaps = gaps
         )
@@ -515,12 +545,12 @@ class BackupPersistenceTest {
         val entryOtherVehicle = BackupFuelEntry(3, 6, 1700086400000, 500.0, 50.0, 5.0, 10.0, true)
         val baseV2 = fixture.copy(
             version = BackupVersion.CURRENT,
-            vehicles = listOf(vehicle1, vehicle2),
+            vehicles = listOf(vehicle1, vehicle2).map { it.copy(currency = it.currency ?: fixture.settings.currency) },
             fuelEntries = listOf(entry1, entry2, entryOtherVehicle)
         )
 
         withTestBackup { container ->
-            container.backupAndRestoreManager.restore(v1Fixture)
+            container.backupAndRestoreManager.restore(v1Fixture, DistanceUnit.KM, FuelUnit.LITRES)
             val original = container.backupAndRestoreManager.exportJson()
 
             val invalidPayloads = listOf(
@@ -615,6 +645,8 @@ class BackupPersistenceTest {
         )
         val payload = fixture.copy(
             version = BackupVersion.CURRENT,
+            vehicles = fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
+            settings = fixture.settings.copy(fuelUnit = FuelUnit.US_GALLONS),
             fuelEntries = entries,
             refuellingGaps = listOf(spanningGap)
         )
@@ -641,6 +673,8 @@ class BackupPersistenceTest {
         )
         val payload = fixture.copy(
             version = BackupVersion.CURRENT,
+            vehicles = fixture.vehicles.map { it.copy(currency = it.currency ?: fixture.settings.currency) },
+            settings = fixture.settings.copy(fuelUnit = FuelUnit.US_GALLONS),
             fuelEntries = entries,
             refuellingGaps = oneSidedGaps
         )
@@ -652,6 +686,75 @@ class BackupPersistenceTest {
         }
         val decoded = backupJson.decodeFromString<BackupData>(exported)
         assertEquals(oneSidedGaps, decoded.refuellingGaps)
+    }
+
+    @Test
+    fun v5DatabaseWithGallonsNormalizesAndRoundTripsBackup() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.driver.open(file.path).use { connection ->
+                connection.execSQL(
+                    """
+                    CREATE TABLE vehicles (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL,
+                        registrationNumber TEXT NOT NULL, fuelType TEXT NOT NULL, type TEXT NOT NULL,
+                        lastAmountPaid REAL NOT NULL, lastFuelPrice REAL NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE fuel_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                        dateMillis INTEGER NOT NULL, odometerKm REAL NOT NULL, amountPaid REAL NOT NULL,
+                        fuelPrice REAL NOT NULL, fuelQuantity REAL NOT NULL, fullTank INTEGER NOT NULL,
+                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX index_fuel_entries_vehicleId ON fuel_entries(vehicleId)")
+                connection.execSQL(
+                    """
+                    CREATE TABLE app_settings (
+                        id INTEGER NOT NULL PRIMARY KEY, theme_mode TEXT NOT NULL,
+                        distance_unit TEXT NOT NULL, fuel_unit TEXT NOT NULL, currency TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE refuelling_gaps (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, vehicleId INTEGER NOT NULL,
+                        leftFuelEntryId INTEGER, rightFuelEntryId INTEGER, associatedFuelEntryId INTEGER,
+                        dateMillis INTEGER, startOdometerKm REAL, endOdometerKm REAL,
+                        reasonCode TEXT, notes TEXT,
+                        FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX index_refuelling_gaps_vehicleId ON refuelling_gaps(vehicleId)")
+                connection.execSQL("INSERT INTO app_settings VALUES (1, 'DARK', 'MILES', 'GALLONS', 'USD')")
+                connection.execSQL("INSERT INTO vehicles VALUES (5, 'Touring', 'CAR-05', 'PETROL', 'CAR', 50, 5)")
+                connection.execSQL("INSERT INTO fuel_entries VALUES (1, 5, 1700000000000, 1000, 50, 5, 10, 1)")
+                connection.execSQL("PRAGMA user_version = 5")
+            }
+
+            lateinit var exportedJson: String
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val settings = container.preferencesRepository.getSettingsSnapshot()
+                assertEquals(FuelUnit.US_GALLONS, settings.fuelUnit)
+                assertEquals(DistanceUnit.MILES, settings.distanceUnit)
+                assertEquals(Currency.USD, settings.currency)
+                assertEquals(Currency.USD, container.vehicleRepository.getVehicleById(5L)?.currency)
+                exportedJson = container.backupAndRestoreManager.exportJson()
+            }
+
+            withTestBackup { fresh ->
+                fresh.backupAndRestoreManager.restore(exportedJson)
+                assertEquals(FuelUnit.US_GALLONS, fresh.preferencesRepository.getSettingsSnapshot().fuelUnit)
+                assertEquals(Currency.USD, fresh.vehicleRepository.getVehicleById(5L)?.currency)
+            }
+        }
     }
 
     private inline fun <T> withTestBackup(block: (AppContainer) -> T): T {
@@ -668,7 +771,7 @@ class BackupPersistenceTest {
         }
     }
 
-    private val importedSettings = AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR)
+    private val importedSettings = AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.LITRES, Currency.EUR)
 }
 
 private val v1Fixture = """

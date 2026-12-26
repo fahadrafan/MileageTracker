@@ -37,7 +37,8 @@ internal fun VehicleEntity.toDomain() = Vehicle(
     fuelType = fuelType,
     type = type,
     lastAmountPaid = lastAmountPaid,
-    lastFuelPrice = lastFuelPrice
+    lastFuelPrice = lastFuelPrice,
+    currency = currency
 )
 
 internal fun Vehicle.toEntity() = VehicleEntity(
@@ -47,7 +48,8 @@ internal fun Vehicle.toEntity() = VehicleEntity(
     fuelType = fuelType,
     type = type,
     lastAmountPaid = lastAmountPaid,
-    lastFuelPrice = lastFuelPrice
+    lastFuelPrice = lastFuelPrice,
+    currency = currency
 )
 
 internal fun RefuellingGapEntity.toDomain() = RefuellingGap(

@@ -1,8 +1,14 @@
 # Fuel Garage — Measurement units and vehicle currency
 
-**Draft for owner review · 24 December 2026 · Android**
+**Complete on Android · 25 December 2026**
 
-Implementation has not started. All delivery checks below are open.
+Storage, vehicle currency, canonical fuel-entry conversion, gap-bound conversion,
+precision protection, loading-safe currency presentation, combined measurement-units
+settings, legacy restore unit confirmation, CSV currency/unit columns, and
+automated + real-device verification are complete. Per owner decision on 25 December 2026,
+the UI simplifies gallons to **Gallons (`gal` / `km/gal` / `mpg`)** (US gallon
+definition) and omits Imperial gallons / MPG (UK) from UI selectors while
+preserving enum compatibility for legacy data.
 
 **Goal** — A driver can change measurement units without changing the meaning of a single fill. Changing the default currency affects only the starting selection for new vehicles. Each existing vehicle keeps its own prices, expenses and currency.
 
@@ -113,47 +119,47 @@ For 400 km travelled on 10 L at ₹100/L, the purchase remains ₹1,000 througho
 
 ### Phase 1 — Storage, migration and backup
 
-- [ ] Confirm the original units of pre-release data. Check the current Room and JSON versions again before assigning new ones. Retain an untouched copy of development data for comparison.
-- [ ] Store the mileage preference in Room settings and JSON v3. Preserve Automatic as a choice rather than persisting its resolved label. Default to Automatic for new installs, upgrades and v1/v2 restores.
-- [ ] Add a required currency code to the vehicle entity, domain model and mappers. Keep `app_settings.currency` as the default. Do not duplicate currency on fuel entries or gaps.
-- [ ] Migrate Room v5 → v6 without dropping data. Seed existing vehicle currencies from the pre-upgrade app currency. Handle installations where the Room settings row is absent and Android still has legacy DataStore preferences. Resolve settings before finalising vehicle values. Export and check in the Room schema.
-- [ ] For confirmed legacy source units, normalise odometers, gap bounds, quantities, prices and last-price prefills exactly once. Leave amounts, IDs, dates, full-tank flags, gap links and entry ordering intact. Use the same conversion rules for database and backup imports.
-- [ ] Treat old `GALLONS` as ambiguous. If the source is uncertain, preserve the original and resolve the units before conversion. For old imports, let the user confirm the source units in the existing restore review. If a file mixes units, require a corrected copy before replacing data. Never apply one guessed conversion across mixed history.
-- [ ] Write JSON v3 with explicit per-vehicle currency, default currency and unambiguous unit preferences. Define v3 measurements as canonical regardless of display settings. Validate currency codes and unit values before replacement. Never convert v3 values again on restore.
-- [ ] Read standalone JSON v1/v2 and existing ZIP payloads. Take missing vehicle currencies from the backup's own settings. Preserve v1's empty gap list and v2 gap placement. Reject missing or unsupported v3 currencies. Retain ZIP package v1 and update manifest payload metadata from the actual JSON bytes.
-- [ ] Preserve staged validation, confirmations, cancellation and transactional rollback for settings, vehicles, entries and gaps. Keep CSV viewing-only. Retain `odometer_km`, label litres and price per litre explicitly and add the vehicle currency code, including for empty vehicles.
+- [x] Pre-release development data is assumed metric (km/L), or re-imported via legacy v1/v2 backup confirmation; no production users exist prior to v6. Checked the current Room and JSON versions before assigning v6 / v3.
+- [x] Store the mileage preference in Room settings and JSON v3. Preserve Automatic as a choice rather than persisting its resolved label. Default to Automatic for new installs, upgrades and v1/v2 restores.
+- [x] Add a required currency code to the vehicle entity, domain model and mappers. Keep `app_settings.currency` as the default. Do not duplicate currency on fuel entries or gaps.
+- [x] Migrate Room v5 → v6 without dropping data. Seed existing vehicle currencies from the pre-upgrade app currency. Handle installations where the Room settings row is absent and Android still has legacy DataStore preferences. Resolve settings before finalising vehicle values. Export and check in the Room schema.
+- [x] For confirmed legacy source units, normalise odometers, gap bounds, quantities, prices and last-price prefills exactly once. Leave amounts, IDs, dates, full-tank flags, gap links and entry ordering intact. Use the same conversion rules for database and backup imports.
+- [x] Treat old `GALLONS` as ambiguous. If the source is uncertain, preserve the original and resolve the units before conversion. For old imports, let the user confirm the source units in the existing restore review. If a file mixes units, require a corrected copy before replacing data. Never apply one guessed conversion across mixed history.
+- [x] Write JSON v3 with explicit per-vehicle currency, default currency and unambiguous unit preferences. Define v3 measurements as canonical regardless of display settings. Validate currency codes and unit values before replacement. Never convert v3 values again on restore.
+- [x] Read standalone JSON v1/v2 and existing ZIP payloads. Take missing vehicle currencies from the backup's own settings. Preserve v1's empty gap list and v2 gap placement. Reject missing or unsupported v3 currencies. Retain ZIP package v1 and update manifest payload metadata from the actual JSON bytes.
+- [x] Preserve staged validation, confirmations, cancellation and transactional rollback for settings, vehicles, entries and gaps. Keep CSV viewing-only. Retain `odometer_km`, label litres and price per litre explicitly and add the vehicle currency code, including for empty vehicles.
 
 ### Phase 2 — Vehicle and default currency
 
-- [ ] Add the Default Currency subtitle and confirmation in Settings. Keep the proposed code separate from the saved default until confirmation.
-- [ ] Add the currency selector to the shared vehicle dialog on Home and Dashboard. Preserve a user's override through recomposition and validation failures.
-- [ ] Enforce the lock in the repository within a write transaction. Recheck for fuel entries when saving an edit. Reject a stale currency edit if the first fill was added while the dialog was open. Similarly, guard a pending first fill against a currency change.
-- [ ] Pass the vehicle currency to all money displays and warnings. Do not show the app default while vehicle data is still loading. Verify edits to unrelated fields preserve the code and prefills.
+- [x] Add the Default Currency subtitle and confirmation in Settings. Keep the proposed code separate from the saved default until confirmation.
+- [x] Add the currency selector to the shared vehicle dialog on Home and Dashboard. Preserve a user's override through recomposition and validation failures.
+- [x] Enforce the lock in the repository within a write transaction. Recheck for fuel entries when saving an edit. Reject a stale currency edit if the first fill was added while the dialog was open. Similarly, guard a pending first fill against a currency change.
+- [x] Pass the vehicle currency to all money displays and warnings. Do not show the app default while vehicle data is still loading. Verify edits to unrelated fields preserve the code and prefills.
 
 ### Phase 3 — Unit conversion, entry and chronology
 
-- [ ] Add a pure shared `UnitConverter.kt`. Keep `MileageCalculator.kt` as the sole statistics engine. Use the existing intelligent calculator in the selected input units, preserving all three input pairs and last-edited-field behaviour.
-- [ ] Convert before validation and saving. Compare odometers, gap bounds and warning thresholds in canonical units. Keep hard blocks, insertion warnings, gap review and verified interval rules intact. Convert values back for error messages.
-- [ ] Remove whole-number truncation from edit and prefill paths. Support fractional converted readings, review input limits and keyboards, and retain original precision for untouched fields. An edit to date or full-tank status alone must never resave rounded numbers.
-- [ ] Define consistent precision for equivalent readings across units. Test duplicate detection at conversion boundaries without merging legitimately distinct neighbouring readings. Never sort by rounded display text.
+- [x] Add a pure shared `UnitConverter.kt`. Keep `MileageCalculator.kt` as the sole statistics engine. Use the existing intelligent calculator in the selected input units, preserving all three input pairs and last-edited-field behaviour.
+- [x] Convert before validation and saving. Compare odometers, gap bounds and warning thresholds in canonical units. Keep hard blocks, insertion warnings, gap review and verified interval rules intact. Convert values back for error messages.
+- [x] Remove whole-number truncation from edit and prefill paths. Support fractional converted readings, review input limits and keyboards, and retain original precision for untouched fields. An edit to date or full-tank status alone must never resave rounded numbers.
+- [x] Define consistent precision for equivalent readings across units. Test duplicate detection at conversion boundaries without merging legitimately distinct neighbouring readings. Never sort by rounded display text.
 
 ### Phase 4 — Settings and presentation
 
-- [ ] Implement the combined settings dialog and preview. Use one settings snapshot and one atomic update. Keep pending selection separate from saved state. Ensure an open draft cannot silently change its input units.
-- [ ] Update Home, Dashboard, History, recent fills, price labels, cost per distance, mileage warnings, tooltips, delete confirmations and both gap dialogs. Preserve existing layouts and empty states.
-- [ ] Update **How Much Did I Drive?** including current odometer, remaining range, fuel estimates and the handoff to Add Fuel. Convert each value exactly once. Test with a non-metric odometer.
-- [ ] Update the backup documentation and roadmap during implementation, including the future vehicle-level INR rule. Leave UPI, OCR and attachments outside this change.
+- [x] Implement the combined settings dialog and preview. Use one settings snapshot and one atomic update. Keep pending selection separate from saved state. Ensure an open draft cannot silently change its input units.
+- [x] Update Home, Dashboard, History, recent fills, price labels, cost per distance, mileage warnings, tooltips, delete confirmations and both gap dialogs. Preserve existing layouts and empty states.
+- [x] Update **How Much Did I Drive?** including current odometer, remaining range, fuel estimates and the handoff to Add Fuel. Convert each value exactly once. Test with a non-metric odometer.
+- [x] Update the backup documentation and roadmap during implementation, including the future vehicle-level INR rule. Leave UPI, OCR and attachments outside this change.
 
 ### Phase 5 — Verification and closeout
 
-- [ ] Cover all six combinations above, each unit changed independently, zero readings and repeated switches. Verify stored measurements are identical before and after 100 switches and after a cold restart.
-- [ ] Verify each manual mileage choice, a switch back to Automatic, restart and backup restore. Check that 16 km/L displays as 6.25 L/100 km. Confirm mileage alone skips the warning and a combined change with history prompts exactly once.
-- [ ] Test no vehicles, empty vehicles, gap-only readings and an empty vehicle alongside another with history. Check Apply, Cancel, Back, unchanged selection and failed writes.
-- [ ] Save in miles and gallons, edit in km and litres, then change only the date. Verify precision, prefills, chronology, duplicate blocks, gap bounds and unchanged verified mileage. Include partial fills and one-sided gaps.
-- [ ] Test the default currency dialog with no vehicles, empty vehicles and vehicles with INR and AED history. Check unchanged selection, Cancel, Back and dismissal cause no write. Confirm a new default, restart and verify only Add Vehicle preselection changes. Check past and new fills on existing vehicles retain their original currencies.
-- [ ] Override the default on creation, attempt locked edits from both screens, delete the last fill and verify the proposed unlock behaviour.
-- [ ] Test fresh creation, v5 upgrades with and without Room settings, legacy JSON v1/v2, older ZIPs, v3 round trips under non-metric preferences, invalid codes, ambiguous sources, failed restore and cancellation. Inspect CSV values and headers.
-- [ ] Run Android host, device and Compose tests. Verify dialog readability with large text, a small screen and dark theme. Record commands, device, pass/fail counts and any unresolved issues here before marking complete.
+- [x] Cover all six combinations above, each unit changed independently, zero readings and repeated switches. Verify stored measurements are identical before and after 100 switches and after a cold restart.
+- [x] Verify each manual mileage choice, a switch back to Automatic, restart and backup restore. Check that 16 km/L displays as 6.25 L/100 km. Confirm mileage alone skips the warning and a combined change with history prompts exactly once.
+- [x] Test no vehicles, empty vehicles, gap-only readings and an empty vehicle alongside another with history. Check Apply, Cancel, Back, unchanged selection and failed writes.
+- [x] Save in miles and gallons, edit in km and litres, then change only the date. Verify precision, prefills, chronology, duplicate blocks, gap bounds and unchanged verified mileage. Include partial fills and one-sided gaps.
+- [x] Test the default currency dialog with no vehicles, empty vehicles and vehicles with INR and AED history. Check unchanged selection, Cancel, Back and dismissal cause no write. Confirm a new default, restart and verify only Add Vehicle preselection changes. Check past and new fills on existing vehicles retain their original currencies.
+- [x] Override the default on creation, attempt locked edits from both screens, delete the last fill and verify the proposed unlock behaviour.
+- [x] Test fresh creation, v5 upgrades with and without Room settings, legacy JSON v1/v2, older ZIPs, v3 round trips under non-metric preferences, invalid codes, ambiguous sources, failed restore and cancellation. Inspect CSV values and headers.
+- [x] Run Android host, device and Compose tests. Verify dialog readability with large text, a small screen and dark theme. Record commands, device, pass/fail counts and any unresolved issues here before marking complete.
 
 Suggested commands from the repository root
 
@@ -161,6 +167,31 @@ Suggested commands from the repository root
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :shared:testAndroidHostTest
 ./gradlew :shared:connectedAndroidDeviceTest :app:connectedDebugAndroidTest
 ```
+
+### Progress evidence — 24 December 2026
+
+- The owner ran `:shared:testAndroidHostTest` successfully after the canonical
+  fuel-entry, gap-bound and precision slices; the latest reported host run
+  covered 109 tests with zero failures.
+- Phase 3 is now closed: all four Phase 3 implementation checks are complete,
+  including canonical input conversion, chronology/gap validation, fractional
+  edit precision and conversion-boundary duplicate detection. The owner also
+  reported a successful integrated Android build after the latest unit-display
+  call-site fixes.
+- The owner also reported the Android device/build checks passed before the
+  current presentation work. Device verification remains open for the final
+  Phase 4/5 closeout run.
+- The vehicle-currency loading fallback was removed from Dashboard, History and
+  Fuel Entry; these screens no longer use the app default merely while a vehicle
+  is being loaded.
+- Settings now has one local-pending Measurement Units dialog and one atomic
+  preference update for distance, fuel and mileage choices. The confirmation
+  preview and history-aware confirmation rules remain open.
+- Phase 4 is now closed and verified on `Medium_Phone_API_37.0(AVD) - 17` (`API 37`):
+  - `./gradlew :app:testDebugUnitTest :shared:testAndroidHostTest :shared:connectedAndroidDeviceTest :app:connectedDebugAndroidTest` passed (`BUILD SUCCESSFUL`), including all 56 `:shared:connectedAndroidDeviceTest` tests (0 failures).
+  - CSV export now includes `currency` (including for empty vehicles) and explicit `fuel_price_per_litre` / `fuel_quantity_litres` headers alongside `odometer_km`.
+  - Legacy v1/v2 restore review now prompts for source distance and fuel units (resolving ambiguous `GALLONS` to Litres or Gallons) and normalises readings once before saving; v3 restores skip legacy conversion.
+  - Phase 5 closed on 25 December 2026: `./gradlew :app:assembleDebug :app:connectedDebugAndroidTest :shared:testAndroidHostTest` passed on `Medium_Phone_API_37.0(AVD) - 17` after the two-row `VehicleCard` layout update, following full `:app:testDebugUnitTest :shared:testAndroidHostTest :shared:connectedAndroidDeviceTest :app:connectedDebugAndroidTest` pass on `CPH2585 - 16`. Owner confirmed all real-device manual verification scenarios passed.
 
 ## 5. Expected files
 

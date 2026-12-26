@@ -34,6 +34,9 @@ interface RefuellingGapDao {
     @Query("SELECT * FROM refuelling_gaps ORDER BY vehicleId, id")
     suspend fun getAll(): List<RefuellingGap>
 
+    @Query("SELECT COUNT(*) FROM refuelling_gaps")
+    suspend fun getTotalGapCount(): Int
+
     @Query("SELECT * FROM refuelling_gaps WHERE id = :gapId LIMIT 1")
     suspend fun getById(gapId: Long): RefuellingGap?
 }

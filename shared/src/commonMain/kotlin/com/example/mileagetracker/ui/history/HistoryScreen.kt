@@ -42,6 +42,8 @@ import com.example.mileagetracker.utils.formatCurrency
 import com.example.mileagetracker.utils.formatWholeDistance
 import com.example.mileagetracker.utils.formatGapReading
 import com.example.mileagetracker.utils.formatFuel
+import com.example.mileagetracker.utils.formatFuelPrice
+import com.example.mileagetracker.utils.fuelUnitLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,9 +56,8 @@ fun HistoryScreen(
 ) {
     val distanceUnit = settings.distanceUnit
     val fuelUnit = settings.fuelUnit
-    val currency = settings.currency
-
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val currency by viewModel.vehicleCurrency.collectAsStateWithLifecycle()
     val gaps by viewModel.gaps.collectAsStateWithLifecycle()
     val pendingGapDeletion by viewModel.pendingGapDeletion.collectAsStateWithLifecycle()
     val gapError by viewModel.gapError.collectAsStateWithLifecycle()
@@ -435,7 +436,7 @@ private fun FuelEntryCard(
     entry: FuelEntry,
     distanceUnit: DistanceUnit,
     fuelUnit: FuelUnit,
-    currency: Currency,
+    currency: Currency?,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
@@ -571,8 +572,8 @@ private fun FuelEntryCard(
             Text(
                 text =
                     "${formatFuel(entry.fuelQuantity, fuelUnit)} @ " +
-                            "${formatCurrency(entry.fuelPrice, currency)}/" +
-                            if (fuelUnit == FuelUnit.GALLONS) "gal" else "L",
+                            "${formatFuelPrice(entry.fuelPrice, fuelUnit, currency)}/" +
+                            fuelUnitLabel(fuelUnit),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

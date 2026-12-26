@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.domain.fuel.GapAnchorConflict
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
@@ -26,6 +28,10 @@ import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
 import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
+import com.example.mileagetracker.data.repository.VehicleCurrencyChangedException
+import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.formatDistance
+import com.example.mileagetracker.utils.fuelUnitLabel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +48,10 @@ class FuelEntryViewModel(
     private val _uiState = MutableStateFlow(FuelEntryUiState())
     private var editingEntryId: Long? = null
     private var existingAssociatedGapId: Long? = null
+    private var originalEditEntry: FuelEntry? = null
+    private var originalEditOdometerText: String? = null
+    private var originalEditFuelPriceText: String? = null
+    private var originalEditFuelQuantityText: String? = null
     private var isEditMode = false
     private var hasUserToggledAdditionalInputs = false
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
@@ -84,20 +94,20 @@ class FuelEntryViewModel(
 
     private fun validateOdometer(): String? {
         val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
-        if (value < 0) return "Odometer cannot be negative"
-        val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull()
-        if (lastOdo != null && value < lastOdo && !isEditMode) {
-            return "Odometer cannot be less than last reading (${lastOdo.toInt()} km)"
-        }
+        val valueKm = UnitConverter.odometerToInternal(value, distanceUnit)
+        if (valueKm < 0) return "Odometer cannot be negative"
         return null
     }
 
     internal var distanceUnit = DistanceUnit.KM
+    internal var fuelUnit = FuelUnit.LITRES
+    internal var mileageUnit = MileageUnit.AUTOMATIC
     private var activeCurrency: Currency = Currency.INR
 
     fun setCurrency(currency: Currency) {
         if (activeCurrency != currency) {
             activeCurrency = currency
+            _uiState.value = _uiState.value.copy(currency = currency)
             reevaluateWarnings()
         }
     }
@@ -105,9 +115,13 @@ class FuelEntryViewModel(
     private fun checkOdometerWarning(): String? {
         val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
         val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull() ?: return null
-        val diff = value - lastOdo
+        val diff = UnitConverter.odometerToInternal(value, distanceUnit) -
+            UnitConverter.odometerToInternal(lastOdo, distanceUnit)
         if (diff > 3000) {
-            return "⚠️ +${diff.toInt()} kms since last refuel — Please double check odometer."
+            val displayedDiff = UnitConverter.odometerToDisplay(diff, distanceUnit)
+            val label = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
+            return "⚠️ +" + formatDecimal(displayedDiff, 1) + " " + label +
+                " since last refuel — Please double check odometer."
         }
         return null
     }
@@ -123,16 +137,17 @@ class FuelEntryViewModel(
         }
 
         if (amount < minAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually low."
+            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually low."
         }
         if (amount > maxAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually high."
+            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually high."
         }
         return null
     }
 
     private fun checkPriceWarning(): String? {
-        val price = _uiState.value.fuelPrice.toDoubleOrNull() ?: return null
+        val displayedPrice = _uiState.value.fuelPrice.toDoubleOrNull() ?: return null
+        val price = UnitConverter.priceToInternal(displayedPrice, fuelUnit)
 
         val (minPrice, maxPrice) = when (activeCurrency) {
             Currency.INR -> Pair(50.0, 300.0)
@@ -141,26 +156,31 @@ class FuelEntryViewModel(
             Currency.JPY, Currency.CNY -> Pair(50.0, 500.0)
         }
 
+        val unitLabel = fuelUnitLabel(fuelUnit)
         if (price < minPrice) {
-            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(price, 2)}/L) seems unusually low for ${activeCurrency.displayName}."
+            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(displayedPrice, 2)}/$unitLabel) seems unusually low for ${activeCurrency.displayName}."
         }
         if (price > maxPrice) {
-            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(price, 2)}/L) seems unusually high."
+            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(displayedPrice, 2)}/$unitLabel) seems unusually high."
         }
         return null
     }
 
     private fun checkQuantityWarning(): String? {
-        val quantity = _uiState.value.fuelQuantity.toDoubleOrNull() ?: return null
+        val displayedQuantity = _uiState.value.fuelQuantity.toDoubleOrNull() ?: return null
+        val quantity = UnitConverter.quantityToInternal(displayedQuantity, fuelUnit)
         val vehicleType = _uiState.value.vehicleType
+        val unitLabel = fuelUnitLabel(fuelUnit)
         if (vehicleType == VehicleType.BIKE && quantity > 25) {
-            return "⚠️ A motorcycle tank rarely exceeds 25 Litres."
+            val limit = formatDecimal(UnitConverter.quantityToDisplay(25.0, fuelUnit), 1)
+            return "⚠️ A motorcycle tank rarely exceeds $limit $unitLabel."
         }
         if (vehicleType == VehicleType.CAR && quantity > 100) {
-            return "⚠️ A car tank rarely exceeds 100 Litres."
+            val limit = formatDecimal(UnitConverter.quantityToDisplay(100.0, fuelUnit), 1)
+            return "⚠️ A car tank rarely exceeds $limit $unitLabel."
         }
         if (quantity > 200) {
-            return "⚠️ Fuel quantity (${quantity.toInt()} L) seems unusually high."
+            return "⚠️ Fuel quantity (${formatDecimal(displayedQuantity, 2)} $unitLabel) seems unusually high."
         }
         return null
     }
@@ -284,10 +304,19 @@ class FuelEntryViewModel(
             fuelQuantityError = "Please enter a valid fuel quantity"
         }
 
-        val odometer = state.odometer.toDoubleOrNull()
+        val displayedOdometer = state.odometer.toDoubleOrNull()
         val amountPaid = state.amountPaid.toDoubleOrNull()
-        val fuelPrice = state.fuelPrice.toDoubleOrNull()
-        val fuelQuantity = state.fuelQuantity.toDoubleOrNull()
+        val displayedFuelPrice = state.fuelPrice.toDoubleOrNull()
+        val displayedFuelQuantity = state.fuelQuantity.toDoubleOrNull()
+        val odometer = if (isEditMode && state.odometer == originalEditOdometerText) {
+            originalEditEntry?.odometerKm
+        } else displayedOdometer?.let { UnitConverter.odometerToInternal(it, distanceUnit) }
+        val fuelPrice = if (isEditMode && state.fuelPrice == originalEditFuelPriceText) {
+            originalEditEntry?.fuelPrice
+        } else displayedFuelPrice?.let { UnitConverter.priceToInternal(it, fuelUnit) }
+        val fuelQuantity = if (isEditMode && state.fuelQuantity == originalEditFuelQuantityText) {
+            originalEditEntry?.fuelQuantity
+        } else displayedFuelQuantity?.let { UnitConverter.quantityToInternal(it, fuelUnit) }
 
         if (odometer != null && odometer > 999_999) {
             odometerError = "Odometer cannot exceed 999999"
@@ -335,14 +364,35 @@ class FuelEntryViewModel(
 
         var mileageWarn: String? = null
         val lastOdo = state.lastOdometer.toDoubleOrNull()
+            ?.let { UnitConverter.odometerToInternal(it, distanceUnit) }
         if (state.fullTank && odometer != null && lastOdo != null && fuelQuantity != null && fuelQuantity > 0) {
             val dist = odometer - lastOdo
             if (dist > 0) {
                 val calcMileage = dist / fuelQuantity
                 if (calcMileage > 100.0) {
-                    mileageWarn = "Calculated trip mileage (${formatDecimal(calcMileage, 1)} km/l) seems unusually high."
+                    val display = UnitConverter.mileageToDisplay(
+                        calcMileage,
+                        distanceUnit,
+                        fuelUnit,
+                        mileageUnit
+                    )
+                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
+                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually low."
+                    } else {
+                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually high."
+                    }
                 } else if (calcMileage < 2.0) {
-                    mileageWarn = "Calculated trip mileage (${formatDecimal(calcMileage, 1)} km/l) seems unusually low."
+                    val display = UnitConverter.mileageToDisplay(
+                        calcMileage,
+                        distanceUnit,
+                        fuelUnit,
+                        mileageUnit
+                    )
+                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
+                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually high."
+                    } else {
+                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually low."
+                    }
                 }
             }
         }
@@ -377,10 +427,10 @@ class FuelEntryViewModel(
                 id = editingEntryId ?: 0,
                 vehicleId = vehicleId,
                 dateMillis = dateMillis,
-                odometerKm = state.odometer.toDouble(),
+                odometerKm = odometer!!,
                 amountPaid = state.amountPaid.toDouble(),
-                fuelPrice = state.fuelPrice.toDouble(),
-                fuelQuantity = state.fuelQuantity.toDouble(),
+                fuelPrice = fuelPrice!!,
+                fuelQuantity = fuelQuantity!!,
                 fullTank = state.fullTank
             )
             if (!state.hasRefuellingGap && FuelEntryWarningKind.MILEAGE_ANOMALY !in confirmedWarnings) {
@@ -420,8 +470,17 @@ class FuelEntryViewModel(
                     gapBeforeEntry = gapBeforeEntry,
                     selection = selection,
                     allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                    removeAssociatedGap = removingGap
+                    removeAssociatedGap = removingGap,
+                    expectedCurrency = state.currency
                 )
+            } catch (changed: VehicleCurrencyChangedException) {
+                activeCurrency = changed.actualCurrency
+                _uiState.value = _uiState.value.copy(
+                    currency = changed.actualCurrency,
+                    chronologyError = "This vehicle's currency changed to ${changed.actualCurrency.name}. Review the amounts and try saving again."
+                )
+                reevaluateWarnings()
+                return@launch
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
                 if (chronology.type == ValidationType.HARD_BLOCK) {
@@ -433,7 +492,7 @@ class FuelEntryViewModel(
 
                             Entry #${chronology.conflictEntryNumber}
                             $dateText
-                            ${chronology.conflictOdometerKm?.toInt()} km
+                            ${chronology.conflictOdometerKm?.let { formatDistance(it, distanceUnit) }.orEmpty()}
 
                             Please edit or delete the conflicting entry first.
                             """.trimIndent()
@@ -458,8 +517,8 @@ class FuelEntryViewModel(
 
             vehicleRepository.updateFuelDefaults(
                 vehicleId,
-                state.amountPaid.toDouble(),
-                state.fuelPrice.toDouble()
+                amountPaid!!,
+                fuelPrice!!
             )
             confirmedWarnings = emptySet()
             _uiState.value = _uiState.value.copy(saveSuccessful = true)
@@ -475,23 +534,29 @@ class FuelEntryViewModel(
             vehicle?.let {
 
                 val hasHistory = lastEntry != null
+                activeCurrency = it.currency
                 _uiState.value = _uiState.value.copy(
                     vehicleType = it.type,
+                    currency = it.currency,
                     odometer = initialOdometer ?: _uiState.value.odometer,
                     amountPaid =
                         if (hasHistory && it.lastAmountPaid > 0)
-                            it.lastAmountPaid.toInt().toString()
+                            formatDecimal(it.lastAmountPaid, 2, forInput = true)
                         else "",
 
                     fuelPrice =
                         if (hasHistory && it.lastFuelPrice > 0)
-                            it.lastFuelPrice.toString()
+                            formatDecimal(
+                                UnitConverter.priceToDisplay(it.lastFuelPrice, fuelUnit),
+                                2,
+                                forInput = true
+                            )
                         else "",
 
                     lastOdometer =
                         lastEntry?.odometerKm
-                            ?.toInt()
-                            ?.toString()
+                            ?.let { UnitConverter.odometerToDisplay(it, distanceUnit) }
+                            ?.let { formatDecimal(it, 2, forInput = true) }
                             ?: "",
                 )
                 calculateQuantity()
@@ -513,14 +578,35 @@ class FuelEntryViewModel(
             isEditMode = true
             editingEntryId = entry.id
             existingAssociatedGapId = attachedGap?.id
+            originalEditEntry = entry
+            activeCurrency = vehicle?.currency ?: Currency.INR
+            val displayedOdometer = formatDecimal(
+                UnitConverter.odometerToDisplay(entry.odometerKm, distanceUnit),
+                2,
+                forInput = true
+            )
+            val displayedFuelPrice = formatDecimal(
+                UnitConverter.priceToDisplay(entry.fuelPrice, fuelUnit),
+                2,
+                forInput = true
+            )
+            val displayedFuelQuantity = formatDecimal(
+                UnitConverter.quantityToDisplay(entry.fuelQuantity, fuelUnit),
+                2,
+                forInput = true
+            )
+            originalEditOdometerText = displayedOdometer
+            originalEditFuelPriceText = displayedFuelPrice
+            originalEditFuelQuantityText = displayedFuelQuantity
             _uiState.value =
                 _uiState.value.copy(
                     vehicleType = vehicle?.type ?: VehicleType.CAR,
+                    currency = vehicle?.currency ?: Currency.INR,
                     refillDateText = formatRefuelDateInput(entry.dateMillis),
-                    odometer = entry.odometerKm.toInt().toString(),
+                    odometer = displayedOdometer,
                     amountPaid = entry.amountPaid.toString(),
-                    fuelPrice = entry.fuelPrice.toString(),
-                    fuelQuantity = formatDecimal(entry.fuelQuantity, 2, forInput = true),
+                    fuelPrice = displayedFuelPrice,
+                    fuelQuantity = displayedFuelQuantity,
                     fullTank = entry.fullTank,
                     hasRefuellingGap = attachedGap != null,
                     gapReason = attachedGap?.reason,

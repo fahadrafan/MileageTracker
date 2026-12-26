@@ -339,4 +339,29 @@ class MileageCalculatorTest {
         assertEquals(6L to 7L, editAnomalies.single().interval.startEntryId to editAnomalies.single().interval.endEntryId)
         assertFalse(editAnomalies.single().interval.mileageKmPerLitre.isNaN())
     }
+
+    @Test
+    fun calculateStatistics_flagsTrailingGapOnlyWhenUnclosedAfterLastEntry() {
+        val entries = listOf(
+            createEntry(id = 1L, odometerKm = 1000.0, fuelQuantity = 10.0, fullTank = true),
+            createEntry(id = 2L, odometerKm = 1200.0, fuelQuantity = 10.0, fullTank = true)
+        )
+        val historicalGap = createGap(id = 1L, leftFuelEntryId = 1L, rightFuelEntryId = 2L)
+        assertFalse(MileageCalculator.calculateStatistics(entries, listOf(historicalGap)).hasTrailingGap)
+
+        val trailingGap = createGap(id = 2L, leftFuelEntryId = 2L, rightFuelEntryId = null)
+        assertTrue(MileageCalculator.calculateStatistics(entries, listOf(trailingGap)).hasTrailingGap)
+
+        // Adding a newer fill resolves the one-sided after-gap into a historical gap.
+        val newerFill = createEntry(id = 3L, odometerKm = 1500.0, fuelQuantity = 15.0, fullTank = true)
+        assertFalse(MileageCalculator.calculateStatistics(entries + newerFill, listOf(trailingGap)).hasTrailingGap)
+
+        // Before-first gap is never a trailing gap.
+        val beforeFirstGap = createGap(id = 3L, leftFuelEntryId = null, rightFuelEntryId = 1L)
+        assertFalse(MileageCalculator.calculateStatistics(entries, listOf(beforeFirstGap)).hasTrailingGap)
+
+        // Standalone gap with no entries has no last entry to trail.
+        val standaloneGap = createGap(id = 4L, leftFuelEntryId = null, rightFuelEntryId = null)
+        assertFalse(MileageCalculator.calculateStatistics(emptyList(), listOf(standaloneGap)).hasTrailingGap)
+    }
 }

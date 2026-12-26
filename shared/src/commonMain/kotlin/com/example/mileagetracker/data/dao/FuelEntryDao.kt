@@ -63,6 +63,12 @@ interface FuelEntryDao {
     @Query("DELETE FROM fuel_entries")
     suspend fun deleteAllEntries()
 
+    @Query("SELECT COUNT(*) FROM fuel_entries WHERE vehicleId = :vehicleId")
+    suspend fun getEntryCountForVehicle(vehicleId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM fuel_entries")
+    suspend fun getTotalEntryCount(): Int
+
     @Query("SELECT * FROM fuel_entries ORDER BY vehicleId, odometerKm, id")
     suspend fun getAllEntriesList(): List<FuelEntry>
 

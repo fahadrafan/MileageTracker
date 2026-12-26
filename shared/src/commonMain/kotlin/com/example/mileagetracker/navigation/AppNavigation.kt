@@ -61,6 +61,10 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             HomeScreen(
                 vehicles = uiState.vehicles,
                 distanceUnit = settings.value.distanceUnit,
+                fuelUnit = settings.value.fuelUnit,
+                mileageUnit = settings.value.mileageUnit,
+                defaultCurrency = settings.value.currency,
+                vehiclesWithFuelEntries = uiState.vehiclesWithFuelEntries,
                 mileageMap = uiState.vehicleMileageMap,
                 vehicleValidationError = uiState.vehicleValidationError,
                 onClearVehicleValidationError = {
@@ -71,12 +75,13 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                         Dashboard(vehicleId)
                     )
                 },
-                onAddVehicle = { name, registrationNumber, fuelType, type ->
+                onAddVehicle = { name, registrationNumber, fuelType, type, currency ->
                     viewModel.addVehicle(
                         name = name,
                         registrationNumber = registrationNumber,
                         fuelType = fuelType,
-                        type = type
+                        type = type,
+                        currency = currency
                     )
                 },
                 onUpdateVehicle = {
@@ -84,14 +89,16 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                         name,
                         registrationNumber,
                         fuelType,
-                        type ->
+                        type,
+                        currency ->
 
                     viewModel.updateVehicle(
                         vehicleId = id,
                         name = name,
                         registrationNumber = registrationNumber,
                         fuelType = fuelType,
-                        type = type
+                        type = type,
+                        currency = currency
                     )
                 },
                 onDeleteVehicle = { vehicleId ->
@@ -115,7 +122,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 SettingsViewModel(
                     container.preferencesRepository,
                     container.backupAndRestoreManager,
-                    container.backupArchiveService
+                    container.backupArchiveService,
+                    hasRecordedMeasurements = {
+                        container.fuelRepository.getAllEntriesList().isNotEmpty() ||
+                            container.refuellingGapRepository.getAll().isNotEmpty()
+                    }
                 )
             }
 
@@ -184,6 +195,9 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapMutationService,
                     container.refuellingGapRepository
                 ).apply {
+                    distanceUnit = settings.value.distanceUnit
+                    fuelUnit = settings.value.fuelUnit
+                    mileageUnit = settings.value.mileageUnit
                     loadVehicleDefaults(vehicleId, initialOdometer)
                 }
             }
@@ -208,6 +222,9 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapMutationService,
                     container.refuellingGapRepository
                 ).apply {
+                    distanceUnit = settings.value.distanceUnit
+                    fuelUnit = settings.value.fuelUnit
+                    mileageUnit = settings.value.mileageUnit
                     loadEntryForEdit(entryId)
                 }
             }

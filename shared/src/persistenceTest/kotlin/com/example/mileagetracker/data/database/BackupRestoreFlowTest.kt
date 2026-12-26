@@ -36,7 +36,11 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
 
                 val preview = viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
@@ -50,8 +54,14 @@ class BackupRestoreFlowTest {
                 // A later choice or failed validation must not replace the earlier preview.
                 viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
                 assertFailsWith<InvalidBackupFileError> { viewModel.prepareRestore("{".encodeToByteArray()) }
-                viewModel.restorePreparedBackup(preview)
-                assertFailsWith<IllegalStateException> { viewModel.restorePreparedBackup(preview) }
+                assertFailsWith<IllegalArgumentException> { viewModel.restorePreparedBackup(preview) }
+                assertFailsWith<IllegalArgumentException> {
+                    viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.GALLONS)
+                }
+                viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
+                assertFailsWith<IllegalStateException> {
+                    viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
+                }
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -59,13 +69,16 @@ class BackupRestoreFlowTest {
                 val expected = backupJson.decodeFromString(
                     BackupData.serializer(), legacyV2BackupJson
                 )
-                assertEquals(expected.vehicles, restored.vehicles)
+                assertEquals(
+                    expected.vehicles.map { it.copy(currency = it.currency ?: expected.settings.currency) },
+                    restored.vehicles
+                )
                 assertEquals(expected.fuelEntries, restored.fuelEntries)
                 assertEquals(expected.refuellingGaps, restored.refuellingGaps)
-                assertEquals(expected.settings, restored.settings)
+                assertEquals(expected.settings.copy(fuelUnit = FuelUnit.LITRES), restored.settings)
                 assertNotEquals(original, viewModel.exportBackupJson())
                 assertEquals(
-                    AppSettings(ThemeMode.SYSTEM, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+                    AppSettings(ThemeMode.SYSTEM, DistanceUnit.MILES, FuelUnit.LITRES, Currency.EUR),
                     container.preferencesRepository.getSettingsSnapshot()
                 )
             }
@@ -81,9 +94,17 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray()))
+                viewModel.restorePreparedBackup(
+                    viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray()),
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
 
-                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray()))
+                viewModel.restorePreparedBackup(
+                    viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray()),
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -91,7 +112,7 @@ class BackupRestoreFlowTest {
                 assertEquals(listOf("Touring"), restored.vehicles.map { it.name })
                 assertTrue(restored.refuellingGaps.isEmpty())
                 assertEquals(
-                    AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+                    AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.LITRES, Currency.EUR),
                     container.preferencesRepository.getSettingsSnapshot()
                 )
             }
@@ -122,7 +143,7 @@ class BackupRestoreFlowTest {
                 }
                 old.join()
                 assertTrue(old.isCancelled)
-                vm.restorePreparedBackup(preview)
+                vm.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
                 val restored = backupJson.decodeFromString(BackupData.serializer(), vm.exportBackupJson())
                 assertEquals(2, restored.fuelEntries.size)
                 assertEquals("Highway", restored.vehicles.single().name)
@@ -139,7 +160,11 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restoreBackupJson(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
 
                 assertFailsWith<InvalidBackupFileError> {
@@ -155,6 +180,53 @@ class BackupRestoreFlowTest {
                     )
                 }
                 assertEquals(original, viewModel.exportBackupJson())
+            }
+        }
+    }
+
+    @Test
+    fun legacyBackupWithConfirmedSourceUnitsNormalizesMeasurementsOnce() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val viewModel = SettingsViewModel(container.preferencesRepository, container.backupAndRestoreManager)
+
+                val preview = viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
+                assertTrue(preview.requiresLegacyUnitConfirmation)
+                assertTrue(preview.hasAmbiguousGallons)
+                assertEquals(DistanceUnit.MILES, preview.defaultLegacyDistanceUnit)
+                assertEquals(FuelUnit.US_GALLONS, preview.defaultLegacyFuelUnit)
+
+                viewModel.restorePreparedBackup(preview, DistanceUnit.MILES, FuelUnit.IMPERIAL_GALLONS)
+
+                val vehicle = container.vehicleRepository.getVehicleById(7L)!!
+                assertEquals(55.0, vehicle.lastAmountPaid, 0.0001)
+                assertEquals(1.5 / 4.54609, vehicle.lastFuelPrice, 0.0001)
+                assertEquals(Currency.EUR, vehicle.currency)
+
+                val entries = container.fuelRepository.getEntriesForVehicleChronology(7L)
+                assertEquals(2000.0 * 1.609344, entries[0].odometerKm, 0.0001)
+                assertEquals(36.67 * 4.54609, entries[0].fuelQuantity, 0.0001)
+                assertEquals(1.5 / 4.54609, entries[0].fuelPrice, 0.0001)
+                assertEquals(55.0, entries[0].amountPaid, 0.0001)
+                assertTrue(entries[0].fullTank)
+
+                val gap = container.refuellingGapRepository.getForVehicle(7L).single()
+                assertEquals(2000.0 * 1.609344, gap.startOdometerKm!!, 0.0001)
+                assertEquals(2500.0 * 1.609344, gap.endOdometerKm!!, 0.0001)
+                assertEquals(21L, gap.leftFuelEntryId)
+                assertEquals(22L, gap.rightFuelEntryId)
+
+                // Re-importing the exported v3 backup must not require legacy confirmation or re-convert.
+                val v3Bytes = viewModel.exportBackupJson().encodeToByteArray()
+                val v3Preview = viewModel.prepareRestore(v3Bytes)
+                assertTrue(!v3Preview.requiresLegacyUnitConfirmation)
+                viewModel.restorePreparedBackup(v3Preview, DistanceUnit.MILES, FuelUnit.IMPERIAL_GALLONS)
+                assertEquals(
+                    2000.0 * 1.609344,
+                    container.fuelRepository.getEntriesForVehicleChronology(7L)[0].odometerKm,
+                    0.0001
+                )
             }
         }
     }

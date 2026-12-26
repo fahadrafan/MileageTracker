@@ -123,7 +123,7 @@ class FuelEntrySaveWarningTest {
                     amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = false
                 ))
                 withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
-                withTimeout(5000) { model.uiState.first { it.odometer == "2000" } }
+                withTimeout(5000) { model.uiState.first { it.odometer.toDoubleOrNull() == 2000.0 } }
                 // History changed after the editor opened. The transaction must see the new gap.
                 container.refuellingGapMutationService.add(
                     RefuellingGap(vehicleId = vehicleId, rightFuelEntryId = id, endOdometerKm = 1950.0)
@@ -165,7 +165,7 @@ class FuelEntrySaveWarningTest {
                 )
                 fuel.insert(firstEntry)
                 withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
-                withTimeout(5_000) { model.uiState.first { it.lastOdometer == "10000" } }
+                withTimeout(5_000) { model.uiState.first { it.lastOdometer.toDoubleOrNull() == 10000.0 } }
 
                 withContext(Dispatchers.Main) {
                     model.setDateMillis(date)
@@ -193,6 +193,83 @@ class FuelEntrySaveWarningTest {
                 withTimeout(5_000) { model.uiState.first { it.saveSuccessful } }
                 assertEquals(
                     listOf(10_000.0, 10_200.0, 10_400.0),
+                    fuel.getEntriesForVehicleChronology(vehicleId).map { it.odometerKm }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun pendingFirstFillIsRejectedWhenVehicleCurrencyChangesBeforeSave() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val model = FuelEntryViewModel(
+                    container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService
+                )
+                val vehicleId = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
+                withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
+                withTimeout(5_000) { model.uiState.first { it.currency == com.example.mileagetracker.data.preferences.model.Currency.INR } }
+
+                // Vehicle currency changes on an empty vehicle while the first fill draft is open.
+                val current = checkNotNull(container.vehicleRepository.getVehicleById(vehicleId))
+                container.vehicleRepository.updateVehicle(
+                    current.copy(currency = com.example.mileagetracker.data.preferences.model.Currency.AED)
+                )
+
+                withContext(Dispatchers.Main) {
+                    model.updateDateText("10/01/2026")
+                    model.updateOdometer("1000")
+                    model.updateAmountPaid("500")
+                    model.updateFuelPrice("100")
+                    model.saveFuel(vehicleId)
+                }
+                val blocked = withTimeout(5_000) { model.uiState.first { it.chronologyError != null || it.saveSuccessful } }
+                assertTrue(blocked.chronologyError?.contains("AED") == true)
+                assertEquals(com.example.mileagetracker.data.preferences.model.Currency.AED, blocked.currency)
+                assertTrue(database.fuelEntryDao().getEntriesForVehicleChronology(vehicleId).isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun retrospectiveInsertionTriggersSoftWarningInsteadOfHardBlock() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val model = FuelEntryViewModel(
+                    container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService,
+                    container.refuellingGapRepository
+                )
+                val vehicleId = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
+                val fuel = database.fuelEntryDao()
+                fuel.insert(FuelEntry(
+                    vehicleId = vehicleId, dateMillis = 1700000000000L, odometerKm = 1000.0,
+                    amountPaid = 500.0, fuelPrice = 100.0, fuelQuantity = 5.0, fullTank = true
+                ))
+                fuel.insert(FuelEntry(
+                    vehicleId = vehicleId, dateMillis = 1700864000000L, odometerKm = 2000.0,
+                    amountPaid = 500.0, fuelPrice = 100.0, fuelQuantity = 5.0, fullTank = true
+                ))
+                withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
+                withTimeout(5_000) { model.uiState.first { it.lastOdometer.isNotBlank() } }
+                withContext(Dispatchers.Main) {
+                    model.updateDateText(formatLocalDate(1700432000000L))
+                    model.updateOdometer("1500")
+                    model.onOdometerFocusLost()
+                    assertEquals(null, model.uiState.value.odometerError)
+                    model.updateAmountPaid("500")
+                    model.updateFuelPrice("100")
+                    model.saveFuel(vehicleId)
+                }
+                val warning = withTimeout(5_000) {
+                    assertNotNull(model.uiState.first { it.saveWarning != null }.saveWarning)
+                }
+                assertEquals(FuelEntryWarningKind.RETROSPECTIVE_INSERT, warning.kind)
+                withContext(Dispatchers.Main) { model.confirmSoftWarningSave(vehicleId, warning) }
+                withTimeout(5_000) { model.uiState.first { it.saveSuccessful } }
+                assertEquals(
+                    listOf(1000.0, 1500.0, 2000.0),
                     fuel.getEntriesForVehicleChronology(vehicleId).map { it.odometerKm }
                 )
             }

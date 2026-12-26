@@ -10,6 +10,7 @@ data class DashboardUiState(
     val statistics: VehicleStatistics = VehicleStatistics(),
     val recentEntries: List<FuelEntry> = emptyList(),
     val vehicleMileageMap: Map<Long, Double> = emptyMap(),
+    val vehiclesWithFuelEntries: Set<Long> = emptySet(),
     val vehicleValidationError: String? = null,
     val vehicleSaveSuccessful: Boolean = false,
     val vehicleDeletionFailed: Boolean = false,

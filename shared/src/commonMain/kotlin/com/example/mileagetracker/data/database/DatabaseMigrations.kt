@@ -45,6 +45,20 @@ internal val databaseMigrations = arrayOf<Migration>(
                 "CREATE INDEX index_refuelling_gaps_vehicleId ON refuelling_gaps(vehicleId)"
             )
         }
+    },
+    object : Migration(5, 6) {
+        override fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE vehicles ADD COLUMN currency TEXT NOT NULL DEFAULT 'INR'")
+            connection.execSQL(
+                "UPDATE vehicles SET currency = COALESCE((SELECT currency FROM app_settings WHERE id = 1), 'INR')"
+            )
+            connection.execSQL(
+                "ALTER TABLE app_settings ADD COLUMN mileage_unit TEXT NOT NULL DEFAULT 'AUTOMATIC'"
+            )
+            connection.execSQL(
+                "UPDATE app_settings SET fuel_unit = 'US_GALLONS' WHERE fuel_unit = 'GALLONS'"
+            )
+        }
     }
 )
 

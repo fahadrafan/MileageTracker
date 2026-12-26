@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.data.preferences.model.Currency
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -30,14 +31,19 @@ fun VehicleDialog(
     registrationNumber: String,
     selectedFuelType: FuelType,
     selectedType: VehicleType,
+    selectedCurrency: Currency,
+    currencyReadOnly: Boolean,
     fuelTypeExpanded: Boolean,
     vehicleTypeExpanded: Boolean,
     onVehicleNameChange: (String) -> Unit,
     onRegistrationChange: (String) -> Unit,
     onFuelTypeChange: (FuelType) -> Unit,
     onVehicleTypeChange: (VehicleType) -> Unit,
+    onCurrencyChange: (Currency) -> Unit,
     onFuelExpandedChange: (Boolean) -> Unit,
     onVehicleExpandedChange: (Boolean) -> Unit,
+    currencyExpanded: Boolean,
+    onCurrencyExpandedChange: (Boolean) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -182,6 +188,40 @@ fun VehicleDialog(
                             )
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FGDropdownField(
+                    label = { Text("Currency") },
+                    value = "${selectedCurrency.symbol} ${selectedCurrency.name}",
+                    expanded = currencyExpanded,
+                    enabled = !currencyReadOnly,
+                    onExpandedChange = onCurrencyExpandedChange
+                ) {
+                    ExposedDropdownMenu(
+                        expanded = currencyExpanded,
+                        onDismissRequest = { onCurrencyExpandedChange(false) }
+                    ) {
+                        Currency.entries.forEach { currency ->
+                            DropdownMenuItem(
+                                text = { Text("${currency.symbol} ${currency.name}") },
+                                onClick = {
+                                    onCurrencyChange(currency)
+                                    onCurrencyExpandedChange(false)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (currencyReadOnly) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "This vehicle has fuel records in ${selectedCurrency.name}. Currency cannot be changed while records exist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         },

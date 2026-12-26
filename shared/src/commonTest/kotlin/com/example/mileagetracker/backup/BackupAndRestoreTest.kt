@@ -37,6 +37,15 @@ class BackupAndRestoreTest {
     }
 
     @Test
+    fun legacyVehicleWithoutCurrencyInheritsBackupDefault() {
+        val legacyVehicle = BackupVehicle(
+            10L, "Civic", "ABC-123", FuelType.PETROL, VehicleType.CAR, 45.0, 1.5
+        )
+
+        assertEquals(Currency.AED, legacyVehicle.toEntity(Currency.AED).currency)
+    }
+
+    @Test
     fun fuelEntryToBackupMapping_roundtripsCorrectly() {
         val entry = FuelEntry(
             id = 100L,
@@ -130,6 +139,7 @@ class BackupAndRestoreTest {
         assertTrue(BackupVersion.isSupported(1))
         assertTrue(BackupVersion.isSupported(2))
         assertFalse(BackupVersion.isSupported(0))
-        assertFalse(BackupVersion.isSupported(3))
+        assertTrue(BackupVersion.isSupported(3))
+        assertFalse(BackupVersion.isSupported(4))
     }
 }

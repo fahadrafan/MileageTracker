@@ -18,7 +18,11 @@ class AppContainer(
     val backupArchiveService: BackupArchiveService? = null,
     loadInitialSettings: suspend () -> AppSettings = { AppSettings() }
 ) {
-    val vehicleRepository: VehicleRepository = RoomVehicleRepository(database.vehicleDao())
+    val vehicleRepository: VehicleRepository = RoomVehicleRepository(
+        vehicleDao = database.vehicleDao(),
+        fuelEntryDao = database.fuelEntryDao(),
+        database = database
+    )
     val fuelRepository: FuelRepository = RoomFuelRepository(database.fuelEntryDao())
     val refuellingGapRepository: RefuellingGapRepository =
         RoomRefuellingGapRepository(database.refuellingGapDao())
@@ -28,7 +32,11 @@ class AppContainer(
         database.fuelEntryDao(),
         database.vehicleDao()
     )
-    val preferencesRepository = UserPreferencesRepository(database, loadInitialSettings)
+    val preferencesRepository = UserPreferencesRepository(
+        database,
+        loadInitialSettings,
+        database.vehicleDao()
+    )
     val backupAndRestoreManager = BackupAndRestoreManager(
         database,
         vehicleRepository,

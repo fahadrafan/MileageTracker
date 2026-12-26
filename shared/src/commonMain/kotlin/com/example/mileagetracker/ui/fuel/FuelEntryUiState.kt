@@ -3,6 +3,7 @@ package com.example.mileagetracker.ui.fuel
 import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.utils.MileageAnomalyCandidate
 
 enum class FuelEntryWarningKind {
@@ -36,6 +37,7 @@ data class FuelEntryUiState(
     val gapNotes: String = "",
     val saveSuccessful: Boolean = false,
     val vehicleType: VehicleType = VehicleType.CAR,
+    val currency: Currency? = null,
     val dateError: String? = null,
     val odometerError: String? = null,
     val fuelQuantityError: String? = null,

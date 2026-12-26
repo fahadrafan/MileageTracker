@@ -24,5 +24,6 @@ data class VehicleStatistics(
     val lastRefuelFullTank: Boolean = false,
     val lastOdometerKm: Double = 0.0,
     val hasRefuellingGaps: Boolean = false,
+    val hasTrailingGap: Boolean = false,
     val mileageRecoveryState: MileageRecoveryState = MileageRecoveryState.NO_VERIFIED_MILEAGE
 )

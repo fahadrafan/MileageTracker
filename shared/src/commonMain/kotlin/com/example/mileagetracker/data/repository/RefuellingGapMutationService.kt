@@ -6,6 +6,7 @@ import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.RefuellingGapDao
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
 import com.example.mileagetracker.domain.fuel.ChronologyValidator
 import com.example.mileagetracker.domain.fuel.GapBounds
@@ -37,6 +38,13 @@ class FuelChronologyReviewRequired(val result: ChronologyValidationResult) :
     IllegalStateException("Review the fuel entry chronology.")
 
 /** Validates placement and wraps gap mutations in a single Room write transaction. */
+class VehicleCurrencyChangedException(
+    val expectedCurrency: Currency,
+    val actualCurrency: Currency
+) : IllegalStateException(
+    "This vehicle's currency changed from ${expectedCurrency.name} to ${actualCurrency.name}."
+)
+
 class RefuellingGapMutationService(
     private val database: FuelGarageDatabase,
     private val gapDao: RefuellingGapDao,
@@ -49,10 +57,18 @@ class RefuellingGapMutationService(
         gapBeforeEntry: RefuellingGap? = null,
         selection: GapPlacementSelection? = null,
         allowRetrospectiveInsert: Boolean = false,
-        removeAssociatedGap: Boolean = false
+        removeAssociatedGap: Boolean = false,
+        expectedCurrency: Currency? = null
     ): Long =
         database.useWriterConnection { writer ->
             writer.immediateTransaction {
+                if (expectedCurrency != null) {
+                    val vehicle = vehicleDao.getVehicleById(entry.vehicleId)
+                        ?: error("Vehicle not found: ${entry.vehicleId}")
+                    if (vehicle.currency != expectedCurrency) {
+                        throw VehicleCurrencyChangedException(expectedCurrency, vehicle.currency)
+                    }
+                }
                 val currentEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId).map { it.toDomain() }
                 val currentGaps = gapDao.getForVehicle(entry.vehicleId).map { it.toDomain() }
                 val existingIndex = currentEntries.indexOfFirst { it.id == entry.id }

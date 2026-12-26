@@ -15,6 +15,7 @@ import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.formatLocalDate
@@ -33,6 +34,10 @@ class RestorePreview internal constructor(
     val vehicleCount get() = prepared.vehicleCount
     val entryCount get() = prepared.entryCount
     val gapCount get() = prepared.gapCount
+    val requiresLegacyUnitConfirmation get() = prepared.requiresLegacyUnitConfirmation
+    val hasAmbiguousGallons get() = prepared.hasAmbiguousGallons
+    val defaultLegacyDistanceUnit get() = prepared.defaultLegacyDistanceUnit
+    val defaultLegacyFuelUnit get() = prepared.defaultLegacyFuelUnit
 
     // Consume this confirmation exactly once, even if two taps arrive together.
     private val consumed = MutableStateFlow(false)
@@ -46,7 +51,8 @@ class RestorePreview internal constructor(
 class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
     private val backupAndRestoreManager: BackupAndRestoreManager? = null,
-    private val backupArchiveService: BackupArchiveService? = null
+    private val backupArchiveService: BackupArchiveService? = null,
+    private val hasRecordedMeasurements: suspend () -> Boolean = { false }
 ) : ViewModel() {
 
     val supportsBackupArchive: Boolean
@@ -76,6 +82,14 @@ class SettingsViewModel(
                 initialValue = FuelUnit.LITRES
             )
 
+    val mileageUnit =
+        preferencesRepository.mileageUnit
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = MileageUnit.AUTOMATIC
+            )
+
     val currency =
         preferencesRepository.currency
             .stateIn(
@@ -103,6 +117,18 @@ class SettingsViewModel(
             preferencesRepository.setFuelUnit(unit)
         }
     }
+
+    fun setMeasurementUnits(
+        distanceUnit: DistanceUnit,
+        fuelUnit: FuelUnit,
+        mileageUnit: MileageUnit
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.setMeasurementUnits(distanceUnit, fuelUnit, mileageUnit)
+        }
+    }
+
+    suspend fun hasRecordedMeasurements(): Boolean = hasRecordedMeasurements.invoke()
 
     fun setCurrency(currency: Currency) {
 
@@ -160,11 +186,24 @@ class SettingsViewModel(
         }
     )
 
-    suspend fun restorePreparedBackup(preview: RestorePreview) = withContext(Dispatchers.Default) {
-        requireNotNull(backupAndRestoreManager).applyRestore(preview.claim())
-    }
-
-    suspend fun restoreBackupJson(jsonText: String) = withContext(Dispatchers.Default) {
-        requireNotNull(backupAndRestoreManager).restore(jsonText)
+    suspend fun restorePreparedBackup(
+        preview: RestorePreview,
+        legacySourceDistance: DistanceUnit? = null,
+        legacySourceFuel: FuelUnit? = null
+    ) = withContext(Dispatchers.Default) {
+        if (preview.requiresLegacyUnitConfirmation) {
+            require(
+                legacySourceDistance != null &&
+                    legacySourceFuel != null &&
+                    legacySourceFuel != FuelUnit.GALLONS
+            ) {
+                "Legacy backups with measurements require explicit non-ambiguous source units."
+            }
+        }
+        requireNotNull(backupAndRestoreManager).applyRestore(
+            preview.claim(),
+            legacySourceDistance = legacySourceDistance,
+            legacySourceFuel = legacySourceFuel
+        )
     }
 }

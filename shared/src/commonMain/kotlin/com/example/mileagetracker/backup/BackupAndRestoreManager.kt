@@ -5,6 +5,8 @@ import androidx.room.immediateTransaction
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
@@ -13,6 +15,7 @@ import com.example.mileagetracker.domain.fuel.ValidationType
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.utils.UnitConverter
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -81,6 +84,7 @@ class BackupAndRestoreManager(
                                 vehicle.registrationNumber,
                                 vehicle.type.name,
                                 vehicle.fuelType.name,
+                                vehicle.currency.name,
                                 formatDate(entry.dateMillis),
                                 entry.odometerKm.toString(),
                                 entry.amountPaid.toString(),
@@ -126,12 +130,69 @@ class BackupAndRestoreManager(
         return PreparedBackupRestore(backup)
     }
 
-    suspend fun applyRestore(prepared: PreparedBackupRestore) {
+    suspend fun applyRestore(
+        prepared: PreparedBackupRestore,
+        legacySourceDistance: DistanceUnit? = null,
+        legacySourceFuel: FuelUnit? = null
+    ) {
         val backup = prepared.data
-        val vehicles = backup.vehicles.map { it.toEntity() }
-        val entries = backup.fuelEntries.map { it.toEntity() }
-        val gaps = backup.refuellingGaps.map { it.toEntity() }
-        val settings = backup.settings.toAppSettings()
+        val isLegacy = backup.version < BackupVersion.CURRENT
+        if (prepared.requiresLegacyUnitConfirmation) {
+            require(
+                legacySourceDistance != null &&
+                    legacySourceFuel != null &&
+                    legacySourceFuel != FuelUnit.GALLONS
+            ) {
+                "Legacy backups with measurements require explicit non-ambiguous source units."
+            }
+        }
+        val sourceDistance = if (isLegacy) legacySourceDistance else null
+        val sourceFuel = if (isLegacy && legacySourceFuel != FuelUnit.GALLONS) legacySourceFuel else null
+
+        val rawSettings = backup.settings.toAppSettings()
+        val settings = if (isLegacy && rawSettings.fuelUnit == FuelUnit.GALLONS) {
+            rawSettings.copy(fuelUnit = sourceFuel ?: FuelUnit.US_GALLONS)
+        } else {
+            rawSettings
+        }
+        val vehicles = backup.vehicles.map { vehicle ->
+            val entity = vehicle.toEntity(settings.currency)
+            if (sourceFuel != null && entity.lastFuelPrice > 0.0) {
+                entity.copy(lastFuelPrice = UnitConverter.priceToInternal(entity.lastFuelPrice, sourceFuel))
+            } else {
+                entity
+            }
+        }
+        val entries = backup.fuelEntries.map { entry ->
+            val entity = entry.toEntity()
+            if (sourceDistance != null || sourceFuel != null) {
+                entity.copy(
+                    odometerKm = sourceDistance?.let { UnitConverter.odometerToInternal(entity.odometerKm, it) }
+                        ?: entity.odometerKm,
+                    fuelPrice = sourceFuel?.let { UnitConverter.priceToInternal(entity.fuelPrice, it) }
+                        ?: entity.fuelPrice,
+                    fuelQuantity = sourceFuel?.let { UnitConverter.quantityToInternal(entity.fuelQuantity, it) }
+                        ?: entity.fuelQuantity
+                )
+            } else {
+                entity
+            }
+        }
+        val gaps = backup.refuellingGaps.map { gap ->
+            val entity = gap.toEntity()
+            if (sourceDistance != null) {
+                entity.copy(
+                    startOdometerKm = entity.startOdometerKm?.let {
+                        UnitConverter.odometerToInternal(it, sourceDistance)
+                    },
+                    endOdometerKm = entity.endOdometerKm?.let {
+                        UnitConverter.odometerToInternal(it, sourceDistance)
+                    }
+                )
+            } else {
+                entity
+            }
+        }
         try {
             database.useWriterConnection<Unit> { writer ->
                 writer.immediateTransaction {
@@ -151,8 +212,16 @@ class BackupAndRestoreManager(
         }
     }
 
-    suspend fun restore(jsonText: String) {
-        applyRestore(prepareRestore(jsonText))
+    suspend fun restore(
+        jsonText: String,
+        legacySourceDistance: DistanceUnit? = null,
+        legacySourceFuel: FuelUnit? = null
+    ) {
+        applyRestore(
+            prepareRestore(jsonText),
+            legacySourceDistance = legacySourceDistance,
+            legacySourceFuel = legacySourceFuel
+        )
     }
 
     private fun validateBackupPayload(backup: BackupData) {
@@ -169,6 +238,7 @@ class BackupAndRestoreManager(
 
         val hasInvalidVehicle = backup.vehicles.any { vehicle ->
             vehicle.id < 0L ||
+                (backup.version >= BackupVersion.CURRENT && vehicle.currency == null) ||
                 !vehicle.lastAmountPaid.isFiniteNonNegative() ||
                 !vehicle.lastFuelPrice.isFiniteNonNegative()
         }
@@ -181,6 +251,9 @@ class BackupAndRestoreManager(
                 !entry.fuelQuantity.isFiniteNonNegative()
         }
         if (hasInvalidVehicle || hasInvalidEntry) {
+            throw InvalidBackupFileError()
+        }
+        if (backup.version >= BackupVersion.CURRENT && backup.settings.fuelUnit == FuelUnit.GALLONS) {
             throw InvalidBackupFileError()
         }
 
@@ -247,7 +320,8 @@ class BackupAndRestoreManager(
             vehicle.name,
             vehicle.registrationNumber,
             vehicle.type.name,
-            vehicle.fuelType.name
+            vehicle.fuelType.name,
+            vehicle.currency.name
         ).joinToString(",") { it.csvCell() }
     }
 
@@ -267,6 +341,21 @@ class PreparedBackupRestore internal constructor(
     val vehicleCount: Int get() = data.vehicles.size
     val entryCount: Int get() = data.fuelEntries.size
     val gapCount: Int get() = data.refuellingGaps.size
+    val isLegacyVersion: Boolean get() = data.version < BackupVersion.CURRENT
+    val hasAmbiguousGallons: Boolean get() = isLegacyVersion && data.settings.fuelUnit == FuelUnit.GALLONS
+    val requiresLegacyUnitConfirmation: Boolean
+        get() = isLegacyVersion && (
+            data.fuelEntries.isNotEmpty() ||
+                data.refuellingGaps.isNotEmpty() ||
+                data.vehicles.any { it.lastFuelPrice > 0.0 }
+            )
+    val defaultLegacyDistanceUnit: DistanceUnit get() = data.settings.distanceUnit
+    val defaultLegacyFuelUnit: FuelUnit
+        get() = if (data.settings.fuelUnit == FuelUnit.GALLONS) {
+            FuelUnit.US_GALLONS
+        } else {
+            data.settings.fuelUnit
+        }
 }
 
 internal val backupJson = Json {
@@ -280,10 +369,11 @@ private val csvHeader = listOf(
     "registration_number",
     "vehicle_type",
     "fuel_type",
+    "currency",
     "date",
     "odometer_km",
     "amount_paid",
-    "fuel_price",
-    "fuel_quantity",
+    "fuel_price_per_litre",
+    "fuel_quantity_litres",
     "full_tank"
 ).joinToString(",")

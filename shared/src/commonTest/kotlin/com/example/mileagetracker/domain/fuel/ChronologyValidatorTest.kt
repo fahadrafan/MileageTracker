@@ -1,6 +1,8 @@
 package com.example.mileagetracker.domain.fuel
 
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.utils.UnitConverter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,6 +18,17 @@ class ChronologyValidatorTest {
         val result = ChronologyValidator.validate(history + duplicate, 500L, 2000.0)
 
         assertEquals(hardBlock(last, entryNumber = 2), result)
+    }
+
+    @Test
+    fun convertedBoundaryDuplicateBlocksWithoutMergingNearbyReading() {
+        val existing = entry(id = 7, odometerKm = 1609.344, dateMillis = 3000L)
+        val exactMilesInput = UnitConverter.odometerToInternal(1000.0, DistanceUnit.MILES)
+        val duplicate = ChronologyValidator.validate(listOf(existing), 4000L, exactMilesInput)
+        assertEquals(ValidationType.HARD_BLOCK, duplicate.type)
+
+        val nearby = ChronologyValidator.validate(listOf(existing), 4000L, 1609.345)
+        assertEquals(ValidationType.VALID, nearby.type)
     }
 
     @Test

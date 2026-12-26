@@ -19,9 +19,12 @@ fuel_garage_backup_202612201430.zip
 └── manifest.json
 ```
 
-- `backup.json` is the existing versioned JSON payload (schema version 2,
-  including refuelling gaps). The ZIP package format version is independent of
-  the payload schema version.
+- `backup.json` is the versioned JSON payload (currently schema version 3,
+  including refuelling gaps, per-vehicle currency, `mileageUnit`, and
+  unambiguous `US_GALLONS`/`IMPERIAL_GALLONS` preferences with canonical km,
+  litres, and price-per-litre measurements). Version 1 and version 2 payloads
+  remain readable. The ZIP package format version is independent of the payload
+  schema version.
 - `manifest.json` records the package format version (1), an RFC 3339 UTC
   `createdAt`, the original local UTC offset (`createdAtOffset`), diagnostic
   `appVersion`/`platform`, the payload path/schema/length/SHA-256, `imageStatus`,
@@ -63,9 +66,11 @@ be restored.
 ## Legacy JSON
 
 Standalone JSON is limited to 20 MiB of UTF-8 on Android and iOS. Version 1
-restores without gaps. Version 2 preserves gap details and placement. iOS
-continues to load the selected document as text before checking its size and
-parsing it. Android accepts both standalone JSON and ZIP files.
+restores without gaps. Version 2 preserves gap details and placement. Version 3
+adds explicit per-vehicle currency, `mileageUnit`, and unambiguous fuel unit
+preferences with canonical measurements. iOS continues to load the selected
+document as text before checking its size and parsing it. Android accepts both
+standalone JSON and ZIP files.
 
 ## Restore safety
 

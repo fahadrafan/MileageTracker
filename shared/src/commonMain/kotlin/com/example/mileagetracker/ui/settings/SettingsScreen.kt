@@ -1,6 +1,8 @@
 package com.example.mileagetracker.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,14 +15,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
+import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.formatDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private data class PendingMeasurementSelection(
+    val distanceUnit: DistanceUnit,
+    val fuelUnit: FuelUnit,
+    val mileageUnit: MileageUnit
+)
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -34,6 +46,8 @@ fun SettingsScreen(
     val distanceUnit by viewModel.distanceUnit.collectAsStateWithLifecycle()
 
     val fuelUnit by viewModel.fuelUnit.collectAsStateWithLifecycle()
+
+    val mileageUnit by viewModel.mileageUnit.collectAsStateWithLifecycle()
 
     val currency by viewModel.currency.collectAsStateWithLifecycle()
 
@@ -58,12 +72,16 @@ fun SettingsScreen(
         }
     }
 
-    fun applyPreparedBackup(preview: RestorePreview) {
+    fun applyPreparedBackup(
+        preview: RestorePreview,
+        legacyDistance: DistanceUnit? = null,
+        legacyFuel: FuelUnit? = null
+    ) {
         if (fileOperationInProgress) return
         fileOperationInProgress = true
         scope.launch {
             try {
-                viewModel.restorePreparedBackup(preview)
+                viewModel.restorePreparedBackup(preview, legacyDistance, legacyFuel)
                 importResult = ImportResult(
                     title = "Success ✅",
                     message = "Your vehicles, fuel entries, refuelling gaps, and settings were restored successfully."
@@ -92,17 +110,17 @@ fun SettingsScreen(
         mutableStateOf(false)
     }
 
-    var showDistanceDialog by remember {
-        mutableStateOf(false)
-    }
-
-    var showFuelDialog by remember {
+    var showMeasurementDialog by remember {
         mutableStateOf(false)
     }
 
     var showCurrencyDialog by remember {
         mutableStateOf(false)
     }
+    var pendingCurrency by remember { mutableStateOf<Currency?>(null) }
+    var showDefaultCurrencyConfirmation by remember { mutableStateOf(false) }
+    var pendingMeasurement by remember { mutableStateOf<PendingMeasurementSelection?>(null) }
+    var measurementConfirmationVisible by remember { mutableStateOf(false) }
 
     val showingExportScreen = showExportScreen
     BackHandler(enabled = showingExportScreen) {
@@ -231,30 +249,10 @@ fun SettingsScreen(
                     ) {
 
                         SettingsRow(
-                            title = "Distance Unit",
-                            value =
-                                if (distanceUnit == DistanceUnit.KM)
-                                    "Kilometers"
-                                else
-                                    "Miles",
-
+                            title = "Measurement Units",
+                            value = measurementUnitsSummary(distanceUnit, fuelUnit, mileageUnit),
                             onClick = {
-                                showDistanceDialog = true
-                            }
-                        )
-
-                        HorizontalDivider()
-
-                        SettingsRow(
-                            title = "Fuel Unit",
-                            value =
-                                if (fuelUnit == FuelUnit.LITRES)
-                                    "Litres"
-                                else
-                                    "Gallons",
-
-                            onClick = {
-                                showFuelDialog = true
+                                showMeasurementDialog = true
                             }
                         )
                     }
@@ -267,9 +265,10 @@ fun SettingsScreen(
                     ) {
 
                         SettingsRow(
-                            title = "Currency",
+                            title = "Default Currency",
                             value =
                                 "${currency.symbol} ${currency.name}",
+                            subtitle = "Used when adding new vehicles. Existing vehicles are unaffected.",
 
                             onClick = {
                                 showCurrencyDialog = true
@@ -523,6 +522,8 @@ fun SettingsScreen(
     }
 
     restorePreview?.let { preview ->
+        var legacyDistance by remember(preview) { mutableStateOf(preview.defaultLegacyDistanceUnit) }
+        var legacyFuel by remember(preview) { mutableStateOf(preview.defaultLegacyFuelUnit) }
 
         if (confirmRestoreWithoutImages) {
 
@@ -543,7 +544,11 @@ fun SettingsScreen(
                         onClick = {
                             confirmRestoreWithoutImages = false
                             restorePreview = null
-                            applyPreparedBackup(preview)
+                            applyPreparedBackup(
+                                preview,
+                                legacyDistance = legacyDistance.takeIf { preview.requiresLegacyUnitConfirmation },
+                                legacyFuel = legacyFuel.takeIf { preview.requiresLegacyUnitConfirmation }
+                            )
                         }
                     ) {
                         Text("Restore Anyway")
@@ -586,6 +591,41 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                        if (preview.requiresLegacyUnitConfirmation) {
+                            HorizontalDivider()
+                            Text(
+                                text = if (preview.hasAmbiguousGallons) {
+                                    "This legacy backup uses 'Gallons'. Confirm the original units used when recording these entries:"
+                                } else {
+                                    "Confirm the original units used in this legacy backup:"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DistanceUnit.entries.forEach { unit ->
+                                    FilterChip(
+                                        selected = legacyDistance == unit,
+                                        onClick = { legacyDistance = unit },
+                                        label = { Text(if (unit == DistanceUnit.KM) "km" else "mi") }
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(FuelUnit.LITRES, FuelUnit.US_GALLONS).forEach { unit ->
+                                    FilterChip(
+                                        selected = legacyFuel == unit,
+                                        onClick = { legacyFuel = unit },
+                                        label = { Text(fuelUnitLabelForPreview(unit)) }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "If this backup mixes units in its history, cancel and import a corrected copy instead.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -596,7 +636,11 @@ fun SettingsScreen(
                             } else {
                                 restorePreview = null
                                 confirmRestoreWithoutImages = false
-                                applyPreparedBackup(preview)
+                                applyPreparedBackup(
+                                    preview,
+                                    legacyDistance = legacyDistance.takeIf { preview.requiresLegacyUnitConfirmation },
+                                    legacyFuel = legacyFuel.takeIf { preview.requiresLegacyUnitConfirmation }
+                                )
                             }
                         }
                     ) {
@@ -650,76 +694,69 @@ fun SettingsScreen(
         )
     }
 
-    if (showDistanceDialog) {
-
-        SelectionDialog(
-
-            title = "Distance Unit",
-
-            options = listOf(
-                "Kilometers",
-                "Miles"
-            ),
-
-            selectedOption =
-                if (distanceUnit == DistanceUnit.KM)
-                    "Kilometers"
-                else
-                    "Miles",
-
-            onDismiss = {
-                showDistanceDialog = false
-            },
-
-            onOptionSelected = {
-
-                viewModel.setDistanceUnit(
-
-                    if (it == "Miles")
-                        DistanceUnit.MILES
-                    else
-                        DistanceUnit.KM
-                )
-
-                showDistanceDialog = false
+    if (showMeasurementDialog) {
+        MeasurementUnitsDialog(
+            distanceUnit = distanceUnit,
+            fuelUnit = fuelUnit,
+            mileageUnit = mileageUnit,
+            onDismiss = { showMeasurementDialog = false },
+            onApply = { distance, fuel, mileage ->
+                showMeasurementDialog = false
+                if (distance != distanceUnit || fuel != fuelUnit || mileage != mileageUnit) {
+                    scope.launch {
+                        val hasHistory = viewModel.hasRecordedMeasurements()
+                        if ((distance != distanceUnit || fuel != fuelUnit) && hasHistory) {
+                            pendingMeasurement = PendingMeasurementSelection(distance, fuel, mileage)
+                            measurementConfirmationVisible = true
+                        } else {
+                            viewModel.setMeasurementUnits(distance, fuel, mileage)
+                        }
+                    }
+                }
             }
         )
     }
 
-    if (showFuelDialog) {
-
-        SelectionDialog(
-
-            title = "Fuel Unit",
-
-            options = listOf(
-                "Litres",
-                "Gallons"
-            ),
-
-            selectedOption =
-                if (fuelUnit == FuelUnit.LITRES)
-                    "Litres"
-                else
-                    "Gallons",
-
-            onDismiss = {
-                showFuelDialog = false
-            },
-
-            onOptionSelected = {
-
-                viewModel.setFuelUnit(
-
-                    if (it == "Gallons")
-                        FuelUnit.GALLONS
-                    else
-                        FuelUnit.LITRES
-                )
-
-                showFuelDialog = false
-            }
-        )
+    if (measurementConfirmationVisible) {
+        val pending = pendingMeasurement
+        if (pending != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    pendingMeasurement = null
+                    measurementConfirmationVisible = false
+                },
+                title = { Text("Change measurement units?") },
+                text = {
+                    Text(
+                        measurementPreview(
+                            distanceUnit,
+                            fuelUnit,
+                            mileageUnit,
+                            pending.distanceUnit,
+                            pending.fuelUnit,
+                            pending.mileageUnit
+                        ) + " Your saved readings and amounts paid will stay the same."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.setMeasurementUnits(
+                            pending.distanceUnit,
+                            pending.fuelUnit,
+                            pending.mileageUnit
+                        )
+                        pendingMeasurement = null
+                        measurementConfirmationVisible = false
+                    }) { Text("Change units") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingMeasurement = null
+                        measurementConfirmationVisible = false
+                    }) { Text("Cancel") }
+                }
+            )
+        }
     }
 
     if (showCurrencyDialog) {
@@ -747,13 +784,204 @@ fun SettingsScreen(
                         "${it.symbol} ${it.name}" == selected
                     }
 
-                viewModel.setCurrency(
-                    selectedCurrency
-                )
-
                 showCurrencyDialog = false
+                if (selectedCurrency != currency) {
+                    pendingCurrency = selectedCurrency
+                    showDefaultCurrencyConfirmation = true
+                }
             }
         )
+    }
+
+    if (showDefaultCurrencyConfirmation) {
+        val proposed = pendingCurrency
+        if (proposed != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    pendingCurrency = null
+                    showDefaultCurrencyConfirmation = false
+                },
+                title = {
+                    Text("Change default currency from ${currency.name} to ${proposed.name}?")
+                },
+                text = {
+                    Text(
+                        "${proposed.name} will be preselected only when you add a new vehicle. " +
+                            "Existing vehicles will keep their currencies. No amounts will be converted."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.setCurrency(proposed)
+                            pendingCurrency = null
+                            showDefaultCurrencyConfirmation = false
+                        }
+                    ) { Text("Change default") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingCurrency = null
+                            showDefaultCurrencyConfirmation = false
+                        }
+                    ) { Text("Cancel") }
+                }
+            )
+        }
+    }
+}
+
+private fun measurementPreview(
+    oldDistance: DistanceUnit,
+    oldFuel: FuelUnit,
+    oldMileage: MileageUnit,
+    newDistance: DistanceUnit,
+    newFuel: FuelUnit,
+    newMileage: MileageUnit
+): String {
+    val parts = buildList {
+        if (oldDistance != newDistance) {
+            val distance = UnitConverter.odometerToDisplay(
+                UnitConverter.odometerToInternal(10000.0, oldDistance),
+                newDistance
+            )
+            add("10,000 ${distanceLabel(oldDistance)} → ${formatDecimal(distance, 2)} ${distanceLabel(newDistance)}")
+        }
+        if (oldFuel != newFuel) {
+            val fuel = UnitConverter.quantityToDisplay(
+                UnitConverter.quantityToInternal(10.0, oldFuel),
+                newFuel
+            )
+            add("10 ${fuelUnitLabelForPreview(oldFuel)} → ${formatDecimal(fuel, 2)} ${fuelUnitLabelForPreview(newFuel)}")
+        }
+        val oldMileageDisplay = UnitConverter.mileageToDisplay(40.0, oldDistance, oldFuel, oldMileage)
+        val newMileageDisplay = UnitConverter.mileageToDisplay(40.0, newDistance, newFuel, newMileage)
+        if (oldMileageDisplay != newMileageDisplay) {
+            add(
+                "${formatDecimal(oldMileageDisplay.value, 2)} ${oldMileageDisplay.label} → " +
+                    "${formatDecimal(newMileageDisplay.value, 2)} ${newMileageDisplay.label}"
+            )
+        }
+    }
+    return if (parts.isEmpty()) "" else "Example: ${parts.joinToString("; ")}."
+}
+
+private fun distanceLabel(unit: DistanceUnit): String =
+    if (unit == DistanceUnit.KM) "km" else "mi"
+
+private fun fuelUnitLabelForPreview(unit: FuelUnit): String = when (unit) {
+    FuelUnit.LITRES -> "L"
+    FuelUnit.GALLONS, FuelUnit.US_GALLONS -> "gal"
+    FuelUnit.IMPERIAL_GALLONS -> "Imp gal"
+}
+
+private fun measurementUnitsSummary(
+    distanceUnit: DistanceUnit,
+    fuelUnit: FuelUnit,
+    mileageUnit: MileageUnit
+): String {
+    val distance = if (distanceUnit == DistanceUnit.KM) "Kilometres" else "Miles"
+    val fuel = when (fuelUnit) {
+        FuelUnit.LITRES -> "Litres"
+        FuelUnit.GALLONS, FuelUnit.US_GALLONS, FuelUnit.IMPERIAL_GALLONS -> "Gallons"
+    }
+    val mileage = when (mileageUnit) {
+        MileageUnit.AUTOMATIC -> "Automatic"
+        MileageUnit.KM_PER_LITRE -> "km/L"
+        MileageUnit.MPG_US, MileageUnit.MPG_UK -> "MPG"
+        MileageUnit.LITRES_PER_100_KM -> "L/100 km"
+    }
+    return distance + " · " + fuel + " · " + mileage
+}
+
+@Composable
+private fun MeasurementUnitsDialog(
+    distanceUnit: DistanceUnit,
+    fuelUnit: FuelUnit,
+    mileageUnit: MileageUnit,
+    onDismiss: () -> Unit,
+    onApply: (DistanceUnit, FuelUnit, MileageUnit) -> Unit
+) {
+    var pendingDistance by remember { mutableStateOf(distanceUnit) }
+    var pendingFuel by remember {
+        mutableStateOf(
+            if (fuelUnit == FuelUnit.LITRES) FuelUnit.LITRES else FuelUnit.US_GALLONS
+        )
+    }
+    var pendingMileage by remember {
+        mutableStateOf(
+            if (mileageUnit == MileageUnit.MPG_UK) MileageUnit.MPG_US else mileageUnit
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Measurement Units") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("Distance", style = MaterialTheme.typography.labelLarge)
+                UnitChoice("Kilometres", pendingDistance == DistanceUnit.KM) {
+                    pendingDistance = DistanceUnit.KM
+                }
+                UnitChoice("Miles", pendingDistance == DistanceUnit.MILES) {
+                    pendingDistance = DistanceUnit.MILES
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Fuel", style = MaterialTheme.typography.labelLarge)
+                UnitChoice("Litres", pendingFuel == FuelUnit.LITRES) {
+                    pendingFuel = FuelUnit.LITRES
+                }
+                UnitChoice("Gallons", pendingFuel == FuelUnit.US_GALLONS) {
+                    pendingFuel = FuelUnit.US_GALLONS
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Mileage", style = MaterialTheme.typography.labelLarge)
+                listOf(
+                    MileageUnit.AUTOMATIC,
+                    MileageUnit.KM_PER_LITRE,
+                    MileageUnit.MPG_US,
+                    MileageUnit.LITRES_PER_100_KM
+                ).forEach { option ->
+                    val label = when (option) {
+                        MileageUnit.AUTOMATIC ->
+                            "Automatic (${UnitConverter.automaticMileageLabel(pendingDistance, pendingFuel)})"
+                        MileageUnit.KM_PER_LITRE -> "km/L"
+                        MileageUnit.MPG_US -> "MPG"
+                        MileageUnit.LITRES_PER_100_KM -> "L/100 km"
+                        MileageUnit.MPG_UK -> "MPG"
+                    }
+                    UnitChoice(label, pendingMileage == option) {
+                        pendingMileage = option
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onApply(pendingDistance, pendingFuel, pendingMileage)
+            }) { Text("Apply") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun UnitChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label)
     }
 }
 
@@ -790,11 +1018,12 @@ fun SettingsSection(
 fun SettingsRow(
     title: String,
     value: String,
+    subtitle: String? = null,
     showChevron: Boolean = true,
     onClick: () -> Unit
 ) {
 
-    Row(
+        Row(
 
         modifier = Modifier
             .fillMaxWidth()
@@ -811,12 +1040,18 @@ fun SettingsRow(
 
     ) {
 
-        Column {
-
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge
             )
+            subtitle?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(
                 modifier = Modifier.height(4.dp)
