@@ -1,5 +1,6 @@
 package com.example.mileagetracker.utils
 
+import com.example.mileagetracker.domain.fuel.GapNeighbours
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.RefuellingGap
 import kotlin.math.abs
@@ -174,6 +175,16 @@ object MileageCalculator {
         }
 
         val recoveryState = recoveryState(entries, gaps, verifiedRecords)
+        val lastOrderedId = sortedEntries.lastOrNull()?.id
+        val hasTrailingGap = if (lastOrderedId == null || gaps.isEmpty()) {
+            false
+        } else {
+            val neighbours = GapNeighbours(sortedEntries)
+            gaps.any { gap ->
+                val resolved = neighbours.resolve(gap)
+                resolved.leftFuelEntryId == lastOrderedId && resolved.rightFuelEntryId == null
+            }
+        }
 
         return VehicleStatistics(
             estimatedMileage = lastRecord?.mileageKmPerLitre ?: 0.0,
@@ -193,6 +204,7 @@ object MileageCalculator {
             lastRefuelFullTank = latestEntry?.fullTank ?: false,
             lastOdometerKm = latestEntry?.odometerKm ?: 0.0,
             hasRefuellingGaps = gaps.isNotEmpty(),
+            hasTrailingGap = hasTrailingGap,
             mileageRecoveryState = recoveryState
         )
     }

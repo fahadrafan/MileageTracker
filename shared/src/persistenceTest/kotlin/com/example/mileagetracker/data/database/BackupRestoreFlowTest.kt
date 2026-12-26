@@ -36,7 +36,11 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                container.backupAndRestoreManager.restore(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
 
                 val preview = viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray())
@@ -50,8 +54,14 @@ class BackupRestoreFlowTest {
                 // A later choice or failed validation must not replace the earlier preview.
                 viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
                 assertFailsWith<InvalidBackupFileError> { viewModel.prepareRestore("{".encodeToByteArray()) }
-                viewModel.restorePreparedBackup(preview)
-                assertFailsWith<IllegalStateException> { viewModel.restorePreparedBackup(preview) }
+                assertFailsWith<IllegalArgumentException> { viewModel.restorePreparedBackup(preview) }
+                assertFailsWith<IllegalArgumentException> {
+                    viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.GALLONS)
+                }
+                viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
+                assertFailsWith<IllegalStateException> {
+                    viewModel.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
+                }
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -65,10 +75,10 @@ class BackupRestoreFlowTest {
                 )
                 assertEquals(expected.fuelEntries, restored.fuelEntries)
                 assertEquals(expected.refuellingGaps, restored.refuellingGaps)
-                assertEquals(expected.settings, restored.settings)
+                assertEquals(expected.settings.copy(fuelUnit = FuelUnit.LITRES), restored.settings)
                 assertNotEquals(original, viewModel.exportBackupJson())
                 assertEquals(
-                    AppSettings(ThemeMode.SYSTEM, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+                    AppSettings(ThemeMode.SYSTEM, DistanceUnit.MILES, FuelUnit.LITRES, Currency.EUR),
                     container.preferencesRepository.getSettingsSnapshot()
                 )
             }
@@ -84,9 +94,17 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray()))
+                viewModel.restorePreparedBackup(
+                    viewModel.prepareRestore(legacyV2BackupJson.encodeToByteArray()),
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
 
-                viewModel.restorePreparedBackup(viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray()))
+                viewModel.restorePreparedBackup(
+                    viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray()),
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
 
                 val restored = backupJson.decodeFromString(
                     BackupData.serializer(), viewModel.exportBackupJson()
@@ -94,7 +112,7 @@ class BackupRestoreFlowTest {
                 assertEquals(listOf("Touring"), restored.vehicles.map { it.name })
                 assertTrue(restored.refuellingGaps.isEmpty())
                 assertEquals(
-                    AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+                    AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.LITRES, Currency.EUR),
                     container.preferencesRepository.getSettingsSnapshot()
                 )
             }
@@ -125,7 +143,7 @@ class BackupRestoreFlowTest {
                 }
                 old.join()
                 assertTrue(old.isCancelled)
-                vm.restorePreparedBackup(preview)
+                vm.restorePreparedBackup(preview, DistanceUnit.KM, FuelUnit.LITRES)
                 val restored = backupJson.decodeFromString(BackupData.serializer(), vm.exportBackupJson())
                 assertEquals(2, restored.fuelEntries.size)
                 assertEquals("Highway", restored.vehicles.single().name)
@@ -142,7 +160,11 @@ class BackupRestoreFlowTest {
                     container.preferencesRepository,
                     container.backupAndRestoreManager
                 )
-                container.backupAndRestoreManager.restore(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    DistanceUnit.KM,
+                    FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
 
                 assertFailsWith<InvalidBackupFileError> {

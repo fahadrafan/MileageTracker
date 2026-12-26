@@ -38,13 +38,21 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                container.backupAndRestoreManager.restore(legacyV2BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV2BackupJson,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
                 val archive = viewModel.exportBackupArchive()
                 assertTrue(archive.fileName.startsWith("fuel_garage_backup_"))
                 assertTrue(archive.fileName.endsWith(".zip"))
 
-                container.backupAndRestoreManager.restore(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val current = viewModel.exportBackupJson()
                 assertNotEquals(original, current)
 
@@ -56,7 +64,11 @@ class BackupArchiveRestoreTest {
                 assertEquals(1, preview.gapCount)
                 assertEquals(current, viewModel.exportBackupJson())
 
-                viewModel.restorePreparedBackup(preview)
+                viewModel.restorePreparedBackup(
+                    preview,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 assertFailsWith<IllegalStateException> { viewModel.restorePreparedBackup(preview) }
                 assertEquals(original, viewModel.exportBackupJson())
             }
@@ -79,12 +91,20 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                container.backupAndRestoreManager.restore(legacyV2BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV2BackupJson,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val v2 = viewModel.exportBackupJson()
 
                 val preview = viewModel.prepareRestore(legacyV1BackupJson.encodeToByteArray())
                 assertFalse(preview.isArchive)
-                viewModel.restorePreparedBackup(preview)
+                viewModel.restorePreparedBackup(
+                    preview,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val v1 = viewModel.exportBackupJson()
                 assertNotEquals(v2, v1)
 
@@ -108,7 +128,11 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                container.backupAndRestoreManager.restore(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val archive = viewModel.exportBackupArchive()
 
                 val entries = zipEntries(archive.bytes)
@@ -148,7 +172,11 @@ class BackupArchiveRestoreTest {
                     container.backupAndRestoreManager,
                     container.backupArchiveService
                 )
-                container.backupAndRestoreManager.restore(legacyV1BackupJson)
+                container.backupAndRestoreManager.restore(
+                    legacyV1BackupJson,
+                    com.example.mileagetracker.data.preferences.model.DistanceUnit.KM,
+                    com.example.mileagetracker.data.preferences.model.FuelUnit.LITRES
+                )
                 val original = viewModel.exportBackupJson()
                 val fixture = backupJson.decodeFromString<BackupData>(legacyV2BackupJson)
                 val reversed = fixture.copy(

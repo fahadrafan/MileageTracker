@@ -198,4 +198,37 @@ class FuelEntrySaveWarningTest {
             }
         }
     }
+
+    @Test
+    fun pendingFirstFillIsRejectedWhenVehicleCurrencyChangesBeforeSave() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { database ->
+                val container = AppContainer(database)
+                val model = FuelEntryViewModel(
+                    container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService
+                )
+                val vehicleId = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
+                withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
+                withTimeout(5_000) { model.uiState.first { it.currency == com.example.mileagetracker.data.preferences.model.Currency.INR } }
+
+                // Vehicle currency changes on an empty vehicle while the first fill draft is open.
+                val current = checkNotNull(container.vehicleRepository.getVehicleById(vehicleId))
+                container.vehicleRepository.updateVehicle(
+                    current.copy(currency = com.example.mileagetracker.data.preferences.model.Currency.AED)
+                )
+
+                withContext(Dispatchers.Main) {
+                    model.updateDateText("10/01/2026")
+                    model.updateOdometer("1000")
+                    model.updateAmountPaid("500")
+                    model.updateFuelPrice("100")
+                    model.saveFuel(vehicleId)
+                }
+                val blocked = withTimeout(5_000) { model.uiState.first { it.chronologyError != null || it.saveSuccessful } }
+                assertTrue(blocked.chronologyError?.contains("AED") == true)
+                assertEquals(com.example.mileagetracker.data.preferences.model.Currency.AED, blocked.currency)
+                assertTrue(database.fuelEntryDao().getEntriesForVehicleChronology(vehicleId).isEmpty())
+            }
+        }
+    }
 }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.delay
@@ -316,6 +317,14 @@ fun DashboardScreen(
                         }
                     }
 
+                    if (stats.hasTrailingGap) {
+                        Text(
+                            text = "⚠️ A refuelling gap is recorded after your last entry. Remaining fuel and range estimates may be inaccurate because unrecorded fills may have occurred since your last reading, so they are hidden.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD97706)
+                        )
+                    }
+
                     FGOutlinedTextField(
                         value = driveCalcOdometer,
                         acceptsInput = FuelInput::odometer,
@@ -344,14 +353,14 @@ fun DashboardScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
 
-                                if (effectiveMileage > 0 && lastLitres > 0) {
+                                if (!stats.hasTrailingGap && effectiveMileage > 0 && lastLitres > 0) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 4.dp),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
                                     )
 
                                     Text(
-                                        text = "Estimated Remaining Range: ~${estimate.estimatedRangeRemainingDisplay.toInt()} $unitLabel",
+                                        text = "Estimated Remaining Range: ~${formatDistance(estimate.estimatedRangeRemainingKm, distanceUnit)}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -567,9 +576,9 @@ fun DashboardScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-                        val lastOdoDisplayed = UnitConverter.odometerToDisplay(stats.lastOdometerKm, distanceUnit).toInt()
-                        val odoSuffix = if (stats.lastOdometerKm > 0) " @ $lastOdoDisplayed $unitStr" else ""
+                        val odoSuffix = if (stats.lastOdometerKm > 0) {
+                            " @ ${formatDistance(stats.lastOdometerKm, distanceUnit)}"
+                        } else ""
                         Text(
                             text = "Last refuel • ${formatDate(stats.lastRefuelDate)}$odoSuffix",
                             style = MaterialTheme.typography.bodyMedium,

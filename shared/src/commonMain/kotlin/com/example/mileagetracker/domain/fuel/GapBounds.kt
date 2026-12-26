@@ -6,6 +6,7 @@ import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.localDateToPickerMillis
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -82,13 +83,16 @@ internal class GapBounds(private val left: FuelEntry?, private val right: FuelEn
             RefuelDateInput(original, dateText)
         } else readRefuelDate(dateText, optional = true)
         fun parseReading(text: String, previousValue: Double?): Double? {
-            val displayed = text.toDoubleOrNull() ?: return null
-            val previousDisplay = previousValue?.let { UnitConverter.odometerToDisplay(it, unit) }
-            return if (previousDisplay != null && abs(displayed - previousDisplay) < 1e-9) {
-                previousValue
-            } else {
-                UnitConverter.odometerToInternal(displayed, unit)
+            if (previousValue != null) {
+                val expectedText = formatDecimal(
+                    UnitConverter.odometerToDisplay(previousValue, unit),
+                    2,
+                    forInput = true
+                )
+                if (text == expectedText) return previousValue
             }
+            val displayed = text.toDoubleOrNull() ?: return null
+            return UnitConverter.odometerToInternal(displayed, unit)
         }
         val start = parseReading(startText, previous?.startOdometerKm)
         val end = parseReading(endText, previous?.endOdometerKm)

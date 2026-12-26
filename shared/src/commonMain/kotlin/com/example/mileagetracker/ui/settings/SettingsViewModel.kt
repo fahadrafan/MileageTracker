@@ -191,6 +191,15 @@ class SettingsViewModel(
         legacySourceDistance: DistanceUnit? = null,
         legacySourceFuel: FuelUnit? = null
     ) = withContext(Dispatchers.Default) {
+        if (preview.requiresLegacyUnitConfirmation) {
+            require(
+                legacySourceDistance != null &&
+                    legacySourceFuel != null &&
+                    legacySourceFuel != FuelUnit.GALLONS
+            ) {
+                "Legacy backups with measurements require explicit non-ambiguous source units."
+            }
+        }
         requireNotNull(backupAndRestoreManager).applyRestore(
             preview.claim(),
             legacySourceDistance = legacySourceDistance,

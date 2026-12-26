@@ -1,5 +1,7 @@
 package com.example.mileagetracker.data.preferences
 
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.preferences.model.Currency
@@ -12,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
 class UserPreferencesRepository(
-    database: FuelGarageDatabase,
+    private val database: FuelGarageDatabase,
     private val loadInitialSettings: suspend () -> AppSettings = { AppSettings() },
     private val vehicleDao: VehicleDao? = null
 ) {
@@ -39,7 +41,8 @@ class UserPreferencesRepository(
 
     suspend fun setFuelUnit(unit: FuelUnit) {
         initialize()
-        dao.setFuelUnit(unit.name)
+        val normalized = if (unit == FuelUnit.GALLONS) FuelUnit.US_GALLONS else unit
+        dao.setFuelUnit(normalized.name)
     }
 
     suspend fun setMileageUnit(unit: MileageUnit) {
@@ -53,7 +56,8 @@ class UserPreferencesRepository(
         mileageUnit: MileageUnit
     ) {
         initialize()
-        dao.setMeasurementUnits(distanceUnit.name, fuelUnit.name, mileageUnit.name)
+        val normalizedFuel = if (fuelUnit == FuelUnit.GALLONS) FuelUnit.US_GALLONS else fuelUnit
+        dao.setMeasurementUnits(distanceUnit.name, normalizedFuel.name, mileageUnit.name)
     }
 
     suspend fun setCurrency(currency: Currency) {
@@ -70,8 +74,14 @@ class UserPreferencesRepository(
         if (dao.read() == null) {
             // An import or a concurrent caller may have already stored newer settings.
             val initialSettings = loadInitialSettings()
-            dao.initialize(initialSettings.toStoredSettings())
-            vehicleDao?.seedCurrencyForExistingVehicles(initialSettings.currency.name)
+            database.useWriterConnection<Unit> { writer ->
+                writer.immediateTransaction {
+                    val insertedRowId = dao.initialize(initialSettings.toStoredSettings())
+                    if (insertedRowId != -1L) {
+                        vehicleDao?.seedCurrencyForExistingVehicles(initialSettings.currency.name)
+                    }
+                }
+            }
         }
     }
 

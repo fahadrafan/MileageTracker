@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.domain.fuel.GapAnchorConflict
 import com.example.mileagetracker.domain.fuel.FuelCalculator
 import com.example.mileagetracker.domain.fuel.FuelField
@@ -27,6 +28,7 @@ import com.example.mileagetracker.utils.MileageCalculator
 import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
 import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
+import com.example.mileagetracker.data.repository.VehicleCurrencyChangedException
 import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.fuelUnitLabel
@@ -105,6 +107,7 @@ class FuelEntryViewModel(
 
     internal var distanceUnit = DistanceUnit.KM
     internal var fuelUnit = FuelUnit.LITRES
+    internal var mileageUnit = MileageUnit.AUTOMATIC
     private var activeCurrency: Currency = Currency.INR
 
     fun setCurrency(currency: Currency) {
@@ -123,7 +126,7 @@ class FuelEntryViewModel(
         if (diff > 3000) {
             val displayedDiff = UnitConverter.odometerToDisplay(diff, distanceUnit)
             val label = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-            return "⚠️ +" + displayedDiff.toInt() + " " + label +
+            return "⚠️ +" + formatDecimal(displayedDiff, 1) + " " + label +
                 " since last refuel — Please double check odometer."
         }
         return null
@@ -140,10 +143,10 @@ class FuelEntryViewModel(
         }
 
         if (amount < minAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually low."
+            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually low."
         }
         if (amount > maxAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${amount.toInt()}) seems unusually high."
+            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually high."
         }
         return null
     }
@@ -377,21 +380,25 @@ class FuelEntryViewModel(
                         calcMileage,
                         distanceUnit,
                         fuelUnit,
-                        com.example.mileagetracker.data.preferences.model.MileageUnit.AUTOMATIC
+                        mileageUnit
                     )
-                    mileageWarn = "Calculated trip mileage (" +
-                        formatDecimal(display.value, 1) + " " + display.label +
-                        ") seems unusually high."
+                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
+                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually low."
+                    } else {
+                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually high."
+                    }
                 } else if (calcMileage < 2.0) {
                     val display = UnitConverter.mileageToDisplay(
                         calcMileage,
                         distanceUnit,
                         fuelUnit,
-                        com.example.mileagetracker.data.preferences.model.MileageUnit.AUTOMATIC
+                        mileageUnit
                     )
-                    mileageWarn = "Calculated trip mileage (" +
-                        formatDecimal(display.value, 1) + " " + display.label +
-                        ") seems unusually low."
+                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
+                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually high."
+                    } else {
+                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually low."
+                    }
                 }
             }
         }
@@ -469,8 +476,17 @@ class FuelEntryViewModel(
                     gapBeforeEntry = gapBeforeEntry,
                     selection = selection,
                     allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                    removeAssociatedGap = removingGap
+                    removeAssociatedGap = removingGap,
+                    expectedCurrency = state.currency
                 )
+            } catch (changed: VehicleCurrencyChangedException) {
+                activeCurrency = changed.actualCurrency
+                _uiState.value = _uiState.value.copy(
+                    currency = changed.actualCurrency,
+                    chronologyError = "This vehicle's currency changed to ${changed.actualCurrency.name}. Review the amounts and try saving again."
+                )
+                reevaluateWarnings()
+                return@launch
             } catch (required: FuelChronologyReviewRequired) {
                 val chronology = required.result
                 if (chronology.type == ValidationType.HARD_BLOCK) {

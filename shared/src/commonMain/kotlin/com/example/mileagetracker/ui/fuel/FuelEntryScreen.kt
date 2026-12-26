@@ -234,8 +234,8 @@ fun FuelEntryScreen(
                 lastOdometer != null &&
                 currentOdometer > lastOdometer
             ) {
-                val diff = (currentOdometer - lastOdometer).toInt()
-                val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "kms"
+                val diff = formatDecimal(currentOdometer - lastOdometer, 1)
+                val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
                 Text(
                     text = "+$diff $unitStr drove since last refuel",
                     color = FGSuccess,

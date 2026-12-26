@@ -197,6 +197,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
+                    mileageUnit = settings.value.mileageUnit
                     loadVehicleDefaults(vehicleId, initialOdometer)
                 }
             }
@@ -223,6 +224,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
+                    mileageUnit = settings.value.mileageUnit
                     loadEntryForEdit(entryId)
                 }
             }

@@ -137,12 +137,21 @@ class BackupAndRestoreManager(
     ) {
         val backup = prepared.data
         val isLegacy = backup.version < BackupVersion.CURRENT
+        if (prepared.requiresLegacyUnitConfirmation) {
+            require(
+                legacySourceDistance != null &&
+                    legacySourceFuel != null &&
+                    legacySourceFuel != FuelUnit.GALLONS
+            ) {
+                "Legacy backups with measurements require explicit non-ambiguous source units."
+            }
+        }
         val sourceDistance = if (isLegacy) legacySourceDistance else null
         val sourceFuel = if (isLegacy && legacySourceFuel != FuelUnit.GALLONS) legacySourceFuel else null
 
         val rawSettings = backup.settings.toAppSettings()
-        val settings = if (isLegacy && sourceFuel != null && rawSettings.fuelUnit == FuelUnit.GALLONS) {
-            rawSettings.copy(fuelUnit = sourceFuel)
+        val settings = if (isLegacy && rawSettings.fuelUnit == FuelUnit.GALLONS) {
+            rawSettings.copy(fuelUnit = sourceFuel ?: FuelUnit.US_GALLONS)
         } else {
             rawSettings
         }
@@ -203,8 +212,16 @@ class BackupAndRestoreManager(
         }
     }
 
-    suspend fun restore(jsonText: String) {
-        applyRestore(prepareRestore(jsonText))
+    suspend fun restore(
+        jsonText: String,
+        legacySourceDistance: DistanceUnit? = null,
+        legacySourceFuel: FuelUnit? = null
+    ) {
+        applyRestore(
+            prepareRestore(jsonText),
+            legacySourceDistance = legacySourceDistance,
+            legacySourceFuel = legacySourceFuel
+        )
     }
 
     private fun validateBackupPayload(backup: BackupData) {
@@ -234,6 +251,9 @@ class BackupAndRestoreManager(
                 !entry.fuelQuantity.isFiniteNonNegative()
         }
         if (hasInvalidVehicle || hasInvalidEntry) {
+            throw InvalidBackupFileError()
+        }
+        if (backup.version >= BackupVersion.CURRENT && backup.settings.fuelUnit == FuelUnit.GALLONS) {
             throw InvalidBackupFileError()
         }
 

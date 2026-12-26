@@ -50,7 +50,7 @@ class LegacySettingsTest {
             file.open().useDatabase { database ->
                 val repository = AppContainer(database) { readLegacySettings(context) }.preferencesRepository
                 assertEquals(
-                    AppSettings(ThemeMode.LIGHT, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.EUR),
+                    AppSettings(ThemeMode.LIGHT, DistanceUnit.MILES, FuelUnit.US_GALLONS, Currency.EUR),
                     repository.getSettingsSnapshot()
                 )
                 repository.setCurrency(Currency.USD)
@@ -58,7 +58,7 @@ class LegacySettingsTest {
             file.open().useDatabase { database ->
                 val repository = AppContainer(database) { readLegacySettings(context) }.preferencesRepository
                 assertEquals(
-                    AppSettings(ThemeMode.LIGHT, DistanceUnit.MILES, FuelUnit.GALLONS, Currency.USD),
+                    AppSettings(ThemeMode.LIGHT, DistanceUnit.MILES, FuelUnit.US_GALLONS, Currency.USD),
                     repository.getSettingsSnapshot()
                 )
             }

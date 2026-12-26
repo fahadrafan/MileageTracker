@@ -29,7 +29,7 @@ internal interface SettingsDao {
     suspend fun read(): StoredSettings?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun initialize(settings: StoredSettings)
+    suspend fun initialize(settings: StoredSettings): Long
 
     @Upsert
     suspend fun restore(settings: StoredSettings)
