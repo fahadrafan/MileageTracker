@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import com.example.mileagetracker.ui.components.AttachmentDeletionWarning
 import com.example.mileagetracker.ui.components.AttachmentIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +36,7 @@ import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
 import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipAnchor
 import com.example.mileagetracker.ui.components.tooltip.FGInfoTooltipContent
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
+import com.example.mileagetracker.ui.vehicle.VehicleDeletionDialog
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
 import androidx.lifecycle.Lifecycle
@@ -213,48 +213,17 @@ fun DashboardScreen(
     }
 
     if (showDeleteDialog) {
-
-        val vehicle = uiState.selectedVehicle
-
-        AlertDialog(
-            onDismissRequest = {
-                showDeleteDialog = false
-            },
-            title = {
-                Text("Delete Vehicle?")
-            },
-            text = {
-                Column {
-                    Text("Vehicle: ${vehicle?.name ?: ""}")
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("This will permanently delete:")
-                    Text("• Vehicle")
-                    Text("• Fuel history")
-                    Text("• Mileage statistics")
-                    AttachmentDeletionWarning(attachmentCounts?.values?.sum(), "vehicle")
-                }
-            },
-
-            confirmButton = {
-                TextButton(
-                    enabled = attachmentCounts != null,
-                    onClick = {
-                        showDeleteDialog = false
-                        vehicle?.let { viewModel.deleteVehicle(it.id) }
-                    }
-                ) {
-                    Text("Delete")
-                }
-            },
-
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteDialog = false }
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
+        uiState.selectedVehicle?.let { vehicle ->
+            VehicleDeletionDialog(
+                vehicleName = vehicle.name,
+                attachmentCount = attachmentCounts?.values?.sum(),
+                onConfirm = {
+                    showDeleteDialog = false
+                    viewModel.deleteVehicle(vehicle.id)
+                },
+                onDismiss = { showDeleteDialog = false }
+            )
+        }
     }
 
     if (showDriveCalculatorDialog) {

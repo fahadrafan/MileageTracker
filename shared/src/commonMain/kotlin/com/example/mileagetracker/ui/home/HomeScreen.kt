@@ -5,9 +5,7 @@ import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.Currency
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.mileagetracker.ui.components.AttachmentDeletionWarning
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -29,7 +26,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +38,7 @@ import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.ui.vehicle.VehicleDialog
+import com.example.mileagetracker.ui.vehicle.VehicleDeletionDialog
 import kotlinx.coroutines.launch
 import com.example.mileagetracker.ui.vehicle.VehicleValidationDialog
 import androidx.compose.runtime.LaunchedEffect
@@ -92,7 +89,7 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    var vehicleToDelete by remember { mutableStateOf<Long?>(null) }
+    var vehicleToDelete by remember { mutableStateOf<Vehicle?>(null) }
 
     var editingVehicleId by remember {
         mutableStateOf<Long?>(null)
@@ -227,31 +224,17 @@ fun HomeScreen(
         )
     }
 
-    vehicleToDelete?.let { id ->
-        val counts by remember(id) { observeAttachmentCounts(id) }
+    vehicleToDelete?.let { vehicle ->
+        val counts by remember(vehicle.id) { observeAttachmentCounts(vehicle.id) }
             .collectAsStateWithLifecycle(initialValue = null)
-        AlertDialog(
-            onDismissRequest = { vehicleToDelete = null },
-            title = { Text("Delete Vehicle") },
-            text = {
-                Column {
-                    Text("Are you sure you want to delete this vehicle?")
-                    AttachmentDeletionWarning(counts?.values?.sum(), "vehicle")
-                }
+        VehicleDeletionDialog(
+            vehicleName = vehicle.name,
+            attachmentCount = counts?.values?.sum(),
+            onConfirm = {
+                vehicleToDelete = null
+                onDeleteVehicle(vehicle.id)
             },
-            confirmButton = {
-                TextButton(
-                    enabled = counts != null,
-                    onClick = {
-                        onDeleteVehicle(id)
-                        vehicleToDelete = null
-                    }
-                ) { Text("Delete") }
-            },
-
-            dismissButton = {
-                TextButton(onClick = { vehicleToDelete = null }) { Text("Cancel") }
-            }
+            onDismiss = { vehicleToDelete = null }
         )
     }
 
@@ -402,7 +385,7 @@ fun HomeScreen(
                             showDialog = true
                         },
 
-                        onDelete = { vehicleToDelete = vehicle.id }
+                        onDelete = { vehicleToDelete = vehicle }
                     )
                 }
             }

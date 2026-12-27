@@ -292,15 +292,19 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 ### 6.7 Phone QA follow-ups
 
-Implemented on Android. The checks below remain open for device verification. The earlier TC01–TC16 results cover the original feature.
+**Manual QA on 27 December 2026.** The owner reported all 20 [Android follow-up cases](ATTACHMENT_PHONE_QA.md#run-record) passed (TC17–TC36). Together with TC01–TC16, all 36 manual attachment cases passed.
 
-- [ ] **Edit fuel entry.** On Update, confirm the number of previously saved images marked for removal, even when adding replacements. Removing a newly added, unsaved image needs no confirmation. Cancelling or failing the update must leave saved images intact. Check both thumbnail and full-screen removal, including edits that also trigger refuelling gap warnings.
-- [ ] **Delete fuel entry.** When images are attached, add a red warning with the image count to the existing confirmation. Keep the normal dialog for entries without images. Preserve the existing refuelling gap choices.
-- [ ] **Delete vehicle.** From both Home and Dashboard, verify the red warning counts all images for that vehicle, including entries outside Recent Fills. Check a second vehicle without attachments. Delete must stay disabled until the count is available.
-- [ ] **History and Recent Fills.** Show a small paperclip on entries with images. Announce the image count to screen readers. Check that the Full Tank indicator and fuel values remain readable on small screens and with enlarged text.
-- [ ] **Android preview.** Pinch from 1× to 5× and drag to read a receipt in Add and Edit. Keep the image within reach, reset the view for each image and keep Close and Remove accessible. Test both portrait and landscape images.
+- [x] **Edit fuel entry.** On Update, confirm the number of previously saved images marked for removal, even when adding replacements. Removing a newly added, unsaved image needs no confirmation. Cancelling or failing the update must leave saved images intact. Check both thumbnail and full-screen removal, including edits that also trigger refuelling gap warnings.
+- [x] **Delete fuel entry.** When images are attached, add a red warning with the image count to the existing confirmation. Keep the normal dialog for entries without images. Preserve the existing refuelling gap choices.
+- [x] **Delete vehicle.** From both Home and Dashboard, verify the red warning counts all images for that vehicle, including entries outside Recent Fills. Check a second vehicle without attachments. Delete must stay disabled until the count is available.
+- [x] **History and Recent Fills.** Show a small paperclip on entries with images. Announce the image count to screen readers. Check that the Full Tank indicator and fuel values remain readable on small screens and with enlarged text.
+- [x] **Android preview.** Pinch from 1× to 5× and drag to read a receipt in Add and Edit. Keep the image within reach, reset the view for each image and keep Close and Remove accessible. Test both portrait and landscape images.
 
-**Verification on 27 December 2026.** Room generation succeeded and the exported version 8 schema was byte-identical. The shared Android sources and device tests compiled directly with Kotlin 2.2.10. All 133 host and app unit tests passed through JUnit, including three zoom and pan tests. A separate SQLite check covered vehicle isolation, rollback and cascading deletion. The Gradle build and connected tests remain pending because the session blocked local sockets for Gradle and ADB.
+**TC35 follow-up verified by the owner.** Home and Dashboard now share the same Delete Vehicle dialog, including the vehicle name, deletion summary and conditional red image warning. The two new Compose tests compiled.
+
+- [ ] **[TC37](ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — On a fresh install on a OnePlus 12R, the first fuel draft and photo disappeared after returning from Camera. Verify that the entry, its inputs and the photo survive Android recreation during capture.
+
+**Automated verification on 27 December 2026.** Room generation succeeded and the exported version 8 schema was byte-identical. The shared Android sources and device tests compiled directly with Kotlin 2.2.10. All 133 host and app unit tests passed through JUnit, including three zoom and pan tests. A separate SQLite check covered vehicle isolation, rollback and cascading deletion. The Gradle build and connected tests remain pending because the session blocked local sockets for Gradle and ADB.
 
 ### 6.8 Future enhancement — optional cropping (after initial release)
 
