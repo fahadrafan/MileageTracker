@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -53,7 +54,7 @@ import com.example.mileagetracker.ui.theme.FGSuccess
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.fuelUnitLabel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun FuelEntryScreen(
     viewModel: FuelEntryViewModel,
@@ -67,6 +68,11 @@ fun FuelEntryScreen(
     val fuelUnit = viewModel.fuelUnit
     val mileageUnit = settings.mileageUnit
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val leaveEntry = {
+        if (uiState.pickerPending) viewModel.abandonPickerDraft()
+        onBack()
+    }
+    BackHandler(enabled = uiState.pickerPending, onBack = leaveEntry)
     val currency = uiState.currency
     val currencySymbol = currency?.symbol ?: "Currency"
     val showUpiAction = UpiPaymentEligibility.isEligible(
@@ -287,7 +293,7 @@ fun FuelEntryScreen(
         topBar = {
             FGTopBar(
                 title = if (!isEditMode) "Add Fuel" else "Edit Fuel Entry",
-                onBackClick = onBack
+                onBackClick = leaveEntry
             )
         }
     ) { padding ->
@@ -643,7 +649,7 @@ fun FuelEntryScreen(
                     }
 
                     TextButton(
-                        onClick = onBack,
+                        onClick = leaveEntry,
                         enabled = !uiState.isSaving,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -658,7 +664,7 @@ fun FuelEntryScreen(
                     FGSecondaryButton(
                         text = if (isEditMode) "Discard" else "Cancel",
                         enabled = !uiState.isSaving,
-                        onClick = onBack,
+                        onClick = leaveEntry,
                         modifier = Modifier.weight(1f)
                     )
 

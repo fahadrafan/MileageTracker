@@ -235,14 +235,7 @@ class AndroidBackupArchiveService(
         }
 
     override fun discardInspection(inspection: BackupArchiveInspection) {
-        val dirPath = inspection.stagedAttachmentsDir ?: return
-        val dir = File(dirPath)
-        val store = attachmentStore
-        if (store != null) {
-            store.deleteDirectoryRecursively(dir)
-        } else {
-            dir.deleteRecursively()
-        }
+        cleanupDir(inspection.stagedAttachmentsDir?.let(::File))
     }
 
     private fun inspect(
@@ -267,7 +260,7 @@ class AndroidBackupArchiveService(
 
             val hasAttachments = entries.any { it.name.startsWith("attachments/") }
             if (hasAttachments) {
-                stagedDir = attachmentStore?.createRestoreSessionDir()
+                stagedDir = attachmentStore?.createInspectionDir()
                     ?: java.nio.file.Files.createTempDirectory("fg_restore_att_").toFile()
             }
 
@@ -592,7 +585,7 @@ class AndroidBackupArchiveService(
     private fun cleanupDir(dir: File?) {
         if (dir == null) return
         val store = attachmentStore
-        if (store != null) store.deleteDirectoryRecursively(dir) else dir.deleteRecursively()
+        if (store != null) store.discardRestoreSession(dir) else dir.deleteRecursively()
     }
 
     private fun decodeUtf8(bytes: ByteArray, name: String): String = try {

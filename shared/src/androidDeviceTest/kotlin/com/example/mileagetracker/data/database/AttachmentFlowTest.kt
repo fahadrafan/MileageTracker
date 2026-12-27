@@ -45,6 +45,7 @@ import com.example.mileagetracker.data.repository.toEntity
 import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import com.example.mileagetracker.ui.fuel.FuelEntryWarningKind
+import com.example.mileagetracker.ui.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -280,6 +281,30 @@ class AttachmentFlowTest {
                         hasExistingImages = true
                     )
 
+                    val settings = SettingsViewModel(prefsRepo, manager, archiveService, restoreCoordinator = coordinator)
+                    val abandoned = settings.prepareRestore(fullExport.bytes)
+                    val abandonedDir = File(checkNotNull(abandoned.inspection?.stagedAttachmentsDir))
+                    settings.discardPreview(abandoned)
+                    assertFalse(abandonedDir.exists())
+                    assertFailsWith<IllegalStateException> { settings.restorePreparedBackup(abandoned) }
+
+                    val corrupt = settings.prepareRestore(fullExport.bytes)
+                    val corruptDir = File(checkNotNull(corrupt.inspection?.stagedAttachmentsDir))
+                    corruptDir.listFiles()!!.first().writeText("broken")
+                    assertFailsWith<RestoreFailedError> { settings.restorePreparedBackup(corrupt) }
+                    assertFalse(corruptDir.exists())
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
+
+                    val failedWrite = AndroidRestoreCoordinator(manager, store, journal,
+                        onBeforeJournalWrite = { if (it == RestoreJournalState.PREPARED) error("disk full") }
+                    )
+                    val rejected = archiveService.inspectArchive(fullExport.bytes)
+                    assertFailsWith<RestoreFailedError> {
+                        failedWrite.applyRestore(manager.prepareRestore(rejected.data), rejected.stagedAttachmentsDir, null, null)
+                    }
+                    assertFalse(File(checkNotNull(rejected.stagedAttachmentsDir)).exists())
+                    staged.forEach { assertTrue(store.exists(it.fileName)) }
+
                     // Restore data-only -> removes images and records EXCLUDED.
                     val dataOnlyInspection = archiveService.inspectArchive(dataOnlyExport.bytes)
                     assertEquals(BackupImageStatus.EXCLUDED, dataOnlyInspection.manifest.imageStatus)
@@ -302,6 +327,7 @@ class AttachmentFlowTest {
                         legacySourceFuel = null
                     )
                     assertEquals(2, db.fuelEntryAttachmentDao().countAll())
+                    assertFalse(File(checkNotNull(fullInspection.stagedAttachmentsDir)).exists())
                     staged.forEach { assertTrue(store.exists(it.fileName)) }
 
                     // Simulate crash in PREPARED state after snapshotting attachments.
@@ -313,6 +339,7 @@ class AttachmentFlowTest {
                     )
                     store.deleteStored(staged.first().fileName)
                     assertFalse(store.exists(staged.first().fileName))
+                    val journalSession = store.createRestoreSessionDir()
                     journal.write(
                         RestoreJournalRecord(
                             operationId = "crash-op",
@@ -320,10 +347,17 @@ class AttachmentFlowTest {
                             createdAtMillis = 1_700_000_010_000L,
                             backupJsonPath = payloadFile.absolutePath,
                             attachmentsBackupDir = backupDir.absolutePath,
-                            stagedAttachmentsDir = null
+                            stagedAttachmentsDir = journalSession.absolutePath
                         )
                     )
+                    val blocked = archiveService.inspectArchive(fullExport.bytes)
+                    assertFailsWith<RestoreFailedError> {
+                        coordinator.applyRestore(manager.prepareRestore(blocked.data), blocked.stagedAttachmentsDir, null, null)
+                    }
+                    assertFalse(File(checkNotNull(blocked.stagedAttachmentsDir)).exists())
+                    assertTrue(journalSession.isDirectory)
                     coordinator.recoverUnfinishedRestore()
+                    assertFalse(journalSession.exists())
                     assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
                     assertTrue(store.exists(staged.first().fileName))
                     assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
@@ -733,11 +767,22 @@ class AttachmentFlowTest {
                     assertTrue(store.snapshotReferencedAttachments(prevInternal.data.attachments, backupDir))
                     journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), prevInternal))
                     File(tempDir, "restore_journal.json").writeText("{broken json")
+                    val interrupted = store.createRestoreSessionDir()
+                    val blocked = store.createInspectionDir()
+                    val stillOpen = store.createInspectionDir()
                     freshCoordinator.recoverUnfinishedRestore()
                     val req = freshCoordinator.recoveryState.value as RestoreRecoveryState.RecoveryRequired
                     assertTrue(req.isPermanentCorruption)
                     assertTrue(req.canRestoreSavedSnapshot)
+                    assertFailsWith<RestoreFailedError> {
+                        freshCoordinator.applyRestore(manager.prepareRestore(targetPayload), blocked.absolutePath, null, null)
+                    }
+                    assertFalse(blocked.exists())
+                    assertTrue(interrupted.exists())
                     freshCoordinator.recoverFromSavedSnapshot()
+                    assertFalse(interrupted.exists())
+                    assertTrue(stillOpen.exists())
+                    store.discardRestoreSession(stillOpen)
                     assertEquals(RestoreRecoveryState.Ready, freshCoordinator.recoveryState.value)
                     assertEquals("SourceBike", vRepo.getAllVehiclesList().single().name)
                     assertEquals(1, db.upiHandoffDao().getAll().size)
@@ -761,11 +806,19 @@ class AttachmentFlowTest {
                         )
                     }
                     paused.await()
-                    assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
-                    // Second recovery must return without interrupting active restore.
-                    lockCoordinator.recoverUnfinishedRestore()
-                    assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
-                    release.complete(Unit)
+                    try {
+                        val concurrent = store.createInspectionDir()
+                        assertFailsWith<RestoreFailedError> {
+                            lockCoordinator.applyRestore(manager.prepareRestore(targetPayload), concurrent.absolutePath, null, null)
+                        }
+                        assertFalse(concurrent.exists())
+                        assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
+                        // A concurrent recovery must not interrupt the active restore.
+                        lockCoordinator.recoverUnfinishedRestore()
+                        assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
+                    } finally {
+                        release.complete(Unit)
+                    }
                     restoreJob.await()
                     assertEquals(RestoreRecoveryState.Ready, lockCoordinator.recoveryState.value)
                 }
@@ -869,6 +922,56 @@ class AttachmentFlowTest {
                     assertFalse(store.isStagedAttachmentValid(staged))
                     assertTrue(store.exists(captured.fileName))
                     assertEquals(1000.0, app.fuelRepository.getEntryById(id)?.odometerKm)
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun abandonedAndRejectedPickerDraftsReleaseOnlyTheirTemporaryFiles() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_picker_abandon").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val app = AppContainer(db, attachmentStore = store)
+                    val id = db.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR).toEntity())
+                    val unrelated = store.stageFromBytes(testJpegBytes(Color.GREEN))
+                    fun model(handle: SavedStateHandle) = FuelEntryViewModel(
+                        app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
+                        attachmentStore = store, pickerState = handle
+                    )
+                    for (rejectOnRecreation in listOf(false, true)) {
+                        val handle = SavedStateHandle()
+                        val staged = store.stageFromBytes(testJpegBytes())
+                        val capture = File(tempDir, "receipt_${java.util.UUID.randomUUID()}.jpg").apply { writeText("pending") }
+                        val initial = model(handle)
+                        withContext(Dispatchers.Main) {
+                            initial.onAttachmentStaged(staged)
+                            assertTrue(initial.beginPicker(if (rejectOnRecreation) id + 1 else id, capture.name))
+                            if (!rejectOnRecreation) {
+                                initial.onDiscardCameraFile = { File(tempDir, it).delete() }
+                                initial.abandonPickerDraft()
+                            }
+                            ViewModelStore().apply { put("fuel", initial) }.clear()
+                        }
+                        if (rejectOnRecreation) {
+                            assertTrue(capture.exists())
+                            val recreated = model(handle)
+                            withContext(Dispatchers.Main) { recreated.loadVehicleDefaults(id) }
+                            withTimeout(5000) { recreated.uiState.first { !it.restoringPickerDraft } }
+                            withContext(Dispatchers.Main) {
+                                recreated.onDiscardCameraFile = { File(tempDir, it).delete() }
+                                ViewModelStore().apply { put("fuel", recreated) }.clear()
+                            }
+                        }
+                        assertFalse(handle.contains(FuelPickerDraft.KEY))
+                        assertFalse(capture.exists())
+                        assertFalse(File(store.stagingDir, staged.fileName).exists())
+                        assertTrue(store.isStagedAttachmentValid(unrelated))
+                    }
                 }
             }
         } finally {

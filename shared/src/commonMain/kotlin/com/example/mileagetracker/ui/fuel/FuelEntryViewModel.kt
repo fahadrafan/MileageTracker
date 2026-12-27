@@ -85,7 +85,16 @@ class FuelEntryViewModel(
     private var saveCommitted = false
     private var isCleared = false
     var pendingCameraFileName: String? = null
+    private var abandonedCapture: String? = null
     var onDiscardCameraFile: ((String) -> Unit)? = null
+        set(value) {
+            field = value
+            // The picker registers its cleaner only after draft restoration completes.
+            if (value != null) {
+                abandonedCapture?.let(value)
+                abandonedCapture = null
+            }
+        }
     val attachmentWorkScope get() = viewModelScope
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
@@ -982,12 +991,31 @@ class FuelEntryViewModel(
             pickerState[FuelPickerDraft.KEY] = encoded
         }
         pendingCameraFileName = cameraFileName
+        _uiState.update { it.copy(pickerPending = true) }
         return true
     }
 
     internal fun finishPicker() {
         pendingCameraFileName = null
         pickerState?.remove<String>(FuelPickerDraft.KEY)
+        _uiState.update { it.copy(pickerPending = false) }
+    }
+
+    private fun readPickerDraft() = pickerState?.get<String>(FuelPickerDraft.KEY)?.let {
+        runCatching { Json.decodeFromString<FuelPickerDraft>(it) }.getOrNull()
+    }
+
+    // Only an explicit exit or a rejected draft establishes abandonment. A stopped
+    // Activity's onCleared alone cannot tell us whether a picker result is coming.
+    internal fun abandonPickerDraft() {
+        val draft = readPickerDraft()
+        val capture = pendingCameraFileName ?: draft?.cameraFileName
+        finishPicker()
+        draft?.staged?.forEach { attachmentStore?.discardStaged(it.fileName) }
+        if (capture != null) {
+            val cleaner = onDiscardCameraFile
+            if (cleaner != null) cleaner(capture) else abandonedCapture = capture
+        }
     }
 
     // Load the original entry first so edit precision, gap identity and stored images
@@ -995,22 +1023,24 @@ class FuelEntryViewModel(
     private suspend fun restorePickerDraft(vehicleId: Long) {
         if (!_uiState.value.restoringPickerDraft) return
         try {
-            val draft = pickerState?.get<String>(FuelPickerDraft.KEY)?.let {
-                runCatching { Json.decodeFromString<FuelPickerDraft>(it) }.getOrNull()
-            }
+            val draft = readPickerDraft()
             if (draft == null || draft.vehicleId != vehicleId || draft.entryId != editingEntryId) {
-                finishPicker()
+                abandonPickerDraft()
                 onAttachmentError("Could not restore this draft. Please check the entry and attach the photo again.")
                 return
             }
             val recovered = withContext(Dispatchers.IO) {
-                draft.staged.filter { attachmentStore?.isStagedAttachmentValid(it) == true }
+                draft.staged.filter {
+                    val valid = attachmentStore?.isStagedAttachmentValid(it) == true
+                    if (!valid) attachmentStore?.discardStaged(it.fileName)
+                    valid
+                }
             }
             pendingCameraFileName = draft.cameraFileName
             val storedIds = _uiState.value.attachments.map { it.id }.toSet()
             removedAttachmentIds.addAll(draft.removedIds.intersect(storedIds))
             fuelCalculator.restoreEditOrder(draft.editOrder)
-            _uiState.update { draft.applyTo(it, recovered) }
+            _uiState.update { draft.applyTo(it, recovered).copy(pickerPending = true) }
             reevaluateWarnings()
             onOdometerFocusLost()
         } finally {
@@ -1160,7 +1190,7 @@ class FuelEntryViewModel(
         viewModelScope.launch {
 
             val entry = fuelRepository.getEntryById(entryId) ?: run {
-                finishPicker()
+                abandonPickerDraft()
                 _uiState.update { it.copy(restoringPickerDraft = false, chronologyError = "This entry no longer exists.") }
                 return@launch
             }

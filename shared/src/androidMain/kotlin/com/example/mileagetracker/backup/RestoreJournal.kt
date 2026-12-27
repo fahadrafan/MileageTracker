@@ -95,13 +95,14 @@ class RestoreJournal(
     /** Moves a permanently corrupted journal aside so forensic evidence is preserved. */
     fun quarantineCorruptedJournal(timestampMillis: Long = System.currentTimeMillis()): Boolean {
         if (!journalFile.exists()) return true
-        val quarantined = File(baseDir, "restore_journal.corrupt_$timestampMillis.json")
+        val prefix = "restore_journal.corrupt_$timestampMillis"
+        var quarantined = File(baseDir, "$prefix.json")
+        if (quarantined.exists()) {
+            quarantined = File(baseDir, "${prefix}_${java.util.UUID.randomUUID()}.json")
+        }
         return try {
-            Files.move(
-                journalFile.toPath(),
-                quarantined.toPath(),
-                StandardCopyOption.REPLACE_EXISTING
-            )
+            // Never replace an earlier copy, even if the destination appeared after the check.
+            Files.move(journalFile.toPath(), quarantined.toPath())
             !journalFile.exists()
         } catch (_: Throwable) {
             false

@@ -8,6 +8,7 @@ import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.ui.settings.RestorePreview
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -21,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -104,6 +106,46 @@ class BackupArchiveAttachmentsTest {
         } finally {
             service.discardInspection(inspection)
         }
+    }
+
+    @Test
+    fun previewCanBeDiscardedOrClaimedExactlyOnce() {
+        val service = createService()
+        val data = sampleData(listOf(putStoredAttachment("photo", byteArrayOf(1, 2, 3))))
+        val archive = service.createArchive(backupJson.encodeToString(BackupData.serializer(), data), true, true)
+        fun preview() = RestorePreview(
+            PreparedBackupRestore(data), isArchive = true, imagesExcluded = false,
+            inspection = service.inspectArchive(archive.bytes)
+        )
+        val cancelled = preview()
+        val confirmed = preview()
+        val discarded = checkNotNull(cancelled.discardIfPending())
+        service.discardInspection(discarded)
+        assertFalse(File(checkNotNull(discarded.stagedAttachmentsDir)).exists())
+        assertEquals(null, cancelled.discardIfPending())
+        assertFailsWith<IllegalStateException> { cancelled.claim() }
+
+        confirmed.claim()
+        assertEquals(null, confirmed.discardIfPending())
+        assertFailsWith<IllegalStateException> { confirmed.claim() }
+        val active = checkNotNull(confirmed.inspection)
+        assertTrue(File(checkNotNull(active.stagedAttachmentsDir), "photo.jpg").isFile)
+        service.discardInspection(active)
+    }
+
+    @Test
+    fun recoverySweepProtectsOpenInspectionsAndLiveFiles() {
+        val orphan = store.createRestoreSessionDir()
+        val preview = store.createInspectionDir()
+        val live = File(store.attachmentsDir, "saved.jpg").apply { writeText("live") }
+        store.cleanupRestoreStagingSessions()
+        assertFalse(orphan.exists())
+        assertTrue(preview.isDirectory)
+        store.releaseInspection(preview)
+        store.cleanupRestoreStagingSessions()
+        assertFalse(preview.exists())
+        store.discardRestoreSession(store.attachmentsDir)
+        assertTrue(live.isFile)
     }
 
     @Test
@@ -264,6 +306,11 @@ class BackupArchiveAttachmentsTest {
         assertTrue(journal.quarantineCorruptedJournal(999L))
         assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
         assertTrue(File(tempDir, "restore_journal.corrupt_999.json").isFile)
+        File(tempDir, "restore_journal.json").writeText("{second error")
+        assertTrue(journal.quarantineCorruptedJournal(999L))
+        val copies = tempDir.listFiles()!!.filter { it.name.startsWith("restore_journal.corrupt_999") }
+        assertEquals(2, copies.size)
+        assertEquals(setOf("{not valid json", "{second error"), copies.map { it.readText() }.toSet())
     }
 
     @Test

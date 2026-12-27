@@ -7,6 +7,7 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,15 +41,42 @@ class AndroidRestoreCoordinator(
         stagedAttachmentsDir: String?,
         legacySourceDistance: DistanceUnit?,
         legacySourceFuel: FuelUnit?
-    ) = withContext(Dispatchers.IO) {
-        if (!operationMutex.tryLock()) {
-            throw RestoreFailedError(IllegalStateException("Another restore or recovery operation is already running."))
+    ) {
+        val incoming = stagedAttachmentsDir?.let(::File)
+        val locked = operationMutex.tryLock()
+        var handedOff = false
+        try {
+            if (!locked) {
+                throw RestoreFailedError(IllegalStateException("Another restore or recovery operation is already running."))
+            }
+            withContext(Dispatchers.IO) {
+                handedOff = true
+                applyLocked(prepared, incoming, legacySourceDistance, legacySourceFuel)
+            }
+        } finally {
+            if (locked) operationMutex.unlock()
+            // Also covers cancellation before the IO dispatcher ever starts.
+            if (!handedOff && incoming != null) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    attachmentStore.discardRestoreSession(incoming)
+                }
+            }
         }
-        var stagingToCleanup: File? = null
-        var createdEmptyDir: File? = null
+    }
+
+    private suspend fun applyLocked(
+        prepared: PreparedBackupRestore,
+        stagedDir: File?,
+        legacySourceDistance: DistanceUnit?,
+        legacySourceFuel: FuelUnit?
+    ) {
+        var stagingToCleanup = stagedDir
+        var journalOwnsSource = false
         try {
             val existingJournal = restoreJournal.readResult()
             if (existingJournal !is RestoreJournalReadResult.Absent) {
+                journalOwnsSource = existingJournal is RestoreJournalReadResult.Present &&
+                    existingJournal.record.stagedAttachmentsDir == stagedDir?.absolutePath
                 val message = "An unfinished restore must be recovered before starting a new backup or restore."
                 _recoveryState.value = buildRecoveryRequired(existingJournal, message)
                 throw RestoreFailedError(IllegalStateException(message))
@@ -57,14 +85,8 @@ class AndroidRestoreCoordinator(
             _recoveryState.value = RestoreRecoveryState.Restoring
 
             val opId = UUID.randomUUID().toString()
-            val stagedDir = stagedAttachmentsDir?.let { File(it) }
-            val emptyDir = if (stagedDir == null) {
-                attachmentStore.createRestoreSessionDir("empty_$opId").also { createdEmptyDir = it }
-            } else {
-                null
-            }
-            stagingToCleanup = stagedDir
-            val sourceDir = stagedDir ?: checkNotNull(emptyDir)
+            val sourceDir = stagedDir ?: attachmentStore.createRestoreSessionDir("empty_$opId")
+            stagingToCleanup = sourceDir
 
             // Validate incoming files BEFORE touching snapshots or live data.
             val targetData = backupAndRestoreManager.materializeTargetSnapshot(
@@ -107,11 +129,16 @@ class AndroidRestoreCoordinator(
                 )
                 onBeforeJournalWrite?.invoke(RestoreJournalState.PREPARED)
                 restoreJournal.write(journal)
+                journalOwnsSource = true
             } catch (error: Throwable) {
                 // No live DB or file mutation has happened yet; clean up temporary recovery files.
-                runCatching { restoreJournal.clear() }
-                createdEmptyDir?.let { attachmentStore.deleteDirectoryRecursively(it) }
-                _recoveryState.value = RestoreRecoveryState.Ready
+                if (runCatching { restoreJournal.clear() }.getOrDefault(false)) {
+                    _recoveryState.value = RestoreRecoveryState.Ready
+                } else {
+                    // A failed journal write may still have reached disk. Resolve its
+                    // state in finally before deciding whether to release the source.
+                    journalOwnsSource = true
+                }
                 if (error is CancellationException) throw error
                 if (error is BackupError) throw error
                 throw RestoreFailedError(error)
@@ -157,7 +184,7 @@ class AndroidRestoreCoordinator(
                         if (cleared) {
                             commitSucceeded = true
                             _recoveryState.value = RestoreRecoveryState.Ready
-                            return@withContext
+                            return
                         }
                         _recoveryState.value = RestoreRecoveryState.RecoveryRequired(
                             message = "Restore completed, but finalizing the recovery journal failed. Please retry recovery."
@@ -196,10 +223,6 @@ class AndroidRestoreCoordinator(
                     // Best-effort post-commit housekeeping must never fail or roll back a committed restore.
                     runCatching { quarantineOrphansAfterConsistency(targetData) }
                 }
-                if (_recoveryState.value == RestoreRecoveryState.Ready) {
-                    stagingToCleanup?.let { attachmentStore.deleteDirectoryRecursively(it) }
-                    createdEmptyDir?.let { attachmentStore.deleteDirectoryRecursively(it) }
-                }
             }
         } finally {
             // Invariant: never leave the application stuck in Restoring on any exit path.
@@ -213,7 +236,14 @@ class AndroidRestoreCoordinator(
                     )
                 }
             }
-            operationMutex.unlock()
+            stagingToCleanup?.let { dir ->
+                if (!journalOwnsSource || _recoveryState.value == RestoreRecoveryState.Ready) {
+                    runCatching { attachmentStore.discardRestoreSession(dir) }
+                } else {
+                    // Recovery owns this session until the journal is resolved.
+                    attachmentStore.releaseInspection(dir)
+                }
+            }
         }
     }
 
@@ -240,7 +270,7 @@ class AndroidRestoreCoordinator(
                     val recovered = runCatching { reconcileRecord(record) }.getOrDefault(false)
                     if (recovered) {
                         if (restoreJournal.clear()) {
-                            record.stagedAttachmentsDir?.let { attachmentStore.deleteDirectoryRecursively(File(it)) }
+                            record.stagedAttachmentsDir?.let { attachmentStore.discardRestoreSession(File(it)) }
                             _recoveryState.value = RestoreRecoveryState.Ready
                         } else {
                             _recoveryState.value = RestoreRecoveryState.RecoveryRequired(
@@ -277,6 +307,8 @@ class AndroidRestoreCoordinator(
                 rollbackToPreviousSafely(snapshot, backupDir)
             }.getOrDefault(false)
             if (ok && restoreJournal.quarantineCorruptedJournal(clock()) && restoreJournal.clear()) {
+                // A permanently damaged journal cannot reliably identify its original session.
+                runCatching { attachmentStore.cleanupRestoreStagingSessions() }
                 _recoveryState.value = RestoreRecoveryState.Ready
             } else {
                 _recoveryState.value = RestoreRecoveryState.RecoveryRequired(

@@ -24,6 +24,7 @@ import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.formatLocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
@@ -50,8 +51,11 @@ class RestorePreview internal constructor(
     val defaultLegacyDistanceUnit get() = prepared.defaultLegacyDistanceUnit
     val defaultLegacyFuelUnit get() = prepared.defaultLegacyFuelUnit
 
-    // Consume this confirmation exactly once, even if two taps arrive together.
+    // Confirmation and abandonment compete for the same single ownership transfer.
     private val consumed = MutableStateFlow(false)
+
+    internal fun discardIfPending(): BackupArchiveInspection? =
+        if (consumed.compareAndSet(false, true)) inspection else null
 
     internal fun claim(): PreparedBackupRestore {
         check(consumed.compareAndSet(false, true)) { "This backup was already confirmed." }
@@ -219,38 +223,43 @@ class SettingsViewModel(
         )
     }
 
-    internal suspend fun prepareRestore(document: ImportDocument): RestorePreview =
-        withContext(Dispatchers.Default) {
-            val manager = requireNotNull(backupAndRestoreManager)
-            val existingImages = manager.countExistingAttachments()
-            when (val input = document.read(backupArchiveService)) {
-                null -> error("The selected file could not be opened. Please choose another backup file.")
-                is BackupInput.Archive -> {
-                    val prepared = try {
-                        manager.prepareRestore(input.inspection.data)
-                    } catch (error: Throwable) {
-                        backupArchiveService?.discardInspection(input.inspection)
-                        throw error
+    internal suspend fun prepareRestore(document: ImportDocument): RestorePreview {
+        var inspection: BackupArchiveInspection? = null
+        try {
+            return withContext(Dispatchers.Default) {
+                val manager = requireNotNull(backupAndRestoreManager)
+                val existingImages = manager.countExistingAttachments()
+                // Keep the inspection reachable if the screen disappears as IO returns.
+                val input = withContext(NonCancellable) {
+                    document.read(backupArchiveService).also {
+                        inspection = (it as? BackupInput.Archive)?.inspection
                     }
-                    RestorePreview(
-                        prepared = prepared,
+                }
+                when (input) {
+                    null -> error("The selected file could not be opened. Please choose another backup file.")
+                    is BackupInput.Archive -> RestorePreview(
+                        prepared = manager.prepareRestore(input.inspection.data),
                         isArchive = true,
                         imagesExcluded = input.inspection.manifest.imageStatus == BackupImageStatus.EXCLUDED,
                         existingLocalImageCount = existingImages,
                         inspection = input.inspection
                     )
+                    is BackupInput.Legacy -> RestorePreview(
+                        prepared = manager.prepareRestore(input.json, allowAttachments = false),
+                        isArchive = false,
+                        imagesExcluded = false,
+                        existingLocalImageCount = existingImages
+                    )
                 }
-                is BackupInput.Legacy -> RestorePreview(
-                    prepared = manager.prepareRestore(input.json, allowAttachments = false),
-                    isArchive = false,
-                    imagesExcluded = false,
-                    existingLocalImageCount = existingImages
-                )
             }
+        } catch (error: Throwable) {
+            inspection?.let { backupArchiveService?.discardInspection(it) }
+            throw error
         }
+    }
 
     fun discardPreview(preview: RestorePreview) {
-        preview.inspection?.let { backupArchiveService?.discardInspection(it) }
+        preview.discardIfPending()?.let { backupArchiveService?.discardInspection(it) }
     }
 
     suspend fun prepareRestore(bytes: ByteArray): RestorePreview = prepareRestore(
@@ -272,7 +281,7 @@ class SettingsViewModel(
         preview: RestorePreview,
         legacySourceDistance: DistanceUnit? = null,
         legacySourceFuel: FuelUnit? = null
-    ) = withContext(Dispatchers.Default) {
+    ) {
         if (preview.requiresLegacyUnitConfirmation) {
             require(
                 legacySourceDistance != null &&
@@ -292,11 +301,17 @@ class SettingsViewModel(
                 legacySourceFuel = legacySourceFuel
             )
         } else {
-            requireNotNull(backupAndRestoreManager).applyRestore(
-                prepared,
-                legacySourceDistance = legacySourceDistance,
-                legacySourceFuel = legacySourceFuel
-            )
+            try {
+                withContext(Dispatchers.Default) {
+                    requireNotNull(backupAndRestoreManager).applyRestore(
+                        prepared,
+                        legacySourceDistance = legacySourceDistance,
+                        legacySourceFuel = legacySourceFuel
+                    )
+                }
+            } finally {
+                preview.inspection?.let { backupArchiveService?.discardInspection(it) }
+            }
         }
     }
 }

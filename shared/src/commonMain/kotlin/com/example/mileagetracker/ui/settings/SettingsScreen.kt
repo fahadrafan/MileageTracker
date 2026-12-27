@@ -27,6 +27,7 @@ import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.formatDecimal
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,9 @@ fun SettingsScreen(
     val supportsArchive = viewModel.supportsBackupArchive
 
     var restorePreview by remember { mutableStateOf<RestorePreview?>(null) }
+    DisposableEffect(viewModel) {
+        onDispose { restorePreview?.let(viewModel::discardPreview) }
+    }
     var confirmRestoreWithoutImages by remember { mutableStateOf(false) }
     var fileOperationInProgress by remember { mutableStateOf(false) }
     var exportedFile by remember { mutableStateOf<ExportedFile?>(null) }
@@ -93,7 +97,9 @@ fun SettingsScreen(
     ) {
         if (fileOperationInProgress) return
         fileOperationInProgress = true
-        scope.launch {
+        // Claim before leaving the dialog, even when the Activity is about to stop.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            restorePreview = null
             try {
                 viewModel.restorePreparedBackup(preview, legacyDistance, legacyFuel)
                 importResult = ImportResult(
@@ -109,6 +115,8 @@ fun SettingsScreen(
                         ?: "Restore failed. Your existing data was not changed."
                 )
             } finally {
+                // Only a failure before claim can still own a pending preview here.
+                viewModel.discardPreview(preview)
                 fileOperationInProgress = false
             }
         }
@@ -753,7 +761,6 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             confirmRestoreWithoutImages = false
-                            restorePreview = null
                             applyPreparedBackup(
                                 preview,
                                 legacyDistance = legacyDistance.takeIf { preview.requiresLegacyUnitConfirmation },
@@ -851,7 +858,6 @@ fun SettingsScreen(
                             if (preview.requiresImageLossWarning) {
                                 confirmRestoreWithoutImages = true
                             } else {
-                                restorePreview = null
                                 confirmRestoreWithoutImages = false
                                 applyPreparedBackup(
                                     preview,

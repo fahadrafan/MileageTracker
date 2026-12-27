@@ -23,6 +23,8 @@ interface RestoreCoordinator {
     val recoveryState: StateFlow<RestoreRecoveryState>
         get() = MutableStateFlow(RestoreRecoveryState.Ready)
 
+    /** Takes ownership of a fresh inspection directory, including on failure or cancellation.
+     * Callers must not reuse or delete the directory after handing it off. */
     suspend fun applyRestore(
         prepared: PreparedBackupRestore,
         stagedAttachmentsDir: String?,

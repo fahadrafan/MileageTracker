@@ -98,7 +98,7 @@ actual fun rememberAttachmentPicker(
     DisposableEffect(appContext, onRegisterCameraFileCleaner) {
         val capturesDir = File(appContext.cacheDir, "camera_captures")
         onRegisterCameraFileCleaner { fileName ->
-            if (fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains("..")) {
+            if (captureName.matches(fileName)) {
                 File(capturesDir, fileName).delete()
             }
         }

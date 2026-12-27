@@ -304,7 +304,27 @@ class AndroidAttachmentStore(
         trashDir.listFiles()?.forEach { it.delete() }
     }
 
-    /** Creates a fresh isolated directory under `restoreStagingDir` for an archive inspection. */
+    // A corrupt journal may have lost the session path. Protect previews created in this
+    // process while sweeping abandoned sessions after successful snapshot recovery.
+    private val openInspections = mutableSetOf<File>()
+
+    @Synchronized
+    internal fun createInspectionDir(): File =
+        createRestoreSessionDir().also { openInspections.add(it.absoluteFile) }
+
+    @Synchronized
+    internal fun releaseInspection(dir: File) {
+        openInspections.remove(dir.absoluteFile)
+    }
+
+    internal fun discardRestoreSession(dir: File) {
+        if (dir.absoluteFile.parentFile != restoreStagingDir.absoluteFile ||
+            dir.name == "." || dir.name == ".." || Files.isSymbolicLink(dir.toPath())
+        ) return
+        releaseInspection(dir)
+        deleteDirectoryRecursively(dir)
+    }
+
     fun createRestoreSessionDir(sessionId: String = UUID.randomUUID().toString()): File {
         ensureDirs()
         val dir = File(restoreStagingDir, sessionId)
@@ -516,8 +536,10 @@ class AndroidAttachmentStore(
         }
     }
 
+    @Synchronized
     fun cleanupRestoreStagingSessions() {
-        restoreStagingDir.listFiles()?.forEach { deleteDirectoryRecursively(it) }
+        restoreStagingDir.listFiles()?.filterNot { it.absoluteFile in openInspections }
+            ?.forEach { discardRestoreSession(it) }
     }
 
     private fun computeInSampleSize(width: Int, height: Int, maxEdge: Int): Int {
