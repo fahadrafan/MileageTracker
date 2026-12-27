@@ -5,6 +5,10 @@ import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.Currency
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mileagetracker.ui.components.AttachmentDeletionWarning
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +80,7 @@ fun HomeScreen(
         Currency
     ) -> Unit,
 
+    observeAttachmentCounts: (Long) -> Flow<Map<Long, Int>>,
     onDeleteVehicle: (Long) -> Unit,
     vehicleValidationError: String?,
     onClearVehicleValidationError: () -> Unit,
@@ -87,9 +92,7 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    var showDeleteDialog by remember {
-        mutableStateOf(false)
-    }
+    var vehicleToDelete by remember { mutableStateOf<Long?>(null) }
 
     var editingVehicleId by remember {
         mutableStateOf<Long?>(null)
@@ -224,30 +227,30 @@ fun HomeScreen(
         )
     }
 
-    if (showDeleteDialog) {
+    vehicleToDelete?.let { id ->
+        val counts by remember(id) { observeAttachmentCounts(id) }
+            .collectAsStateWithLifecycle(initialValue = null)
         AlertDialog(
-            onDismissRequest = {
-                showDeleteDialog = false
-            },
+            onDismissRequest = { vehicleToDelete = null },
             title = { Text("Delete Vehicle") },
-            text = { Text("Are you sure you want to delete this vehicle?") },
+            text = {
+                Column {
+                    Text("Are you sure you want to delete this vehicle?")
+                    AttachmentDeletionWarning(counts?.values?.sum(), "vehicle")
+                }
+            },
             confirmButton = {
                 TextButton(
+                    enabled = counts != null,
                     onClick = {
-                        editingVehicleId?.let { onDeleteVehicle(it) }
-                        editingVehicleId = null
-                        isEditMode = false
-                        showDeleteDialog = false
+                        onDeleteVehicle(id)
+                        vehicleToDelete = null
                     }
                 ) { Text("Delete") }
             },
 
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteDialog = false
-                    }
-                ) { Text("Cancel") }
+                TextButton(onClick = { vehicleToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -399,11 +402,7 @@ fun HomeScreen(
                             showDialog = true
                         },
 
-                        onDelete = {
-
-                            editingVehicleId = vehicle.id
-                            showDeleteDialog = true
-                        }
+                        onDelete = { vehicleToDelete = vehicle.id }
                     )
                 }
             }

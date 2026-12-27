@@ -76,7 +76,7 @@ class FuelEntryViewModel(
     private var originalEditFuelQuantityText: String? = null
     private var isEditMode = false
     private var hasUserToggledAdditionalInputs = false
-    private var removedAttachmentIds = mutableListOf<String>()
+    private val removedAttachmentIds = mutableSetOf<String>()
     private var saveCommitted = false
     private var isCleared = false
     var pendingCameraFileName: String? = null
@@ -640,6 +640,18 @@ class FuelEntryViewModel(
                     )
                     return@launch
                 }
+                if (removedAttachmentIds.isNotEmpty() && FuelEntryWarningKind.REMOVE_IMAGES !in confirmedWarnings) {
+                    val count = removedAttachmentIds.size
+                    val images = if (count == 1) "1 saved image" else "$count saved images"
+                    _uiState.update {
+                        it.copy(saveWarning = FuelEntryWarning(
+                            kind = FuelEntryWarningKind.REMOVE_IMAGES,
+                            title = if (count == 1) "Remove attached image?" else "Remove attached images?",
+                            message = "Updating this entry will permanently delete $images from Fuel Garage. This cannot be undone."
+                        ))
+                    }
+                    return@launch
+                }
                 val gapBeforeEntry = if (state.hasRefuellingGap) {
                     RefuellingGap(
                         id = existingAssociatedGapId ?: 0L,
@@ -1052,9 +1064,11 @@ class FuelEntryViewModel(
     }
 
     fun removeAttachment(item: AttachmentItemUi) {
+        val state = _uiState.value
+        if (state.isSaving || state.saveSuccessful || state.saveWarning != null || item !in state.attachments) return
         if (item.isStaged) {
             attachmentStore?.discardStaged(item.fileName)
-        } else if (item.id !in removedAttachmentIds) {
+        } else {
             removedAttachmentIds.add(item.id)
         }
         _uiState.update { state ->

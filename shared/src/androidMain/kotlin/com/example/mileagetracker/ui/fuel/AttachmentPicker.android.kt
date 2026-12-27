@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -337,12 +343,7 @@ actual fun AttachmentPreviewDialog(
                 ) {
                     val loaded = bitmap
                     if (loaded != null) {
-                        Image(
-                            bitmap = loaded,
-                            contentDescription = title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        ZoomableReceipt(loaded, title)
                     } else {
                         Text(
                             text = "Unable to load image preview.",
@@ -353,6 +354,33 @@ actual fun AttachmentPreviewDialog(
             }
         }
     }
+}
+
+@Composable
+private fun ZoomableReceipt(bitmap: ImageBitmap, title: String) {
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var transform by remember(bitmap, viewport) { mutableStateOf(ReceiptTransform()) }
+    val imageSize = IntSize(bitmap.width, bitmap.height)
+    Image(
+        bitmap = bitmap,
+        contentDescription = title,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { viewport = it }
+            .pointerInput(bitmap, viewport) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    transform = transform.applyGesture(viewport, imageSize, centroid, pan, zoom)
+                }
+            }
+            .graphicsLayer {
+                scaleX = transform.scale
+                scaleY = transform.scale
+                translationX = transform.offset.x
+                translationY = transform.offset.y
+            }
+    )
 }
 
 @Composable

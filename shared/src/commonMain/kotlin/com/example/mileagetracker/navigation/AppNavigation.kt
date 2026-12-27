@@ -308,6 +308,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                         currency = currency
                     )
                 },
+                observeAttachmentCounts = viewModel::observeAttachmentCounts,
                 onDeleteVehicle = { vehicleId ->
                     viewModel.deleteVehicle(vehicleId)
                 },

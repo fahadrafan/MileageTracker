@@ -27,6 +27,7 @@ data class UpiHandoffOutcome(
 
 enum class FuelEntryWarningKind {
     REMOVE_GAP,
+    REMOVE_IMAGES,
     UNUSUAL_VALUES,
     RETROSPECTIVE_INSERT,
     MILEAGE_ANOMALY

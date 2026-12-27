@@ -8,6 +8,8 @@ import androidx.room.Update
 import com.example.mileagetracker.data.entity.FuelEntry
 import kotlinx.coroutines.flow.Flow
 
+data class EntryAttachmentCount(val fuelEntryId: Long, val imageCount: Int)
+
 @Dao
 interface FuelEntryDao {
 
@@ -56,6 +58,15 @@ interface FuelEntryDao {
     suspend fun getEntriesForVehicleList(
         vehicleId: Long
     ): List<FuelEntry>
+
+    @Query("""
+        SELECT a.fuelEntryId, COUNT(*) AS imageCount
+        FROM fuel_entry_attachments AS a
+        INNER JOIN fuel_entries AS e ON e.id = a.fuelEntryId
+        WHERE e.vehicleId = :vehicleId
+        GROUP BY a.fuelEntryId
+    """)
+    fun observeAttachmentCounts(vehicleId: Long): Flow<List<EntryAttachmentCount>>
 
     @Query("DELETE FROM fuel_entries WHERE id = :id")
     suspend fun deleteEntry(id: Long)

@@ -40,7 +40,13 @@ import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.repository.toEntity
+import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
+import com.example.mileagetracker.ui.fuel.FuelEntryWarningKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -121,6 +127,90 @@ class AttachmentFlowTest {
                     assertEquals(0, db.fuelEntryAttachmentDao().countAll())
                     assertTrue(db.pendingFileDeletionDao().getAll().isEmpty())
                     staged5.forEach { assertFalse(store.exists(it.fileName)) }
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun updateConfirmsOnlySavedRemovalsAndKeepsReplacementsOnCancel() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_attachment_update").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val app = AppContainer(db, attachmentStore = store)
+                    val vehicleId = db.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR).toEntity())
+                    val otherId = db.vehicleDao().insert(Vehicle(name = "Bike", type = VehicleType.BIKE).toEntity())
+                    val saved = List(2) { store.stageFromBytes(testJpegBytes()) }
+                    val id = app.refuellingGapMutationService.saveFuelEntry(
+                        entry = FuelEntry(
+                            vehicleId = vehicleId, dateMillis = 1_700_000_000_000L, odometerKm = 1000.0,
+                            amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = false
+                        ),
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = saved)
+                    )
+                    val counts = app.fuelRepository.observeAttachmentCounts(vehicleId)
+                    assertEquals(mapOf(id to 2), counts.first())
+                    assertTrue(app.fuelRepository.observeAttachmentCounts(otherId).first().isEmpty())
+
+                    suspend fun editor(): FuelEntryViewModel {
+                        val model = FuelEntryViewModel(
+                            app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
+                            app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao, attachmentStore = store
+                        )
+                        withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
+                        withTimeout(5000) { model.uiState.first { it.attachments.size == 2 } }
+                        return model
+                    }
+
+                    val first = editor()
+                    val disposable = store.stageFromBytes(testJpegBytes())
+                    withContext(Dispatchers.Main) {
+                        first.onAttachmentStaged(disposable)
+                        first.removeAttachment(first.uiState.value.attachments.last())
+                        first.saveFuel(vehicleId)
+                    }
+                    withTimeout(5000) { first.uiState.first { it.saveSuccessful } }
+                    assertEquals(mapOf(id to 2), counts.first())
+
+                    val model = editor()
+                    val replacement = store.stageFromBytes(testJpegBytes(Color.RED))
+                    withContext(Dispatchers.Main) {
+                        model.uiState.value.attachments.forEach(model::removeAttachment)
+                        model.onAttachmentStaged(replacement)
+                        model.updateOdometer("1100")
+                        model.saveFuel(vehicleId)
+                    }
+                    suspend fun warning() = withTimeout(5000) {
+                        checkNotNull(model.uiState.first { it.saveWarning != null }.saveWarning)
+                    }
+                    val original = warning()
+                    assertEquals(FuelEntryWarningKind.REMOVE_IMAGES, original.kind)
+                    assertTrue(original.message.contains("2 saved images"))
+                    withContext(Dispatchers.Main) { model.dismissSoftWarningDialog() }
+                    assertEquals(1000.0, app.fuelRepository.getEntryById(id)?.odometerKm)
+                    assertEquals(mapOf(id to 2), counts.first())
+                    saved.forEach { assertTrue(store.exists(it.fileName)) }
+                    assertEquals(replacement, model.uiState.value.attachments.single().staged)
+                    assertEquals("1100", model.uiState.value.odometer)
+
+                    withContext(Dispatchers.Main) { model.saveFuel(vehicleId) }
+                    val current = warning()
+                    withContext(Dispatchers.Main) {
+                        model.confirmSoftWarningSave(vehicleId, original)
+                        assertTrue(model.uiState.value.saveWarning === current)
+                        model.confirmSoftWarningSave(vehicleId, current)
+                    }
+                    withTimeout(5000) { model.uiState.first { it.saveSuccessful } }
+                    assertEquals(1100.0, app.fuelRepository.getEntryById(id)?.odometerKm)
+                    assertEquals(mapOf(id to 1), counts.first())
+                    saved.forEach { assertFalse(store.exists(it.fileName)) }
+                    assertTrue(store.exists(replacement.fileName))
+                    app.refuellingGapMutationService.deleteFuelEntry(id)
+                    assertTrue(counts.first().isEmpty())
                 }
             }
         } finally {

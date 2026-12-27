@@ -22,6 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import com.example.mileagetracker.ui.components.AttachmentDeletionWarning
+import com.example.mileagetracker.ui.components.AttachmentIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,7 +112,13 @@ fun DashboardScreen(
     }
 
 
-    var showDeleteDialog by remember {
+    val attachmentCounts = uiState.selectedVehicle?.id?.let { id ->
+        key(id) {
+            remember(viewModel, id) { viewModel.observeAttachmentCounts(id) }
+                .collectAsStateWithLifecycle(initialValue = null).value
+        }
+    }
+    var showDeleteDialog by remember(uiState.selectedVehicle?.id) {
         mutableStateOf(false)
     }
 
@@ -222,11 +231,13 @@ fun DashboardScreen(
                     Text("• Vehicle")
                     Text("• Fuel history")
                     Text("• Mileage statistics")
+                    AttachmentDeletionWarning(attachmentCounts?.values?.sum(), "vehicle")
                 }
             },
 
             confirmButton = {
                 TextButton(
+                    enabled = attachmentCounts != null,
                     onClick = {
                         showDeleteDialog = false
                         vehicle?.let { viewModel.deleteVehicle(it.id) }
@@ -815,9 +826,10 @@ fun DashboardScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Box(
+                                    Column(
                                         modifier = Modifier.width(32.dp),
-                                        contentAlignment = Alignment.Center
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         if (entry.fullTank) {
                                             val key = DashboardTooltipKey.FullTank(entry.id)
@@ -829,6 +841,7 @@ fun DashboardScreen(
                                                 onDismiss = { tooltip = tooltip.dismiss(key) }
                                             )
                                         }
+                                        AttachmentIndicator(attachmentCounts?.get(entry.id) ?: 0)
                                     }
                                     Text(
                                         text = formatFuel(

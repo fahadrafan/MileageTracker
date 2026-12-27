@@ -55,6 +55,8 @@ class HistoryViewModel(
                 initialValue = emptyList()
             )
 
+    val attachmentCounts = repository.observeAttachmentCounts(vehicleId)
+
     val gaps: StateFlow<List<RefuellingGap>> =
         (refuellingGapRepository?.observeForVehicle(vehicleId) ?: flowOf(emptyList()))
             .stateIn(

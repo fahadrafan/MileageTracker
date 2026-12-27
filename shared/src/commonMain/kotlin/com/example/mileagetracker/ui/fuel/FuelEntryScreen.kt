@@ -120,7 +120,8 @@ fun FuelEntryScreen(
     }
 
     uiState.saveWarning?.let { warning ->
-        val removal = warning.kind == FuelEntryWarningKind.REMOVE_GAP
+        val removingImages = warning.kind == FuelEntryWarningKind.REMOVE_IMAGES
+        val removal = removingImages || warning.kind == FuelEntryWarningKind.REMOVE_GAP
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissSoftWarningDialog()
@@ -131,7 +132,10 @@ fun FuelEntryScreen(
             },
 
             text = {
-                Text(warning.message)
+                Text(
+                    warning.message,
+                    color = if (removingImages) MaterialTheme.colorScheme.error else Color.Unspecified
+                )
             },
 
             confirmButton = {
@@ -510,7 +514,7 @@ fun FuelEntryScreen(
                         pendingCount = uiState.pendingAttachmentCount,
                         errorMessage = uiState.attachmentError,
                         attachmentStore = attachmentStore,
-                        canAddMore = attachmentPicker.isSupported &&
+                        canAddMore = attachmentPicker.isSupported && !uiState.isSaving &&
                             !uiState.isProcessingAttachments &&
                             uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
                         onCameraClick = attachmentPicker::launchCamera,
