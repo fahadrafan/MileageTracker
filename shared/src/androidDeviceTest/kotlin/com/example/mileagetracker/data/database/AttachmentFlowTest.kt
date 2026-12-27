@@ -222,6 +222,59 @@ class AttachmentFlowTest {
     }
 
     @Test
+    fun standaloneJsonRestoresDataWithoutReceiptsWhileZipPreservesThem() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_json_receipts").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            val archive = AndroidBackupArchiveService(
+                appVersion = "1.0", platform = "Android", attachmentStore = store
+            )
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val app = AppContainer(db, backupArchiveService = archive, attachmentStore = store)
+                    val manager = app.backupAndRestoreManager
+                    val settings = SettingsViewModel(
+                        app.preferencesRepository, manager, archive,
+                        restoreCoordinator = AndroidRestoreCoordinator(manager, store, RestoreJournal(tempDir))
+                    )
+                    val vehicleId = app.vehicleRepository.addVehicle(
+                        Vehicle(name = "Car", type = VehicleType.CAR, currency = Currency.INR)
+                    )
+                    val receipt = store.stageFromBytes(testJpegBytes())
+                    app.refuellingGapMutationService.saveFuelEntry(
+                        entry = FuelEntry(
+                            vehicleId = vehicleId, dateMillis = 1_700_000_000_000L,
+                            odometerKm = 500.0, amountPaid = 500.0, fuelPrice = 100.0,
+                            fuelQuantity = 5.0, fullTank = true
+                        ),
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(receipt))
+                    )
+                    val original = manager.exportSnapshotData()
+                    assertEquals(receipt.id, original.attachments.single().id)
+                    val json = settings.exportBackupJson()
+                    val dataOnly = original.copy(attachments = emptyList())
+                    assertEquals(dataOnly, backupJson.decodeFromString(BackupData.serializer(), json))
+                    assertTrue(store.exists(receipt.fileName))
+                    val zip = settings.exportBackupArchive()
+
+                    val preview = settings.prepareRestore(json.encodeToByteArray())
+                    assertEquals(0, preview.incomingImageCount)
+                    assertTrue(preview.requiresImageLossWarning)
+                    settings.restorePreparedBackup(preview)
+                    assertEquals(dataOnly, manager.exportSnapshotData())
+                    assertFalse(store.exists(receipt.fileName))
+
+                    settings.restorePreparedBackup(settings.prepareRestore(zip.bytes))
+                    assertEquals(original, manager.exportSnapshotData())
+                    assertTrue(store.exists(receipt.fileName))
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullArchiveRoundTripAndRestoreRecoveryPreserveImages() = runBlocking {
         val tempDir = Files.createTempDirectory("fg_att_restore").toFile()
         try {

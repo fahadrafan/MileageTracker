@@ -188,7 +188,7 @@ class SettingsViewModel(
     }
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.Default) {
-        requireNotNull(backupAndRestoreManager).exportJson()
+        requireNotNull(backupAndRestoreManager).exportJson(includeImages = false)
     }
 
     suspend fun exportBackupCsv(): String = withContext(Dispatchers.Default) {
