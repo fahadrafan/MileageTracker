@@ -54,6 +54,8 @@ data class FuelEntryUiState(
     val hasRefuellingGap: Boolean = false,
     val gapReason: RefuellingGapReason? = null,
     val gapNotes: String = "",
+    val attachments: List<AttachmentItemUi> = emptyList(),
+    val attachmentError: String? = null,
     val saveSuccessful: Boolean = false,
     val isSaving: Boolean = false,
     val showUpiConfirmation: Boolean = false,

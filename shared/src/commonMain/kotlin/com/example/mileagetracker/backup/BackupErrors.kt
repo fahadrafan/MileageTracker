@@ -63,6 +63,12 @@ class BackupArchiveTooLargeError(
     "This backup cannot be created: $detail"
 )
 
+class BackupArchiveTooLargeWithImagesError(
+    detail: String
+) : BackupError(
+    "This backup exceeds the supported size limit with images included: $detail"
+)
+
 class BackupArchiveUnavailableError : BackupError(
     "ZIP backup is not available on this version of Fuel Garage."
 )

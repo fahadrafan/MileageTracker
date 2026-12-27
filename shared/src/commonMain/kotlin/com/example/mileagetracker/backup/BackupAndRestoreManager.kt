@@ -4,9 +4,13 @@ import androidx.room.deferredTransaction
 import androidx.room.immediateTransaction
 import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
+import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.repository.toDomain
+import com.example.mileagetracker.data.repository.toEntity
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
@@ -26,21 +30,30 @@ class BackupAndRestoreManager(
     private val fuelRepository: FuelRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val refuellingGapRepository: RefuellingGapRepository? = null,
-    private val json: Json = backupJson
+    private val json: Json = backupJson,
+    private val attachmentDao: FuelEntryAttachmentDao? = null
 ) {
-    suspend fun exportJson(): String {
+    suspend fun countExistingAttachments(): Int = attachmentDao?.countAll() ?: 0
+
+    suspend fun exportJson(includeImages: Boolean = true): String {
         preferencesRepository.initialize()
         val data = database.useReaderConnection { reader ->
             reader.deferredTransaction {
                 val vehicles = vehicleRepository.getAllVehiclesList()
                 if (vehicles.isEmpty()) throw EmptyBackupDataError()
 
+                val attachments = if (includeImages) {
+                    attachmentDao?.getAll().orEmpty().map { it.toDomain().toBackup() }
+                } else {
+                    emptyList()
+                }
                 BackupData(
                     version = BackupVersion.CURRENT,
                     vehicles = vehicles.map { it.toBackup() },
                     fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
                     settings = preferencesRepository.readInitializedSettings().toBackup(),
-                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() }
+                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() },
+                    attachments = attachments
                 )
             }
         }
@@ -193,15 +206,20 @@ class BackupAndRestoreManager(
                 entity
             }
         }
+        val attachments = backup.attachments.map { it.toDomain().toEntity() }
         try {
             database.useWriterConnection<Unit> { writer ->
                 writer.immediateTransaction {
+                    attachmentDao?.deleteAll()
                     refuellingGapRepository?.deleteAll()
                     fuelRepository.deleteAllEntries()
                     vehicleRepository.deleteAllVehicles()
                     vehicleRepository.addVehicles(vehicles)
                     fuelRepository.addFuelEntries(entries)
                     refuellingGapRepository?.insertAll(gaps)
+                    if (attachments.isNotEmpty()) {
+                        attachmentDao?.insertAll(attachments)
+                    }
                     preferencesRepository.restoreSettings(settings)
                 }
             }
@@ -311,6 +329,41 @@ class BackupAndRestoreManager(
                 throw InvalidBackupFileError()
             }
         }
+
+        val limits = BackupArchiveLimits()
+        val attachmentIds = mutableSetOf<String>()
+        val attachmentFiles = mutableSetOf<String>()
+        val countsByEntry = mutableMapOf<Long, Int>()
+        for (attachment in backup.attachments) {
+            if (!AttachmentPolicy.isValidId(attachment.id) || !attachmentIds.add(attachment.id)) {
+                throw InvalidBackupFileError()
+            }
+            if (!AttachmentPolicy.isSafeFileName(attachment.fileName) || !attachmentFiles.add(attachment.fileName)) {
+                throw InvalidBackupFileError()
+            }
+            val expectedExt = AttachmentPolicy.extensionForMediaType(attachment.mediaType)
+                ?: throw InvalidBackupFileError()
+            if (!attachment.fileName.endsWith(".$expectedExt", ignoreCase = true)) {
+                throw InvalidBackupFileError()
+            }
+            if (attachment.fuelEntryId !in entryIds) {
+                throw InvalidBackupFileError()
+            }
+            val nextCount = (countsByEntry[attachment.fuelEntryId] ?: 0) + 1
+            if (nextCount > limits.maxAttachmentsPerEntry) {
+                throw InvalidBackupFileError()
+            }
+            countsByEntry[attachment.fuelEntryId] = nextCount
+            if (attachment.byteLength <= 0L || attachment.byteLength > limits.maxAttachmentBytes) {
+                throw InvalidBackupFileError()
+            }
+            if (attachment.sha256.length != 64 || !attachment.sha256.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) {
+                throw InvalidBackupFileError()
+            }
+            if (attachment.sortOrder < 0) {
+                throw InvalidBackupFileError()
+            }
+        }
     }
 
     private fun Double.isFiniteNonNegative(): Boolean = isFinite() && this >= 0.0
@@ -341,6 +394,7 @@ class PreparedBackupRestore internal constructor(
     val vehicleCount: Int get() = data.vehicles.size
     val entryCount: Int get() = data.fuelEntries.size
     val gapCount: Int get() = data.refuellingGaps.size
+    val attachmentCount: Int get() = data.attachments.size
     val isLegacyVersion: Boolean get() = data.version < BackupVersion.CURRENT
     val hasAmbiguousGallons: Boolean get() = isLegacyVersion && data.settings.fuelUnit == FuelUnit.GALLONS
     val requiresLegacyUnitConfirmation: Boolean

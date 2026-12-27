@@ -7,8 +7,14 @@ import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.data.repository.AttachmentSaveChanges
+import com.example.mileagetracker.domain.attachment.AttachmentException
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
+import com.example.mileagetracker.domain.attachment.AttachmentStore
+import com.example.mileagetracker.domain.attachment.StagedAttachment
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
@@ -56,7 +62,9 @@ class FuelEntryViewModel(
     private val gapMutationService: RefuellingGapMutationService,
     private val refuellingGapRepository: RefuellingGapRepository? = null,
     private val upiHandoffDao: UpiHandoffDao? = null,
-    private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null
+    private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
+    private val attachmentDao: FuelEntryAttachmentDao? = null,
+    val attachmentStore: AttachmentStore? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FuelEntryUiState())
@@ -68,6 +76,8 @@ class FuelEntryViewModel(
     private var originalEditFuelQuantityText: String? = null
     private var isEditMode = false
     private var hasUserToggledAdditionalInputs = false
+    private var removedAttachmentIds = mutableListOf<String>()
+    private var saveCommitted = false
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
     private var acknowledgeJob: Job? = null
@@ -631,6 +641,10 @@ class FuelEntryViewModel(
                     null
                 }
 
+                val attachmentChanges = AttachmentSaveChanges(
+                    stagedAdditions = state.attachments.mapNotNull { it.staged },
+                    removedIds = removedAttachmentIds.toList()
+                )
                 val upiSaveResult = try {
                     if (awaitingUpiConfirmation) {
                         gapMutationService.validateFuelEntry(
@@ -652,7 +666,8 @@ class FuelEntryViewModel(
                             selection = selection,
                             allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
                             removeAssociatedGap = removingGap,
-                            expectedCurrency = Currency.INR
+                            expectedCurrency = Currency.INR,
+                            attachmentChanges = attachmentChanges
                         )
                     } else {
                         gapMutationService.saveFuelEntry(
@@ -661,7 +676,8 @@ class FuelEntryViewModel(
                             selection = selection,
                             allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
                             removeAssociatedGap = removingGap,
-                            expectedCurrency = state.currency
+                            expectedCurrency = state.currency,
+                            attachmentChanges = attachmentChanges
                         )
                         null
                     }
@@ -708,15 +724,21 @@ class FuelEntryViewModel(
                 } catch (required: GapPlacementRequired) {
                     _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
                     return@launch
+                } catch (attachmentError: AttachmentException) {
+                    resetPendingUpiIntent()
+                    _uiState.value = _uiState.value.copy(attachmentError = attachmentError.message)
+                    return@launch
                 }
 
                 if (upiSaveResult == null) {
+                    saveCommitted = true
                     vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
                     confirmedWarnings = emptySet()
                     _uiState.value = _uiState.value.copy(saveSuccessful = true)
                     return@launch
                 }
 
+                saveCommitted = true
                 savedUpiEntryId = upiSaveResult.entryId
                 if (!upiSaveResult.isDuplicate) {
                     vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
@@ -948,6 +970,66 @@ class FuelEntryViewModel(
         }
     }
 
+    fun onAttachmentStaged(staged: StagedAttachment) {
+        val current = _uiState.value.attachments
+        if (current.size >= AttachmentPolicy.MAX_PER_ENTRY) {
+            attachmentStore?.discardStaged(staged.fileName)
+            _uiState.update {
+                it.copy(
+                    attachmentError = "You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry."
+                )
+            }
+            return
+        }
+        val item = AttachmentItemUi(
+            id = staged.id,
+            fileName = staged.fileName,
+            byteLength = staged.byteLength,
+            originalByteLength = staged.originalByteLength,
+            isStaged = true,
+            staged = staged
+        )
+        _uiState.update {
+            it.copy(
+                attachments = it.attachments + item,
+                attachmentError = null
+            )
+        }
+    }
+
+    fun onAttachmentError(message: String) {
+        _uiState.update { it.copy(attachmentError = message) }
+    }
+
+    fun clearAttachmentError() {
+        _uiState.update { it.copy(attachmentError = null) }
+    }
+
+    fun removeAttachment(item: AttachmentItemUi) {
+        if (item.isStaged) {
+            attachmentStore?.discardStaged(item.fileName)
+        } else if (item.id !in removedAttachmentIds) {
+            removedAttachmentIds.add(item.id)
+        }
+        _uiState.update { state ->
+            state.copy(
+                attachments = state.attachments.filterNot { it.id == item.id },
+                attachmentError = null
+            )
+        }
+    }
+
+    fun discardUnsavedAttachments() {
+        if (saveCommitted) return
+        val stagedFiles = _uiState.value.attachments.filter { it.isStaged }.map { it.fileName }
+        stagedFiles.forEach { attachmentStore?.discardStaged(it) }
+    }
+
+    override fun onCleared() {
+        discardUnsavedAttachments()
+        super.onCleared()
+    }
+
     fun loadEntryForEdit(entryId: Long) {
         viewModelScope.launch {
 
@@ -955,10 +1037,21 @@ class FuelEntryViewModel(
             val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             val attachedGap = refuellingGapRepository?.getForVehicle(entry.vehicleId)
                 ?.firstOrNull { it.associatedFuelEntryId == entry.id }
+            val existingAttachments = attachmentDao?.getForEntry(entry.id).orEmpty().map {
+                AttachmentItemUi(
+                    id = it.id,
+                    fileName = it.fileName,
+                    byteLength = it.byteLength,
+                    originalByteLength = null,
+                    isStaged = false,
+                    staged = null
+                )
+            }
             isEditMode = true
             editingEntryId = entry.id
             existingAssociatedGapId = attachedGap?.id
             originalEditEntry = entry
+            removedAttachmentIds.clear()
             activeCurrency = vehicle?.currency ?: Currency.INR
             val displayedOdometer = formatDecimal(
                 UnitConverter.odometerToDisplay(entry.odometerKm, distanceUnit),
@@ -991,10 +1084,11 @@ class FuelEntryViewModel(
                     hasRefuellingGap = attachedGap != null,
                     gapReason = attachedGap?.reason,
                     gapNotes = attachedGap?.notes.orEmpty(),
+                    attachments = existingAttachments,
                     isAdditionalInputsExpanded = if (hasUserToggledAdditionalInputs) {
                         _uiState.value.isAdditionalInputsExpanded
                     } else {
-                        attachedGap != null
+                        attachedGap != null || existingAttachments.isNotEmpty()
                     }
                 )
             reevaluateWarnings()

@@ -2,11 +2,21 @@ package com.example.mileagetracker.ui.fuel
 
 import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.data.preferences.AppSettings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
@@ -20,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
 import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
@@ -62,6 +73,35 @@ fun FuelEntryScreen(
         hasLauncher = paymentAppLauncher != null,
         featureEnabled = settings.upiAppLaunchEnabled
     )
+
+    val attachmentStore = viewModel.attachmentStore
+    val attachmentPicker = rememberAttachmentPicker(
+        attachmentStore = attachmentStore,
+        onAttachmentStaged = viewModel::onAttachmentStaged,
+        onError = viewModel::onAttachmentError
+    )
+    var previewingAttachment by remember { mutableStateOf<AttachmentItemUi?>(null) }
+
+    previewingAttachment?.let { item ->
+        val path = if (item.isStaged) {
+            attachmentStore?.stagedPath(item.fileName)
+        } else {
+            attachmentStore?.storedPath(item.fileName)
+        }
+        if (path != null) {
+            val sizeText = formatAttachmentSizeSubtitle(item)
+            AttachmentPreviewDialog(
+                filePath = path,
+                title = "Receipt image",
+                subtitle = sizeText,
+                onDismiss = { previewingAttachment = null },
+                onRemove = {
+                    viewModel.removeAttachment(item)
+                    previewingAttachment = null
+                }
+            )
+        }
+    }
 
     LaunchedEffect(settings.upiAppLaunchEnabled) {
         viewModel.upiAppLaunchEnabled = settings.upiAppLaunchEnabled
@@ -455,7 +495,8 @@ fun FuelEntryScreen(
                 onToggle = viewModel::toggleAdditionalInputs,
                 hasPopulatedData = uiState.hasRefuellingGap ||
                     uiState.gapReason != null ||
-                    uiState.gapNotes.isNotBlank()
+                    uiState.gapNotes.isNotBlank() ||
+                    uiState.attachments.isNotEmpty()
             ) {
                 Row(
                     modifier = Modifier
@@ -520,6 +561,24 @@ fun FuelEntryScreen(
                         label = { Text("Notes (optional)") },
                         singleLine = false,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (attachmentPicker.isSupported || uiState.attachments.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
+                    ReceiptAttachmentsSection(
+                        attachments = uiState.attachments,
+                        errorMessage = uiState.attachmentError,
+                        attachmentStore = attachmentStore,
+                        canAddMore = attachmentPicker.isSupported &&
+                            uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
+                        onCameraClick = attachmentPicker::launchCamera,
+                        onGalleryClick = {
+                            val remaining = AttachmentPolicy.MAX_PER_ENTRY - uiState.attachments.size
+                            attachmentPicker.launchGallery(remaining)
+                        },
+                        onPreviewClick = { previewingAttachment = it },
+                        onRemoveClick = viewModel::removeAttachment
                     )
                 }
             }
@@ -598,4 +657,142 @@ private fun RefuellingGapReason.label(): String = when (this) {
     RefuellingGapReason.VEHICLE_USED_BY_SOMEONE_ELSE -> "Vehicle used by someone else"
     RefuellingGapReason.SERVICING -> "Servicing"
     RefuellingGapReason.OTHER -> "Other"
+}
+
+@Composable
+private fun ReceiptAttachmentsSection(
+    attachments: List<AttachmentItemUi>,
+    errorMessage: String?,
+    attachmentStore: com.example.mileagetracker.domain.attachment.AttachmentStore?,
+    canAddMore: Boolean,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onPreviewClick: (AttachmentItemUi) -> Unit,
+    onRemoveClick: (AttachmentItemUi) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Receipts (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                text = "Attach up to ${AttachmentPolicy.MAX_PER_ENTRY} receipt or odometer images.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+        ) {
+            OutlinedButton(
+                onClick = onCameraClick,
+                enabled = canAddMore,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AddAPhoto,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Camera")
+            }
+            OutlinedButton(
+                onClick = onGalleryClick,
+                enabled = canAddMore,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Gallery")
+            }
+        }
+
+        if (attachments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+            ) {
+                attachments.forEachIndexed { index, item ->
+                    val path = if (item.isStaged) {
+                        attachmentStore?.stagedPath(item.fileName)
+                    } else {
+                        attachmentStore?.storedPath(item.fileName)
+                    }
+                    Box(
+                        modifier = Modifier.size(76.dp)
+                    ) {
+                        if (path != null) {
+                            AttachmentThumbnail(
+                                filePath = path,
+                                contentDescription = "Receipt image ${index + 1}",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPreviewClick(item) }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                                .clickable { onRemoveClick(item) }
+                                .semantics {
+                                    contentDescription = "Remove receipt image ${index + 1}"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+private fun formatAttachmentSizeSubtitle(item: AttachmentItemUi): String {
+    val stored = formatBytes(item.byteLength)
+    val original = item.originalByteLength
+    return if (original != null && original > item.byteLength) {
+        "$stored (optimized from ${formatBytes(original)})"
+    } else {
+        stored
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "${formatDecimal(kb, 0)} KB"
+    val mb = kb / 1024.0
+    return "${formatDecimal(mb, 2)} MiB"
 }

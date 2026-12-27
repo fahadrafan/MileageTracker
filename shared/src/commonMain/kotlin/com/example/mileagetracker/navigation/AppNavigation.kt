@@ -56,6 +56,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(container) {
+        container.restoreCoordinator?.recoverUnfinishedRestore()
+        container.refuellingGapMutationService.flushPendingFileDeletions()
         recoveryController.reconcile()
     }
 
@@ -234,7 +236,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                             container.refuellingGapRepository.getAll().isNotEmpty()
                     },
                     vehicleRepository = container.vehicleRepository,
-                    supportsUpiAppLaunch = paymentAppLauncher != null
+                    supportsUpiAppLaunch = paymentAppLauncher != null,
+                    restoreCoordinator = container.restoreCoordinator
                 )
             }
 
@@ -303,7 +306,9 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapMutationService,
                     container.refuellingGapRepository,
                     container.upiHandoffDao,
-                    container.activeUpiOperationIds
+                    container.activeUpiOperationIds,
+                    container.fuelEntryAttachmentDao,
+                    container.attachmentStore
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
@@ -332,7 +337,9 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.fuelRepository,
                     container.vehicleRepository,
                     container.refuellingGapMutationService,
-                    container.refuellingGapRepository
+                    container.refuellingGapRepository,
+                    attachmentDao = container.fuelEntryAttachmentDao,
+                    attachmentStore = container.attachmentStore
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit

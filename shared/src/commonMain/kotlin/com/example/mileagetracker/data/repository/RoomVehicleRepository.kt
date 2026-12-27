@@ -2,19 +2,27 @@ package com.example.mileagetracker.data.repository
 
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
+import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.FuelEntryDao
+import com.example.mileagetracker.data.dao.PendingFileDeletionDao
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.data.entity.PendingFileDeletion
+import com.example.mileagetracker.domain.attachment.AttachmentStore
 import com.example.mileagetracker.domain.repository.VehicleCurrencyLockedException
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.utils.currentTimeMillis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class RoomVehicleRepository(
     private val vehicleDao: VehicleDao,
     private val fuelEntryDao: FuelEntryDao? = null,
-    private val database: FuelGarageDatabase? = null
+    private val database: FuelGarageDatabase? = null,
+    private val attachmentDao: FuelEntryAttachmentDao? = null,
+    private val pendingDeletionDao: PendingFileDeletionDao? = null,
+    private val attachmentStore: AttachmentStore? = null
 ) : VehicleRepository {
 
     override fun getVehicles(): Flow<List<Vehicle>> {
@@ -39,11 +47,53 @@ class RoomVehicleRepository(
     override suspend fun deleteVehicle(
         vehicleId: Long
     ) {
-        vehicleDao.deleteVehicle(vehicleId)
+        val db = database
+        val attDao = attachmentDao
+        val delDao = pendingDeletionDao
+        if (db != null && attDao != null && delDao != null) {
+            db.useWriterConnection { writer ->
+                writer.immediateTransaction {
+                    val files = attDao.getFileNamesForVehicle(vehicleId)
+                    if (files.isNotEmpty()) {
+                        val now = currentTimeMillis()
+                        delDao.insertAll(files.map { PendingFileDeletion(it, now) })
+                    }
+                    vehicleDao.deleteVehicle(vehicleId)
+                }
+            }
+            flushPendingDeletions()
+        } else {
+            vehicleDao.deleteVehicle(vehicleId)
+        }
     }
 
     override suspend fun deleteAllVehicles() {
-        vehicleDao.deleteAllVehicles()
+        val db = database
+        val attDao = attachmentDao
+        val delDao = pendingDeletionDao
+        if (db != null && attDao != null && delDao != null) {
+            db.useWriterConnection { writer ->
+                writer.immediateTransaction {
+                    val files = attDao.getAll().map { it.fileName }
+                    if (files.isNotEmpty()) {
+                        val now = currentTimeMillis()
+                        delDao.insertAll(files.map { PendingFileDeletion(it, now) })
+                    }
+                    vehicleDao.deleteAllVehicles()
+                }
+            }
+            flushPendingDeletions()
+        } else {
+            vehicleDao.deleteAllVehicles()
+        }
+    }
+
+    private suspend fun flushPendingDeletions() {
+        val store = attachmentStore ?: return
+        val delDao = pendingDeletionDao ?: return
+        val pending = delDao.getAll()
+        val deleted = pending.filter { store.deleteStored(it.fileName) }.map { it.fileName }
+        if (deleted.isNotEmpty()) delDao.deleteAll(deleted)
     }
 
     override suspend fun getVehicleById(id: Long): Vehicle? {
