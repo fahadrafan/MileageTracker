@@ -795,10 +795,10 @@ fun DashboardScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Column(
-                                        modifier = Modifier.width(32.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    // Keep each indicator aligned across fills, including rows with only one.
+                                    Box(
+                                        modifier = Modifier.width(24.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         if (entry.fullTank) {
                                             val key = DashboardTooltipKey.FullTank(entry.id)
@@ -810,6 +810,11 @@ fun DashboardScreen(
                                                 onDismiss = { tooltip = tooltip.dismiss(key) }
                                             )
                                         }
+                                    }
+                                    Box(
+                                        modifier = Modifier.width(20.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         AttachmentIndicator(attachmentCounts?.get(entry.id) ?: 0)
                                     }
                                     Text(
