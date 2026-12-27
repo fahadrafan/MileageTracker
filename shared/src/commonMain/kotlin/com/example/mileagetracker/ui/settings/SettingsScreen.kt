@@ -22,6 +22,7 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
+import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.formatDecimal
 import kotlinx.coroutines.CancellationException
@@ -50,6 +51,15 @@ fun SettingsScreen(
     val mileageUnit by viewModel.mileageUnit.collectAsStateWithLifecycle()
 
     val currency by viewModel.currency.collectAsStateWithLifecycle()
+
+    val loadedCurrency by viewModel.loadedCurrency.collectAsStateWithLifecycle()
+
+    val upiAppLaunchEnabled by viewModel.upiAppLaunchEnabled.collectAsStateWithLifecycle()
+
+    val hasInrVehicle by viewModel.hasInrVehicle.collectAsStateWithLifecycle()
+
+    val showUpiSetting = viewModel.supportsUpiAppLaunch &&
+        (loadedCurrency == Currency.INR || hasInrVehicle)
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -274,6 +284,38 @@ fun SettingsScreen(
                                 showCurrencyDialog = true
                             }
                         )
+
+                        if (showUpiSetting) {
+                            HorizontalDivider()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.setUpiAppLaunchEnabled(!upiAppLaunchEnabled)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Save and Open UPI App",
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Show a shortcut on Add Fuel to open a UPI app after saving for INR vehicles.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                FGSwitch(
+                                    checked = upiAppLaunchEnabled,
+                                    onCheckedChange = viewModel::setUpiAppLaunchEnabled
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -1,10 +1,17 @@
 package com.example.mileagetracker.navigation
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -18,6 +25,8 @@ import com.example.mileagetracker.ui.dashboard.DashboardScreen
 import com.example.mileagetracker.ui.dashboard.DashboardViewModel
 import com.example.mileagetracker.ui.fuel.FuelEntryScreen
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
+import com.example.mileagetracker.ui.fuel.UpiAppPickerDialog
+import com.example.mileagetracker.ui.fuel.rememberPaymentAppLauncher
 import com.example.mileagetracker.ui.history.HistoryScreen
 import com.example.mileagetracker.ui.history.HistoryViewModel
 import com.example.mileagetracker.ui.home.HomeScreen
@@ -25,6 +34,7 @@ import com.example.mileagetracker.ui.settings.SettingsScreen
 import com.example.mileagetracker.ui.settings.SettingsViewModel
 import com.example.mileagetracker.ui.vehicle.VehicleDeletionErrorDialog
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable private data object Home
@@ -38,6 +48,102 @@ import kotlinx.serialization.Serializable
 internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>) {
 
     val navController = rememberNavController()
+    val paymentAppLauncher = container.paymentAppLauncher ?: rememberPaymentAppLauncher()
+    val activeUpiOperationIds by container.activeUpiOperationIds.collectAsStateWithLifecycle()
+    val recoveryController = container.upiRecoveryController
+    val recoveryState by recoveryController.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(container) {
+        recoveryController.reconcile()
+    }
+
+    DisposableEffect(lifecycleOwner, container) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { recoveryController.reconcile() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    recoveryState.pendingOperation?.takeIf { it.operationId !in activeUpiOperationIds }?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Entry saved; payment app was not opened") },
+            text = {
+                Text(
+                    "Your fuel entry is already saved, but the UPI payment app was not opened. " +
+                        "Fuel Garage only opens an external UPI app; it cannot confirm, track, or guarantee payment."
+                )
+            },
+            confirmButton = {
+                if (paymentAppLauncher != null) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                recoveryController.openPending(pending, paymentAppLauncher)
+                            }
+                        }
+                    ) {
+                        Text("Open UPI App")
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            scope.launch { recoveryController.dismissPending(pending) }
+                        }
+                    ) {
+                        Text("OK")
+                    }
+                }
+            },
+            dismissButton = if (paymentAppLauncher != null) {
+                {
+                    TextButton(
+                        onClick = {
+                            scope.launch { recoveryController.dismissPending(pending) }
+                        }
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            } else {
+                null
+            }
+        )
+    }
+
+    recoveryState.appPicker?.let { (pending, apps) ->
+        UpiAppPickerDialog(
+            apps = apps,
+            onSelectApp = { app ->
+                if (paymentAppLauncher != null) {
+                    scope.launch {
+                        recoveryController.selectApp(pending, app, paymentAppLauncher)
+                    }
+                }
+            },
+            onSkip = {
+                scope.launch { recoveryController.skipPicker(pending) }
+            }
+        )
+    }
+
+    recoveryState.message?.let { (title, message) ->
+        AlertDialog(
+            onDismissRequest = recoveryController::dismissMessage,
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = recoveryController::dismissMessage) {
+                    Text("OK")
+                }
+            }
+        )
+    }
 
     NavHost(
         navController = navController,
@@ -126,7 +232,9 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     hasRecordedMeasurements = {
                         container.fuelRepository.getAllEntriesList().isNotEmpty() ||
                             container.refuellingGapRepository.getAll().isNotEmpty()
-                    }
+                    },
+                    vehicleRepository = container.vehicleRepository,
+                    supportsUpiAppLaunch = paymentAppLauncher != null
                 )
             }
 
@@ -193,11 +301,14 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.fuelRepository,
                     container.vehicleRepository,
                     container.refuellingGapMutationService,
-                    container.refuellingGapRepository
+                    container.refuellingGapRepository,
+                    container.upiHandoffDao,
+                    container.activeUpiOperationIds
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
                     mileageUnit = settings.value.mileageUnit
+                    upiAppLaunchEnabled = settings.value.upiAppLaunchEnabled
                     loadVehicleDefaults(vehicleId, initialOdometer)
                 }
             }
@@ -206,6 +317,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 viewModel = viewModel,
                 vehicleId = vehicleId,
                 isEditMode = false,
+                paymentAppLauncher = paymentAppLauncher,
                 onBack = {
                     navController.popBackStack()
                 }

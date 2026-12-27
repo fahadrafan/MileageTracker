@@ -67,7 +67,8 @@ data class BackupSettings(
     val distanceUnit: DistanceUnit,
     val fuelUnit: FuelUnit,
     val currency: Currency,
-    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC
+    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC,
+    val upiAppLaunchEnabled: Boolean = false
 )
 
 fun Vehicle.toBackup() = BackupVehicle(
@@ -113,6 +114,10 @@ fun BackupRefuellingGap.toEntity() = RefuellingGap(
     notes = notes
 )
 
-fun AppSettings.toBackup() = BackupSettings(themeMode, distanceUnit, fuelUnit, currency, mileageUnit)
+fun AppSettings.toBackup() = BackupSettings(
+    themeMode, distanceUnit, fuelUnit, currency, mileageUnit, upiAppLaunchEnabled
+)
 
-fun BackupSettings.toAppSettings() = AppSettings(themeMode, distanceUnit, fuelUnit, currency, mileageUnit)
+fun BackupSettings.toAppSettings() = AppSettings(
+    themeMode, distanceUnit, fuelUnit, currency, mileageUnit, upiAppLaunchEnabled
+)

@@ -59,6 +59,33 @@ internal val databaseMigrations = arrayOf<Migration>(
                 "UPDATE app_settings SET fuel_unit = 'US_GALLONS' WHERE fuel_unit = 'GALLONS'"
             )
         }
+    },
+    object : Migration(6, 7) {
+        override fun migrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                """
+                CREATE TABLE upi_handoff_operations (
+                    operationId TEXT NOT NULL PRIMARY KEY,
+                    vehicleId INTEGER NOT NULL,
+                    fuelEntryId INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    createdAtMillis INTEGER NOT NULL,
+                    errorMessage TEXT,
+                    FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(fuelEntryId) REFERENCES fuel_entries(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            connection.execSQL(
+                "CREATE INDEX index_upi_handoff_operations_vehicleId ON upi_handoff_operations(vehicleId)"
+            )
+            connection.execSQL(
+                "CREATE INDEX index_upi_handoff_operations_fuelEntryId ON upi_handoff_operations(fuelEntryId)"
+            )
+            connection.execSQL(
+                "ALTER TABLE app_settings ADD COLUMN upi_app_launch_enabled INTEGER NOT NULL DEFAULT 0"
+            )
+        }
     }
 )
 

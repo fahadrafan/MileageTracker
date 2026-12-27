@@ -17,11 +17,14 @@ import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
 import com.example.mileagetracker.data.preferences.model.ThemeMode
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.formatLocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,7 +55,9 @@ class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
     private val backupAndRestoreManager: BackupAndRestoreManager? = null,
     private val backupArchiveService: BackupArchiveService? = null,
-    private val hasRecordedMeasurements: suspend () -> Boolean = { false }
+    private val hasRecordedMeasurements: suspend () -> Boolean = { false },
+    vehicleRepository: VehicleRepository? = null,
+    val supportsUpiAppLaunch: Boolean = false
 ) : ViewModel() {
 
     val supportsBackupArchive: Boolean
@@ -97,6 +102,38 @@ class SettingsViewModel(
                 started = SharingStarted.WhileSubscribed(5000),
                 initialValue = Currency.INR
             )
+
+    val loadedCurrency =
+        preferencesRepository.currency
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = null
+            )
+
+    val upiAppLaunchEnabled =
+        preferencesRepository.upiAppLaunchEnabled
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
+            )
+
+    val hasInrVehicle =
+        (vehicleRepository?.getVehicles()
+            ?.map { vehicles -> vehicles.any { it.currency == Currency.INR } }
+            ?: flowOf(false))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
+            )
+
+    fun setUpiAppLaunchEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setUpiAppLaunchEnabled(enabled)
+        }
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {

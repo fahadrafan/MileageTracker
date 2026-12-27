@@ -7,9 +7,11 @@ import androidx.room.RoomDatabaseConstructor
 import androidx.room.TypeConverters
 import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.RefuellingGapDao
+import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.entity.FuelEntry
 import com.example.mileagetracker.data.entity.RefuellingGap
+import com.example.mileagetracker.data.entity.UpiHandoffOperation
 import com.example.mileagetracker.data.entity.Vehicle
 import com.example.mileagetracker.data.preferences.SettingsDao
 import com.example.mileagetracker.data.preferences.StoredSettings
@@ -20,9 +22,10 @@ import com.example.mileagetracker.data.preferences.StoredSettings
         Vehicle::class,
         FuelEntry::class,
         RefuellingGap::class,
+        UpiHandoffOperation::class,
         StoredSettings::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(
@@ -32,6 +35,7 @@ abstract class FuelGarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelEntryDao(): FuelEntryDao
     abstract fun refuellingGapDao(): RefuellingGapDao
+    abstract fun upiHandoffDao(): UpiHandoffDao
     internal abstract fun settingsDao(): SettingsDao
 }
 

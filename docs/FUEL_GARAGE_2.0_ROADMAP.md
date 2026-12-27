@@ -33,7 +33,7 @@ The following is the approved order. Feature implementation and release target A
 |---|---|---|
 | 0 | Android baseline readiness | Verify Android build, data safety and regression coverage. |
 | 1 | Local backup and restore enhancements | Manual ZIP export, validation, safe replacement and legacy JSON restore. |
-| 2 | UPI app launch | Separate Save and Pay Using UPI action, INR-only, Android launch behaviour. |
+| 2 | UPI app launch | Separate Save and Open UPI App action, INR-only, Android launch behaviour. |
 | 3 | Attachments and backup integration | Up to five images per fuel entry, camera and gallery, optimized storage, and optional image inclusion in backups. |
 | 4 | OCR scanning | Receipt and odometer extraction with mandatory user review. |
 | 5 | Google Drive backup | Manual upload and restore, weekly scheduling, authorization, upload retries and retention. Design review deferred. |
@@ -175,8 +175,9 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 ### 5.1 Agreed user experience
 
-- Add a distinct **Save and Pay Using UPI** action alongside the existing **Save Without UPI** action.
+- Add a distinct **Save and Open UPI App** action alongside the existing **Save Without UPI** action.
 - UPI option is available only when the selected vehicle's currency is INR.
+- **Opt-in Settings toggle (owner decision, 27 December 2026):** Default **OFF** (`false`), stored in `app_settings` inside the existing `v6 → v7` migration and exported as an optional JSON backup field (defaulting to `false` for older backups). Shown on Android in Settings → **Regional** below **Default Currency** whenever Default Currency is `INR` **or** any existing vehicle uses `INR`. Title: **Save and Open UPI App**. Subtitle: *"Show a shortcut on Add Fuel to open a UPI app after saving for INR vehicles."* When OFF, Add Fuel shows only the normal **Cancel** / **Save** flow. Revisit default ON if/when the in-app QR scanner ([UPI QR Scanner Plan](UPI_QR_SCANNER_PLAN.md)) ships.
 - Before leaving Fuel Garage, show a confirmation that the fuel entry will be saved before opening the UPI payment app selection/launch experience.
 - After confirmation, save the fuel entry using the existing validation and chronology rules, then attempt to launch a compatible UPI payment app.
 - If no compatible app is available or launch fails, keep the saved fuel entry and show a clear message. Never discard the entry because payment launch failed.
@@ -200,14 +201,25 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 ### 5.4 Acceptance criteria
 
-- [ ] Both save actions are visible and clearly differentiated.
-- [ ] UPI action is available only for INR.
-- [ ] Confirmation appears before the UPI handoff.
-- [ ] Fuel entry is persisted before attempting the handoff.
-- [ ] Existing validation and chronology checks still apply.
-- [ ] No compatible app / launch failure leaves the saved entry intact and displays an accurate message.
-- [ ] Returning from or cancelling the payment app does not create a duplicate entry or imply payment success.
-- [ ] Android behaviour is documented and tested.
+- [x] Both save actions are visible and clearly differentiated.
+- [x] UPI action is available only for INR.
+- [x] Confirmation appears before the UPI handoff.
+- [x] Fuel entry is persisted before attempting the handoff.
+- [x] Existing validation and chronology checks still apply.
+- [x] No compatible app / launch failure leaves the saved entry intact and displays an accurate message.
+- [x] Returning from or cancelling the payment app does not create a duplicate entry or imply payment success.
+- [x] Android behaviour is documented and tested.
+
+#### Implementation notes and verification (26 December 2026)
+
+- **Shared contract & eligibility:** `shared/src/commonMain/kotlin/com/example/mileagetracker/domain/payment/PaymentAppLauncher.kt` defines `PaymentAppLauncher`, `UpiApp`, `UpiAppLaunchRequest`, `UpiLaunchResult`, `UpiPaymentEligibility` (Add Fuel only, vehicle currency `INR`, launcher available), and UUID-v4 `generateUpiOperationId()`.
+- **App-home-screen launch (Option 2):** Because NPCI requires a payee VPA (`pa`) in `upi://pay`, real-device testing showed `pa`-less `upi://pay` links failing in GPay (*"Something went wrong"*) and other UPI apps (*"UPI ID is invalid"*). `AndroidPaymentAppLauncher` instead uses `ACTION_VIEW` + `upi://pay` (declared in `<queries>` in `app/src/main/AndroidManifest.xml` with both `scheme="upi"` and `scheme="upi" host="pay"`, plus explicit `<package>` entries for curated UPI apps) only to **discover** installed UPI apps, then launches the selected app's home screen via `getLaunchIntentForPackage(...)`. `UpiAppPickerDialog` shows installed curated apps first (GPay, PhonePe, CRED, Paytm, BHIM, Amazon, WhatsApp) with a **More UPI apps** toggle for remaining UPI/bank apps, a **Skip** button, and real app icons; when one app is installed, it opens directly; when none are installed, it records `LAUNCH_FAILED` and keeps the saved entry. `iosMain` provides a `null` launcher via `rememberPaymentAppLauncher()`.
+- **Future enhancement:** In-app UPI QR scanning with prefilled amount is documented in [UPI QR Scanner Plan](UPI_QR_SCANNER_PLAN.md).
+- **Atomic Room persistence (v6 → v7):** Added local-only `upi_handoff_operations` table (`UpiHandoffOperation`, `UpiHandoffDao`, `Migration(6, 7)`, schema snapshot `shared/schemas/com.example.mileagetracker.data.database.FuelGarageDatabase/7.json`) with cascade delete on `vehicleId` and `fuelEntryId`, excluded from JSON/ZIP/CSV backups. `RefuellingGapMutationService.saveFuelEntryForUpi(...)` inserts the fuel entry and `SAVED_PENDING_LAUNCH` record in one `immediateTransaction` and returns the existing entry without inserting a duplicate when called with the same `operationId`.
+- **Add Fuel & resume reconciliation:** `FuelEntryViewModel` runs all validations and review prompts (inline fields, unusual-value warnings, mileage anomalies, chronology checks, and gap placement via `RefuellingGapMutationService.validateFuelEntry(...)`) **before** showing the **Save and Open UPI App?** disclaimer dialog, without writing until the disclaimer is confirmed. When enabled in Settings, Add Fuel uses a compact **Option B** layout: side-by-side **Save** (outlined) | **Save & UPI ↗** (primary, accessibility label `"Save and Open UPI App"`), plus a compact **Cancel** link below. It disables save/cancel actions while saving, clears pending UPI state when any warning/anomaly/gap/disclaimer dialog is cancelled, keeps `operationId` active while the in-app picker is open so returning does not trigger a duplicate recovery dialog, avoids storing an Activity reference in ViewModel, and keeps the user on a neutral post-save outcome dialog. `AppNavigation` reconciles leftover `SAVED_PENDING_LAUNCH` operations on launch/resume with **Open UPI App** / **Dismiss** without auto-launching or re-saving.
+- **Automated verification (211 passed, 0 failed):** `:shared:testAndroidHostTest` (121), `:app:testDebugUnitTest` (1), `:shared:connectedAndroidDeviceTest` (67 on `CPH2585` Android 16 and 67 on `Medium_Phone_API_37.0`), `:app:connectedDebugAndroidTest` (22 on clean `Medium_Phone_API_37.0`). `:app:assembleDebug` and `:app:installDebug` succeeded.
+- **Owner-reported physical-device QA (27 December 2026, `CPH2585`, Android 16):** TC01–TC12 all passed (default OFF setting, Option A visibility, compact Option B layout and gating, validation/warning order before disclaimer, disclaimer cancellation, curated picker + **More UPI apps**, clean home-screen launches for GPay/PhonePe/CRED, skip flow, double-tap & app-switch while picker open, backup/restore preserving toggle, process-death/resume check, and dark-theme/readability).
+- **Follow-up fix included during QA:** Updated `FuelEntryViewModel.validateInputs()` to also reject non-positive (`<= 0`) `amountPaid`, `fuelPrice`, and `fuelQuantity` for regular **Save** / **Update** (matching **Save & UPI ↗**).
 
 ## 6. Workstream 3 — Receipt and image attachments
 
@@ -580,7 +592,7 @@ Keep the requested local-time filename form `fuel_garage_backup_yyyyMMddHHmm.zip
 
 ### 14.8 UPI handoff idempotency and user messaging
 
-- Generate a unique pending-save operation ID when the user confirms **Save and Pay Using UPI**.
+- Generate a unique pending-save operation ID when the user confirms **Save and Open UPI App**.
 - Persist the fuel entry and the operation's completed-save state before launching the external app. The launch request must reference that operation ID.
 - Disable repeated launch/save actions while the operation is in progress. On app resume, reconcile the pending operation and never insert a second entry for the same operation ID.
 - If the process dies after save but before launch, retain the saved entry and show a recoverable "Entry saved; payment app was not opened" state. Do not automatically launch payment on restart without a fresh user action.
