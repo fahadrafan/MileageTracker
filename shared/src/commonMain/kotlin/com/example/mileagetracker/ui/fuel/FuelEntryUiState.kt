@@ -27,6 +27,7 @@ data class UpiHandoffOutcome(
 
 enum class FuelEntryWarningKind {
     REMOVE_GAP,
+    REMOVE_IMAGES,
     UNUSUAL_VALUES,
     RETROSPECTIVE_INSERT,
     MILEAGE_ANOMALY
@@ -54,6 +55,11 @@ data class FuelEntryUiState(
     val hasRefuellingGap: Boolean = false,
     val gapReason: RefuellingGapReason? = null,
     val gapNotes: String = "",
+    val attachments: List<AttachmentItemUi> = emptyList(),
+    val restoringPickerDraft: Boolean = false,
+    val pickerPending: Boolean = false,
+    val pendingAttachmentCount: Int = 0,
+    val attachmentError: String? = null,
     val saveSuccessful: Boolean = false,
     val isSaving: Boolean = false,
     val showUpiConfirmation: Boolean = false,
@@ -74,4 +80,6 @@ data class FuelEntryUiState(
     val saveWarning: FuelEntryWarning? = null,
     val anomalyReview: MileageAnomalyReview? = null,
     val gapPlacementReview: GapPlacementReview? = null
-)
+) {
+    val isProcessingAttachments: Boolean get() = pendingAttachmentCount > 0
+}

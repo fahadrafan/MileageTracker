@@ -10,6 +10,8 @@ internal interface SettingsFiles {
     suspend fun export(name: String, mimeType: String, content: String): ExportDocument?
     suspend fun exportBytes(name: String, mimeType: String, content: ByteArray): ExportDocument? =
         throw BackupArchiveUnavailableError()
+    suspend fun exportFile(name: String, mimeType: String, sourcePath: String): ExportDocument? =
+        throw BackupArchiveUnavailableError()
 }
 
 internal sealed interface BackupInput {

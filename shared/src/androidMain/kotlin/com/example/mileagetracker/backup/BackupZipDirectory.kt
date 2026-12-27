@@ -1,5 +1,6 @@
 package com.example.mileagetracker.backup
 
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
@@ -31,15 +32,19 @@ internal class BackupZipDirectory(
 
         var cursor = directory
         val seen = mutableSetOf<String>()
+        var totalAttachmentBytes = 0L
         val entries = List(count) {
             val header = block(cursor, 46)
             if (header.getInt(0) != 0x02014b50 || header.u16(34) != 0) invalid()
             val nameLength = header.u16(28)
             val name = block(cursor + 46, nameLength).array().decodeToString()
-            if (name.startsWith("attachments/")) {
-                throw UnsupportedBackupArchiveContentError("it contains unsupported image attachments.")
+            val isAttachment = name.startsWith("attachments/")
+            if (isAttachment) {
+                val fileName = name.removePrefix("attachments/")
+                if (!AttachmentPolicy.isSafeFileName(fileName)) invalid()
+            } else if (name != BACKUP_ARCHIVE_PAYLOAD_NAME && name != BACKUP_ARCHIVE_MANIFEST_NAME) {
+                invalid()
             }
-            if (name != BACKUP_ARCHIVE_PAYLOAD_NAME && name != BACKUP_ARCHIVE_MANIFEST_NAME) invalid()
             if (!seen.add(name)) invalid()
             val attributes = header.getInt(38)
             val kind = (attributes ushr 16) and 0xf000
@@ -56,11 +61,25 @@ internal class BackupZipDirectory(
             cursor += 46 + nameLength + extra + header.u16(32)
             if (cursor > stop) invalid()
             val size = header.u32(24)
-            val limit = if (name == BACKUP_ARCHIVE_PAYLOAD_NAME) limits.maxPayloadBytes else limits.maxManifestBytes
+            val limit = when {
+                name == BACKUP_ARCHIVE_PAYLOAD_NAME -> limits.maxPayloadBytes
+                name == BACKUP_ARCHIVE_MANIFEST_NAME -> limits.maxManifestBytes
+                else -> limits.maxAttachmentBytes
+            }
             if (size > limit || size > Int.MAX_VALUE) invalid()
+            if (isAttachment) {
+                totalAttachmentBytes += size
+                if (totalAttachmentBytes > limits.maxTotalAttachmentsBytes) {
+                    throw InvalidBackupArchiveError("the ZIP attachments exceed the supported size limit.")
+                }
+            }
             Entry(name, header.u32(42), flags, method, header.u32(16), header.u32(20), size)
         }.sortedBy { it.offset }
-        if (cursor != stop || entries.size != 2 || entries.first().offset != 0L) invalid()
+        if (cursor != stop ||
+            BACKUP_ARCHIVE_PAYLOAD_NAME !in seen ||
+            BACKUP_ARCHIVE_MANIFEST_NAME !in seen ||
+            entries.first().offset != 0L
+        ) invalid()
         entries.forEachIndexed { index, entry ->
             checkLocal(entry, entries.getOrNull(index + 1)?.offset ?: directory)
         }

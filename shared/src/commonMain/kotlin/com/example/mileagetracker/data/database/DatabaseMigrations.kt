@@ -86,6 +86,39 @@ internal val databaseMigrations = arrayOf<Migration>(
                 "ALTER TABLE app_settings ADD COLUMN upi_app_launch_enabled INTEGER NOT NULL DEFAULT 0"
             )
         }
+    },
+    object : Migration(7, 8) {
+        override fun migrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                """
+                CREATE TABLE fuel_entry_attachments (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    fuelEntryId INTEGER NOT NULL,
+                    fileName TEXT NOT NULL,
+                    mediaType TEXT NOT NULL,
+                    byteLength INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    createdAtMillis INTEGER NOT NULL,
+                    sortOrder INTEGER NOT NULL,
+                    FOREIGN KEY(fuelEntryId) REFERENCES fuel_entries(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            connection.execSQL(
+                "CREATE INDEX index_fuel_entry_attachments_fuelEntryId ON fuel_entry_attachments(fuelEntryId)"
+            )
+            connection.execSQL(
+                "CREATE UNIQUE INDEX index_fuel_entry_attachments_fileName ON fuel_entry_attachments(fileName)"
+            )
+            connection.execSQL(
+                """
+                CREATE TABLE pending_file_deletions (
+                    fileName TEXT NOT NULL PRIMARY KEY,
+                    createdAtMillis INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
     }
 )
 

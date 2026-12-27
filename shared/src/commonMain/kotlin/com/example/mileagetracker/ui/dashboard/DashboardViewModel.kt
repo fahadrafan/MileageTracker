@@ -95,6 +95,8 @@ class DashboardViewModel(
         }
     }
 
+    fun observeAttachmentCounts(vehicleId: Long) = fuelRepository.observeAttachmentCounts(vehicleId)
+
     fun deleteVehicle(vehicleId: Long) {
         if (vehicleDeletionJob?.isActive == true) return
         _uiState.update { it.copy(vehicleDeletionFailed = false, vehicleDeletionSuccessful = false) }

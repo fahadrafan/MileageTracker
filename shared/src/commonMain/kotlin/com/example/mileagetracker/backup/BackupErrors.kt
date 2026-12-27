@@ -16,6 +16,10 @@ class InvalidBackupFileError(
     cause
 )
 
+class StandaloneJsonWithAttachmentsError : BackupError(
+    "This JSON file references receipt images, which cannot be restored from a standalone JSON file. Please import the complete ZIP backup instead."
+)
+
 class UnsupportedBackupVersionError(
     version: Int
 ) : BackupError(
@@ -61,6 +65,12 @@ class BackupArchiveTooLargeError(
     detail: String
 ) : BackupError(
     "This backup cannot be created: $detail"
+)
+
+class BackupArchiveTooLargeWithImagesError(
+    detail: String
+) : BackupError(
+    "This backup exceeds the supported size limit with images included: $detail"
 )
 
 class BackupArchiveUnavailableError : BackupError(

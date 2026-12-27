@@ -4,13 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.backup.BackupAndRestoreManager
 import com.example.mileagetracker.backup.BackupArchiveExport
+import com.example.mileagetracker.backup.BackupArchiveFileExport
 import com.example.mileagetracker.backup.BackupArchiveFormat
+import com.example.mileagetracker.backup.BackupArchiveInspection
 import com.example.mileagetracker.backup.BackupArchiveLimits
 import com.example.mileagetracker.backup.BackupArchiveService
 import com.example.mileagetracker.backup.BackupFileTooLargeError
 import com.example.mileagetracker.backup.BackupImageStatus
 import com.example.mileagetracker.backup.InvalidBackupFileError
 import com.example.mileagetracker.backup.PreparedBackupRestore
+import com.example.mileagetracker.backup.RestoreCoordinator
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
@@ -21,6 +24,7 @@ import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.ISO_LOCAL_DATE_PATTERN
 import com.example.mileagetracker.utils.formatLocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
@@ -32,18 +36,26 @@ import kotlinx.coroutines.withContext
 class RestorePreview internal constructor(
     private val prepared: PreparedBackupRestore,
     val isArchive: Boolean,
-    val imagesExcluded: Boolean
+    val imagesExcluded: Boolean,
+    val existingLocalImageCount: Int = 0,
+    internal val inspection: BackupArchiveInspection? = null
 ) {
     val vehicleCount get() = prepared.vehicleCount
     val entryCount get() = prepared.entryCount
     val gapCount get() = prepared.gapCount
+    val incomingImageCount get() = prepared.attachmentCount
+    val willLoseExistingImages get() = existingLocalImageCount > 0 && incomingImageCount == 0
+    val requiresImageLossWarning get() = imagesExcluded || willLoseExistingImages
     val requiresLegacyUnitConfirmation get() = prepared.requiresLegacyUnitConfirmation
     val hasAmbiguousGallons get() = prepared.hasAmbiguousGallons
     val defaultLegacyDistanceUnit get() = prepared.defaultLegacyDistanceUnit
     val defaultLegacyFuelUnit get() = prepared.defaultLegacyFuelUnit
 
-    // Consume this confirmation exactly once, even if two taps arrive together.
+    // Confirmation and abandonment compete for the same single ownership transfer.
     private val consumed = MutableStateFlow(false)
+
+    internal fun discardIfPending(): BackupArchiveInspection? =
+        if (consumed.compareAndSet(false, true)) inspection else null
 
     internal fun claim(): PreparedBackupRestore {
         check(consumed.compareAndSet(false, true)) { "This backup was already confirmed." }
@@ -57,7 +69,8 @@ class SettingsViewModel(
     private val backupArchiveService: BackupArchiveService? = null,
     private val hasRecordedMeasurements: suspend () -> Boolean = { false },
     vehicleRepository: VehicleRepository? = null,
-    val supportsUpiAppLaunch: Boolean = false
+    val supportsUpiAppLaunch: Boolean = false,
+    private val restoreCoordinator: RestoreCoordinator? = null
 ) : ViewModel() {
 
     val supportsBackupArchive: Boolean
@@ -175,7 +188,7 @@ class SettingsViewModel(
     }
 
     suspend fun exportBackupJson(): String = withContext(Dispatchers.Default) {
-        requireNotNull(backupAndRestoreManager).exportJson()
+        requireNotNull(backupAndRestoreManager).exportJson(includeImages = false)
     }
 
     suspend fun exportBackupCsv(): String = withContext(Dispatchers.Default) {
@@ -184,29 +197,70 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun exportBackupArchive(): BackupArchiveExport = withContext(Dispatchers.Default) {
+    suspend fun exportBackupArchive(
+        includeImages: Boolean = true
+    ): BackupArchiveExport = withContext(Dispatchers.Default) {
         val manager = requireNotNull(backupAndRestoreManager)
         val archive = requireNotNull(backupArchiveService)
-        archive.createArchive(manager.exportJson())
+        val hasExistingImages = manager.countExistingAttachments() > 0
+        archive.createArchive(
+            payloadJson = manager.exportJson(includeImages = includeImages),
+            includeImages = includeImages,
+            hasExistingImages = hasExistingImages
+        )
     }
 
-    internal suspend fun prepareRestore(document: ImportDocument): RestorePreview =
-        withContext(Dispatchers.Default) {
-            val manager = requireNotNull(backupAndRestoreManager)
-            when (val input = document.read(backupArchiveService)) {
-                null -> error("The selected file could not be opened. Please choose another backup file.")
-                is BackupInput.Archive -> RestorePreview(
-                    manager.prepareRestore(input.inspection.data),
-                    isArchive = true,
-                    imagesExcluded = input.inspection.manifest.imageStatus == BackupImageStatus.EXCLUDED
-                )
-                is BackupInput.Legacy -> RestorePreview(
-                    manager.prepareRestore(input.json),
-                    isArchive = false,
-                    imagesExcluded = false
-                )
+    suspend fun exportBackupArchiveFile(
+        includeImages: Boolean = true
+    ): BackupArchiveFileExport = withContext(Dispatchers.Default) {
+        val manager = requireNotNull(backupAndRestoreManager)
+        val archive = requireNotNull(backupArchiveService)
+        val hasExistingImages = manager.countExistingAttachments() > 0
+        archive.createArchiveFile(
+            payloadJson = manager.exportJson(includeImages = includeImages),
+            includeImages = includeImages,
+            hasExistingImages = hasExistingImages
+        )
+    }
+
+    internal suspend fun prepareRestore(document: ImportDocument): RestorePreview {
+        var inspection: BackupArchiveInspection? = null
+        try {
+            return withContext(Dispatchers.Default) {
+                val manager = requireNotNull(backupAndRestoreManager)
+                val existingImages = manager.countExistingAttachments()
+                // Keep the inspection reachable if the screen disappears as IO returns.
+                val input = withContext(NonCancellable) {
+                    document.read(backupArchiveService).also {
+                        inspection = (it as? BackupInput.Archive)?.inspection
+                    }
+                }
+                when (input) {
+                    null -> error("The selected file could not be opened. Please choose another backup file.")
+                    is BackupInput.Archive -> RestorePreview(
+                        prepared = manager.prepareRestore(input.inspection.data),
+                        isArchive = true,
+                        imagesExcluded = input.inspection.manifest.imageStatus == BackupImageStatus.EXCLUDED,
+                        existingLocalImageCount = existingImages,
+                        inspection = input.inspection
+                    )
+                    is BackupInput.Legacy -> RestorePreview(
+                        prepared = manager.prepareRestore(input.json, allowAttachments = false),
+                        isArchive = false,
+                        imagesExcluded = false,
+                        existingLocalImageCount = existingImages
+                    )
+                }
             }
+        } catch (error: Throwable) {
+            inspection?.let { backupArchiveService?.discardInspection(it) }
+            throw error
         }
+    }
+
+    fun discardPreview(preview: RestorePreview) {
+        preview.discardIfPending()?.let { backupArchiveService?.discardInspection(it) }
+    }
 
     suspend fun prepareRestore(bytes: ByteArray): RestorePreview = prepareRestore(
         ImportDocument { archive ->
@@ -227,7 +281,7 @@ class SettingsViewModel(
         preview: RestorePreview,
         legacySourceDistance: DistanceUnit? = null,
         legacySourceFuel: FuelUnit? = null
-    ) = withContext(Dispatchers.Default) {
+    ) {
         if (preview.requiresLegacyUnitConfirmation) {
             require(
                 legacySourceDistance != null &&
@@ -237,10 +291,27 @@ class SettingsViewModel(
                 "Legacy backups with measurements require explicit non-ambiguous source units."
             }
         }
-        requireNotNull(backupAndRestoreManager).applyRestore(
-            preview.claim(),
-            legacySourceDistance = legacySourceDistance,
-            legacySourceFuel = legacySourceFuel
-        )
+        val prepared = preview.claim()
+        val coordinator = restoreCoordinator
+        if (coordinator != null) {
+            coordinator.applyRestore(
+                prepared = prepared,
+                stagedAttachmentsDir = preview.inspection?.stagedAttachmentsDir,
+                legacySourceDistance = legacySourceDistance,
+                legacySourceFuel = legacySourceFuel
+            )
+        } else {
+            try {
+                withContext(Dispatchers.Default) {
+                    requireNotNull(backupAndRestoreManager).applyRestore(
+                        prepared,
+                        legacySourceDistance = legacySourceDistance,
+                        legacySourceFuel = legacySourceFuel
+                    )
+                }
+            } finally {
+                preview.inspection?.let { backupArchiveService?.discardInspection(it) }
+            }
+        }
     }
 }

@@ -1,8 +1,28 @@
 package com.example.mileagetracker.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.backhandler.BackHandler
+import com.example.mileagetracker.backup.RestoreRecoveryState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +64,7 @@ import kotlinx.serialization.Serializable
 @Serializable private data class EditFuel(val vehicleId: Long, val entryId: Long)
 @Serializable private data class History(val vehicleId: Long)
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>) {
 
@@ -52,16 +73,99 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
     val activeUpiOperationIds by container.activeUpiOperationIds.collectAsStateWithLifecycle()
     val recoveryController = container.upiRecoveryController
     val recoveryState by recoveryController.uiState.collectAsStateWithLifecycle()
+    val coordinator = container.restoreCoordinator
+    val recoveryUiState = if (coordinator != null) {
+        coordinator.recoveryState.collectAsStateWithLifecycle().value
+    } else {
+        RestoreRecoveryState.Ready
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(container) {
-        recoveryController.reconcile()
+        // A recreated Activity can reuse a container that completed startup. Re-entering
+        // recovery in that case would tear down the NavHost during picker result delivery.
+        if (coordinator?.recoveryState?.value == RestoreRecoveryState.Recovering) {
+            coordinator.recoverUnfinishedRestore()
+        }
     }
 
-    DisposableEffect(lifecycleOwner, container) {
+    LaunchedEffect(container, recoveryUiState) {
+        if (recoveryUiState == RestoreRecoveryState.Ready) {
+            container.refuellingGapMutationService.flushPendingFileDeletions()
+            recoveryController.reconcile()
+        }
+    }
+
+    if (recoveryUiState is RestoreRecoveryState.Recovering) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text("Checking data consistency...", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        return
+    }
+
+    if (recoveryUiState is RestoreRecoveryState.RecoveryRequired) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(24.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "Restore Recovery Required",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = recoveryUiState.message,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (recoveryUiState.canRestoreSavedSnapshot) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    coordinator?.recoverFromSavedSnapshot()
+                                }
+                            }
+                        ) {
+                            Text("Restore Saved Snapshot")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    coordinator?.recoverUnfinishedRestore()
+                                }
+                            }
+                        ) {
+                            Text("Retry Recovery")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    coordinator?.recoverUnfinishedRestore()
+                                }
+                            }
+                        ) {
+                            Text("Retry Recovery")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    DisposableEffect(lifecycleOwner, container, recoveryUiState) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
+            if (event == Lifecycle.Event.ON_RESUME && recoveryUiState == RestoreRecoveryState.Ready) {
                 scope.launch { recoveryController.reconcile() }
             }
         }
@@ -145,6 +249,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = Home
@@ -207,6 +312,7 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                         currency = currency
                     )
                 },
+                observeAttachmentCounts = viewModel::observeAttachmentCounts,
                 onDeleteVehicle = { vehicleId ->
                     viewModel.deleteVehicle(vehicleId)
                 },
@@ -234,7 +340,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                             container.refuellingGapRepository.getAll().isNotEmpty()
                     },
                     vehicleRepository = container.vehicleRepository,
-                    supportsUpiAppLaunch = paymentAppLauncher != null
+                    supportsUpiAppLaunch = paymentAppLauncher != null,
+                    restoreCoordinator = container.restoreCoordinator
                 )
             }
 
@@ -303,7 +410,10 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapMutationService,
                     container.refuellingGapRepository,
                     container.upiHandoffDao,
-                    container.activeUpiOperationIds
+                    container.activeUpiOperationIds,
+                    container.fuelEntryAttachmentDao,
+                    container.attachmentStore,
+                    pickerState = backStackEntry.savedStateHandle
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
@@ -332,7 +442,10 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.fuelRepository,
                     container.vehicleRepository,
                     container.refuellingGapMutationService,
-                    container.refuellingGapRepository
+                    container.refuellingGapRepository,
+                    attachmentDao = container.fuelEntryAttachmentDao,
+                    attachmentStore = container.attachmentStore,
+                    pickerState = backStackEntry.savedStateHandle
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
@@ -385,5 +498,40 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 }
             )
         }
+    }
+
+    if (recoveryUiState is RestoreRecoveryState.Restoring) {
+        BackHandler(enabled = true) { }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text("Restoring backup...", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Please keep Fuel Garage open until restore finishes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
     }
 }

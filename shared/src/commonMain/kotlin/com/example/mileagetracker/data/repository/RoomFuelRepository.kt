@@ -41,6 +41,10 @@ class RoomFuelRepository(
             .map { rows -> rows.map { it.toDomain() } }
     }
 
+    override fun observeAttachmentCounts(vehicleId: Long): Flow<Map<Long, Int>> =
+        fuelEntryDao.observeAttachmentCounts(vehicleId)
+            .map { rows -> rows.associate { it.fuelEntryId to it.imageCount } }
+
     override suspend fun getLatestEntry(vehicleId: Long): FuelEntry? {
         return fuelEntryDao.getLatestEntry(vehicleId)?.toDomain()
     }

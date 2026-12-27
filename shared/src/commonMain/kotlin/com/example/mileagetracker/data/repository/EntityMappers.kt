@@ -1,9 +1,11 @@
 package com.example.mileagetracker.data.repository
 
 import com.example.mileagetracker.data.entity.FuelEntry as FuelEntryEntity
+import com.example.mileagetracker.data.entity.FuelEntryAttachment as FuelEntryAttachmentEntity
 import com.example.mileagetracker.data.entity.Vehicle as VehicleEntity
 import com.example.mileagetracker.data.entity.RefuellingGap as RefuellingGapEntity
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntryAttachment
 import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.Vehicle
@@ -76,4 +78,26 @@ internal fun RefuellingGap.toEntity() = RefuellingGapEntity(
     endOdometerKm = endOdometerKm,
     reasonCode = reason?.name,
     notes = notes
+)
+
+internal fun FuelEntryAttachmentEntity.toDomain() = FuelEntryAttachment(
+    id = id,
+    fuelEntryId = fuelEntryId,
+    fileName = fileName,
+    mediaType = mediaType,
+    byteLength = byteLength,
+    sha256 = sha256,
+    createdAtMillis = createdAtMillis,
+    sortOrder = sortOrder
+)
+
+internal fun FuelEntryAttachment.toEntity() = FuelEntryAttachmentEntity(
+    id = id,
+    fuelEntryId = fuelEntryId,
+    fileName = fileName,
+    mediaType = mediaType,
+    byteLength = byteLength,
+    sha256 = sha256,
+    createdAtMillis = createdAtMillis,
+    sortOrder = sortOrder
 )

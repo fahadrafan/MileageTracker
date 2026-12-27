@@ -5,10 +5,18 @@ import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.utils.formatLocalDate
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import kotlinx.serialization.json.Json
 import androidx.lifecycle.viewModelScope
+import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.data.repository.AttachmentSaveChanges
+import com.example.mileagetracker.domain.attachment.AttachmentException
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
+import com.example.mileagetracker.domain.attachment.AttachmentStore
+import com.example.mileagetracker.domain.attachment.StagedAttachment
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
@@ -56,10 +64,15 @@ class FuelEntryViewModel(
     private val gapMutationService: RefuellingGapMutationService,
     private val refuellingGapRepository: RefuellingGapRepository? = null,
     private val upiHandoffDao: UpiHandoffDao? = null,
-    private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null
+    private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
+    private val attachmentDao: FuelEntryAttachmentDao? = null,
+    val attachmentStore: AttachmentStore? = null,
+    private val pickerState: SavedStateHandle? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(FuelEntryUiState())
+    private val _uiState = MutableStateFlow(
+        FuelEntryUiState(restoringPickerDraft = pickerState?.contains(FuelPickerDraft.KEY) == true)
+    )
     private var editingEntryId: Long? = null
     private var existingAssociatedGapId: Long? = null
     private var originalEditEntry: FuelEntry? = null
@@ -68,6 +81,21 @@ class FuelEntryViewModel(
     private var originalEditFuelQuantityText: String? = null
     private var isEditMode = false
     private var hasUserToggledAdditionalInputs = false
+    private val removedAttachmentIds = mutableSetOf<String>()
+    private var saveCommitted = false
+    private var isCleared = false
+    var pendingCameraFileName: String? = null
+    private var abandonedCapture: String? = null
+    var onDiscardCameraFile: ((String) -> Unit)? = null
+        set(value) {
+            field = value
+            // The picker registers its cleaner only after draft restoration completes.
+            if (value != null) {
+                abandonedCapture?.let(value)
+                abandonedCapture = null
+            }
+        }
+    val attachmentWorkScope get() = viewModelScope
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
     private var acknowledgeJob: Job? = null
@@ -384,6 +412,7 @@ class FuelEntryViewModel(
             upiLaunchInFlight ||
             savedUpiEntryId != null ||
             state.saveSuccessful ||
+            state.isProcessingAttachments ||
             state.saveWarning != null ||
             state.anomalyReview != null ||
             state.gapPlacementReview != null ||
@@ -429,7 +458,8 @@ class FuelEntryViewModel(
             saveJob?.isActive == true ||
             upiLaunchInFlight ||
             savedUpiEntryId != null ||
-            state.saveSuccessful
+            state.saveSuccessful ||
+            state.isProcessingAttachments
         ) return
         if (!UpiPaymentEligibility.isEligible(state.currency, isEditMode, hasLauncher = true, upiAppLaunchEnabled)) {
             resetPendingUpiIntent()
@@ -482,7 +512,12 @@ class FuelEntryViewModel(
         upiLauncher: PaymentAppLauncher?
     ) {
         val state = _uiState.value
-        if (saveJob?.isActive == true || upiLaunchInFlight || savedUpiEntryId != null || state.saveSuccessful) return
+        if (saveJob?.isActive == true ||
+            upiLaunchInFlight ||
+            savedUpiEntryId != null ||
+            state.saveSuccessful ||
+            state.isProcessingAttachments
+        ) return
 
         val inputs = validateInputs() ?: run {
             resetPendingUpiIntent()
@@ -619,6 +654,18 @@ class FuelEntryViewModel(
                     )
                     return@launch
                 }
+                if (removedAttachmentIds.isNotEmpty() && FuelEntryWarningKind.REMOVE_IMAGES !in confirmedWarnings) {
+                    val count = removedAttachmentIds.size
+                    val images = if (count == 1) "1 saved image" else "$count saved images"
+                    _uiState.update {
+                        it.copy(saveWarning = FuelEntryWarning(
+                            kind = FuelEntryWarningKind.REMOVE_IMAGES,
+                            title = if (count == 1) "Remove attached image?" else "Remove attached images?",
+                            message = "Updating this entry will permanently delete $images from Fuel Garage. This cannot be undone."
+                        ))
+                    }
+                    return@launch
+                }
                 val gapBeforeEntry = if (state.hasRefuellingGap) {
                     RefuellingGap(
                         id = existingAssociatedGapId ?: 0L,
@@ -631,6 +678,10 @@ class FuelEntryViewModel(
                     null
                 }
 
+                val attachmentChanges = AttachmentSaveChanges(
+                    stagedAdditions = state.attachments.mapNotNull { it.staged },
+                    removedIds = removedAttachmentIds.toList()
+                )
                 val upiSaveResult = try {
                     if (awaitingUpiConfirmation) {
                         gapMutationService.validateFuelEntry(
@@ -652,7 +703,8 @@ class FuelEntryViewModel(
                             selection = selection,
                             allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
                             removeAssociatedGap = removingGap,
-                            expectedCurrency = Currency.INR
+                            expectedCurrency = Currency.INR,
+                            attachmentChanges = attachmentChanges
                         )
                     } else {
                         gapMutationService.saveFuelEntry(
@@ -661,7 +713,8 @@ class FuelEntryViewModel(
                             selection = selection,
                             allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
                             removeAssociatedGap = removingGap,
-                            expectedCurrency = state.currency
+                            expectedCurrency = state.currency,
+                            attachmentChanges = attachmentChanges
                         )
                         null
                     }
@@ -708,15 +761,30 @@ class FuelEntryViewModel(
                 } catch (required: GapPlacementRequired) {
                     _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
                     return@launch
+                } catch (attachmentError: AttachmentException) {
+                    resetPendingUpiIntent()
+                    _uiState.value = _uiState.value.copy(attachmentError = attachmentError.message)
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (storageError: Exception) {
+                    resetPendingUpiIntent()
+                    _uiState.value = _uiState.value.copy(
+                        attachmentError = storageError.message
+                            ?: "Unable to save receipt image(s). Your draft has been kept — please try again."
+                    )
+                    return@launch
                 }
 
                 if (upiSaveResult == null) {
+                    saveCommitted = true
                     vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
                     confirmedWarnings = emptySet()
                     _uiState.value = _uiState.value.copy(saveSuccessful = true)
                     return@launch
                 }
 
+                saveCommitted = true
                 savedUpiEntryId = upiSaveResult.entryId
                 if (!upiSaveResult.isDuplicate) {
                     vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
@@ -905,6 +973,81 @@ class FuelEntryViewModel(
         }
     }
 
+    internal fun beginPicker(vehicleId: Long, cameraFileName: String?): Boolean {
+        val state = _uiState.value
+        if (state.restoringPickerDraft || pickerState?.contains(FuelPickerDraft.KEY) == true ||
+            hasBlockingModalOrInFlightOperation()
+        ) return false
+        if (pickerState != null) {
+            val draft = FuelPickerDraft.capture(
+                state, vehicleId, editingEntryId, cameraFileName, fuelCalculator.editOrder(), removedAttachmentIds
+            )
+            val encoded = Json.encodeToString(draft)
+            // Keep the saved-state bundle small even if a long note was pasted.
+            if (encoded.length > 64 * 1024) {
+                onAttachmentError("Please shorten the refuelling gap notes before adding a photo.")
+                return false
+            }
+            pickerState[FuelPickerDraft.KEY] = encoded
+        }
+        pendingCameraFileName = cameraFileName
+        _uiState.update { it.copy(pickerPending = true) }
+        return true
+    }
+
+    internal fun finishPicker() {
+        pendingCameraFileName = null
+        pickerState?.remove<String>(FuelPickerDraft.KEY)
+        _uiState.update { it.copy(pickerPending = false) }
+    }
+
+    private fun readPickerDraft() = pickerState?.get<String>(FuelPickerDraft.KEY)?.let {
+        runCatching { Json.decodeFromString<FuelPickerDraft>(it) }.getOrNull()
+    }
+
+    // Only an explicit exit or a rejected draft establishes abandonment. A stopped
+    // Activity's onCleared alone cannot tell us whether a picker result is coming.
+    internal fun abandonPickerDraft() {
+        val draft = readPickerDraft()
+        val capture = pendingCameraFileName ?: draft?.cameraFileName
+        finishPicker()
+        draft?.staged?.forEach { attachmentStore?.discardStaged(it.fileName) }
+        if (capture != null) {
+            val cleaner = onDiscardCameraFile
+            if (cleaner != null) cleaner(capture) else abandonedCapture = capture
+        }
+    }
+
+    // Load the original entry first so edit precision, gap identity and stored images
+    // come from Room. Register the result launcher only after this overlay is complete.
+    private suspend fun restorePickerDraft(vehicleId: Long) {
+        if (!_uiState.value.restoringPickerDraft) return
+        try {
+            val draft = readPickerDraft()
+            if (draft == null || draft.vehicleId != vehicleId || draft.entryId != editingEntryId) {
+                abandonPickerDraft()
+                onAttachmentError("Could not restore this draft. Please check the entry and attach the photo again.")
+                return
+            }
+            val recovered = withContext(Dispatchers.IO) {
+                draft.staged.filter {
+                    val valid = attachmentStore?.isStagedAttachmentValid(it) == true
+                    if (!valid) attachmentStore?.discardStaged(it.fileName)
+                    valid
+                }
+            }
+            pendingCameraFileName = draft.cameraFileName
+            val storedIds = _uiState.value.attachments.map { it.id }.toSet()
+            removedAttachmentIds.addAll(draft.removedIds.intersect(storedIds))
+            fuelCalculator.restoreEditOrder(draft.editOrder)
+            _uiState.update { draft.applyTo(it, recovered).copy(pickerPending = true) }
+            reevaluateWarnings()
+            onOdometerFocusLost()
+        } finally {
+            _uiState.update { it.copy(restoringPickerDraft = false) }
+        }
+    }
+
     fun loadVehicleDefaults(vehicleId: Long, initialOdometer: String? = null) {
 
         if (isEditMode) return
@@ -945,20 +1088,130 @@ class FuelEntryViewModel(
                     onOdometerFocusLost()
                 }
             }
+            restorePickerDraft(vehicleId)
         }
+    }
+
+    fun onAttachmentProcessingStarted(count: Int) {
+        if (count <= 0) return
+        _uiState.update {
+            it.copy(
+                pendingAttachmentCount = it.pendingAttachmentCount + count
+            )
+        }
+    }
+
+    fun onAttachmentProcessingFinished(count: Int = 1) {
+        if (count <= 0) return
+        _uiState.update {
+            it.copy(
+                pendingAttachmentCount = (it.pendingAttachmentCount - count).coerceAtLeast(0)
+            )
+        }
+    }
+
+    fun onAttachmentStaged(staged: StagedAttachment) {
+        if (isCleared || saveCommitted) {
+            attachmentStore?.discardStaged(staged.fileName)
+            return
+        }
+        val current = _uiState.value.attachments
+        if (current.size >= AttachmentPolicy.MAX_PER_ENTRY) {
+            attachmentStore?.discardStaged(staged.fileName)
+            onAttachmentError("You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry.")
+            return
+        }
+        val item = staged.toItem()
+        _uiState.update {
+            it.copy(
+                attachments = it.attachments + item
+            )
+        }
+    }
+
+    fun onAttachmentError(message: String) {
+        _uiState.update { state ->
+            val combined = if (state.attachmentError.isNullOrBlank()) {
+                message
+            } else if (message in state.attachmentError) {
+                state.attachmentError
+            } else {
+                "${state.attachmentError}\n$message"
+            }
+            state.copy(attachmentError = combined)
+        }
+    }
+
+    fun clearAttachmentError() {
+        _uiState.update { it.copy(attachmentError = null) }
+    }
+
+    fun removeAttachment(item: AttachmentItemUi) {
+        val state = _uiState.value
+        if (state.isSaving || state.saveSuccessful || state.saveWarning != null || item !in state.attachments) return
+        if (item.isStaged) {
+            attachmentStore?.discardStaged(item.fileName)
+        } else {
+            removedAttachmentIds.add(item.id)
+        }
+        _uiState.update { state ->
+            state.copy(
+                attachments = state.attachments.filterNot { it.id == item.id },
+                attachmentError = null
+            )
+        }
+    }
+
+    fun discardUnsavedAttachments() {
+        if (saveCommitted) return
+        val stagedFiles = _uiState.value.attachments.filter { it.isStaged }.map { it.fileName }
+        stagedFiles.forEach { attachmentStore?.discardStaged(it) }
+    }
+
+    override fun onCleared() {
+        isCleared = true
+        // A stopped Activity can be destroyed while the external picker still owns the
+        // capture. The restored screen takes over cleanup, or startup expires abandoned files.
+        if (pickerState?.contains(FuelPickerDraft.KEY) == true) {
+            onDiscardCameraFile = null
+            super.onCleared()
+            return
+        }
+        pendingCameraFileName?.let { fileName ->
+            pendingCameraFileName = null
+            onDiscardCameraFile?.invoke(fileName)
+        }
+        onDiscardCameraFile = null
+        discardUnsavedAttachments()
+        super.onCleared()
     }
 
     fun loadEntryForEdit(entryId: Long) {
         viewModelScope.launch {
 
-            val entry = fuelRepository.getEntryById(entryId) ?: return@launch
+            val entry = fuelRepository.getEntryById(entryId) ?: run {
+                abandonPickerDraft()
+                _uiState.update { it.copy(restoringPickerDraft = false, chronologyError = "This entry no longer exists.") }
+                return@launch
+            }
             val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             val attachedGap = refuellingGapRepository?.getForVehicle(entry.vehicleId)
                 ?.firstOrNull { it.associatedFuelEntryId == entry.id }
+            val existingAttachments = attachmentDao?.getForEntry(entry.id).orEmpty().map {
+                AttachmentItemUi(
+                    id = it.id,
+                    fileName = it.fileName,
+                    byteLength = it.byteLength,
+                    originalByteLength = null,
+                    isStaged = false,
+                    staged = null
+                )
+            }
             isEditMode = true
             editingEntryId = entry.id
             existingAssociatedGapId = attachedGap?.id
             originalEditEntry = entry
+            removedAttachmentIds.clear()
             activeCurrency = vehicle?.currency ?: Currency.INR
             val displayedOdometer = formatDecimal(
                 UnitConverter.odometerToDisplay(entry.odometerKm, distanceUnit),
@@ -991,12 +1244,14 @@ class FuelEntryViewModel(
                     hasRefuellingGap = attachedGap != null,
                     gapReason = attachedGap?.reason,
                     gapNotes = attachedGap?.notes.orEmpty(),
+                    attachments = existingAttachments,
                     isAdditionalInputsExpanded = if (hasUserToggledAdditionalInputs) {
                         _uiState.value.isAdditionalInputsExpanded
                     } else {
-                        attachedGap != null
+                        attachedGap != null || existingAttachments.isNotEmpty()
                     }
                 )
+            restorePickerDraft(entry.vehicleId)
             reevaluateWarnings()
         }
     }

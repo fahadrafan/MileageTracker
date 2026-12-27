@@ -1,6 +1,7 @@
 package com.example.mileagetracker.ui.components.section
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,9 +27,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,9 +48,24 @@ fun AdditionalInputsSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     hasPopulatedData: Boolean,
+    onExpanded: suspend () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
+    val visibility = remember { MutableTransitionState(expanded) }
+    visibility.targetState = expanded
+    var revealOnExpand by remember { mutableStateOf(false) }
+
+    // Wait for the section to reach its full height. Restoring an open draft should
+    // keep its scroll position, so only a tap on the collapsed header requests this.
+    if (revealOnExpand && expanded && visibility.isIdle) {
+        LaunchedEffect(Unit) {
+            onExpanded()
+            revealOnExpand = false
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -52,7 +74,11 @@ fun AdditionalInputsSection(
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "Collapse additional inputs" else "Expand additional inputs",
-                    onClick = onToggle
+                    onClick = {
+                        revealOnExpand = !expanded
+                        if (!expanded) focusManager.clearFocus()
+                        onToggle()
+                    }
                 )
                 .semantics {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -94,7 +120,7 @@ fun AdditionalInputsSection(
         }
 
         AnimatedVisibility(
-            visible = expanded,
+            visibleState = visibility,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {

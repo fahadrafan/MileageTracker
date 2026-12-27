@@ -177,7 +177,7 @@ class AndroidBackupArchiveServiceTest {
         assertFailsWith<InvalidBackupArchiveError> {
             inspect("nested/backup.json" to payload, "manifest.json" to manifest)
         }
-        assertFailsWith<UnsupportedBackupArchiveContentError> {
+        assertFailsWith<InvalidBackupArchiveError> {
             inspect(
                 "backup.json" to payload,
                 "manifest.json" to manifest,
@@ -287,13 +287,13 @@ class AndroidBackupArchiveServiceTest {
                 baseManifest.copy(backupPayload = baseManifest.backupPayload.copy(path = "other.json"))
             )
         }
-        assertFailsWith<UnsupportedBackupArchiveContentError> {
+        assertFailsWith<InvalidBackupArchiveError> {
             inspect(payloadBytes, baseManifest.copy(imageStatus = BackupImageStatus.INCLUDED))
         }
         assertFailsWith<InvalidBackupArchiveError> {
             inspect(payloadBytes, baseManifest.copy(attachmentCount = 1))
         }
-        assertFailsWith<UnsupportedBackupArchiveContentError> {
+        assertFailsWith<InvalidBackupArchiveError> {
             inspect(
                 payloadBytes,
                 baseManifest.copy(

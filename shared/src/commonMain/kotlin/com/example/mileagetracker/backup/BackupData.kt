@@ -1,6 +1,7 @@
 package com.example.mileagetracker.backup
 
 import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.FuelEntryAttachment
 import com.example.mileagetracker.domain.model.FuelType
 import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.domain.model.RefuellingGapReason
@@ -20,7 +21,20 @@ data class BackupData(
     val vehicles: List<BackupVehicle>,
     val fuelEntries: List<BackupFuelEntry>,
     val settings: BackupSettings,
-    val refuellingGaps: List<BackupRefuellingGap> = emptyList()
+    val refuellingGaps: List<BackupRefuellingGap> = emptyList(),
+    val attachments: List<BackupFuelEntryAttachment> = emptyList()
+)
+
+@Serializable
+data class BackupFuelEntryAttachment(
+    val id: String,
+    val fuelEntryId: Long,
+    val fileName: String,
+    val mediaType: String,
+    val byteLength: Long,
+    val sha256: String,
+    val createdAtMillis: Long,
+    val sortOrder: Int
 )
 
 @Serializable
@@ -120,4 +134,26 @@ fun AppSettings.toBackup() = BackupSettings(
 
 fun BackupSettings.toAppSettings() = AppSettings(
     themeMode, distanceUnit, fuelUnit, currency, mileageUnit, upiAppLaunchEnabled
+)
+
+fun FuelEntryAttachment.toBackup() = BackupFuelEntryAttachment(
+    id = id,
+    fuelEntryId = fuelEntryId,
+    fileName = fileName,
+    mediaType = mediaType,
+    byteLength = byteLength,
+    sha256 = sha256,
+    createdAtMillis = createdAtMillis,
+    sortOrder = sortOrder
+)
+
+fun BackupFuelEntryAttachment.toDomain() = FuelEntryAttachment(
+    id = id,
+    fuelEntryId = fuelEntryId,
+    fileName = fileName,
+    mediaType = mediaType,
+    byteLength = byteLength,
+    sha256 = sha256,
+    createdAtMillis = createdAtMillis,
+    sortOrder = sortOrder
 )

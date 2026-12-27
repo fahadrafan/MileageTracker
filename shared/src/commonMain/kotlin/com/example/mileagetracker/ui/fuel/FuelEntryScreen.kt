@@ -2,11 +2,24 @@ package com.example.mileagetracker.ui.fuel
 
 import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.data.preferences.AppSettings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
@@ -20,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
 import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
@@ -40,7 +54,7 @@ import com.example.mileagetracker.ui.theme.FGSuccess
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.fuelUnitLabel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun FuelEntryScreen(
     viewModel: FuelEntryViewModel,
@@ -54,6 +68,11 @@ fun FuelEntryScreen(
     val fuelUnit = viewModel.fuelUnit
     val mileageUnit = settings.mileageUnit
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val leaveEntry = {
+        if (uiState.pickerPending) viewModel.abandonPickerDraft()
+        onBack()
+    }
+    BackHandler(enabled = uiState.pickerPending, onBack = leaveEntry)
     val currency = uiState.currency
     val currencySymbol = currency?.symbol ?: "Currency"
     val showUpiAction = UpiPaymentEligibility.isEligible(
@@ -62,6 +81,47 @@ fun FuelEntryScreen(
         hasLauncher = paymentAppLauncher != null,
         featureEnabled = settings.upiAppLaunchEnabled
     )
+
+    // The Activity Result registry can deliver a pending result immediately on registration.
+    if (uiState.restoringPickerDraft) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    val attachmentStore = viewModel.attachmentStore
+    val attachmentPicker = rememberAttachmentPicker(
+        attachmentStore = attachmentStore,
+        onAttachmentStaged = viewModel::onAttachmentStaged,
+        onError = viewModel::onAttachmentError,
+        onProcessingStarted = viewModel::onAttachmentProcessingStarted,
+        onProcessingFinished = viewModel::onAttachmentProcessingFinished,
+        processingScope = viewModel.attachmentWorkScope,
+        getPendingCameraFileName = { viewModel.pendingCameraFileName },
+        onPickerLaunch = { viewModel.beginPicker(vehicleId, it) },
+        onPickerFinished = viewModel::finishPicker,
+        onRegisterCameraFileCleaner = { viewModel.onDiscardCameraFile = it }
+    )
+    var previewingAttachment by remember { mutableStateOf<AttachmentItemUi?>(null) }
+
+    previewingAttachment?.let { item ->
+        val path = if (item.isStaged) {
+            attachmentStore?.stagedPath(item.fileName)
+        } else {
+            attachmentStore?.storedPath(item.fileName)
+        }
+        if (path != null) {
+            val sizeText = formatAttachmentSizeSubtitle(item)
+            AttachmentPreviewDialog(
+                filePath = path,
+                title = "Attachment",
+                subtitle = sizeText,
+                onDismiss = { previewingAttachment = null },
+                onRemove = {
+                    viewModel.removeAttachment(item)
+                    previewingAttachment = null
+                }
+            )
+        }
+    }
 
     LaunchedEffect(settings.upiAppLaunchEnabled) {
         viewModel.upiAppLaunchEnabled = settings.upiAppLaunchEnabled
@@ -74,7 +134,8 @@ fun FuelEntryScreen(
     }
 
     uiState.saveWarning?.let { warning ->
-        val removal = warning.kind == FuelEntryWarningKind.REMOVE_GAP
+        val removingImages = warning.kind == FuelEntryWarningKind.REMOVE_IMAGES
+        val removal = removingImages || warning.kind == FuelEntryWarningKind.REMOVE_GAP
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissSoftWarningDialog()
@@ -85,7 +146,10 @@ fun FuelEntryScreen(
             },
 
             text = {
-                Text(warning.message)
+                Text(
+                    warning.message,
+                    color = if (removingImages) MaterialTheme.colorScheme.error else Color.Unspecified
+                )
             },
 
             confirmButton = {
@@ -229,7 +293,7 @@ fun FuelEntryScreen(
         topBar = {
             FGTopBar(
                 title = if (!isEditMode) "Add Fuel" else "Edit Fuel Entry",
-                onBackClick = onBack
+                onBackClick = leaveEntry
             )
         }
     ) { padding ->
@@ -450,13 +514,36 @@ fun FuelEntryScreen(
             }
 
             var reasonExpanded by remember { mutableStateOf(false) }
+            val actionsRequester = remember { BringIntoViewRequester() }
             AdditionalInputsSection(
                 expanded = uiState.isAdditionalInputsExpanded,
                 onToggle = viewModel::toggleAdditionalInputs,
+                onExpanded = { actionsRequester.bringIntoView() },
                 hasPopulatedData = uiState.hasRefuellingGap ||
                     uiState.gapReason != null ||
-                    uiState.gapNotes.isNotBlank()
+                    uiState.gapNotes.isNotBlank() ||
+                    uiState.attachments.isNotEmpty()
             ) {
+                if (attachmentPicker.isSupported || uiState.attachments.isNotEmpty()) {
+                    ReceiptAttachmentsSection(
+                        attachments = uiState.attachments,
+                        pendingCount = uiState.pendingAttachmentCount,
+                        errorMessage = uiState.attachmentError,
+                        attachmentStore = attachmentStore,
+                        canAddMore = attachmentPicker.isSupported && !uiState.isSaving &&
+                            !uiState.isProcessingAttachments &&
+                            uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
+                        onCameraClick = attachmentPicker::launchCamera,
+                        onGalleryClick = {
+                            val remaining = AttachmentPolicy.MAX_PER_ENTRY - uiState.attachments.size
+                            attachmentPicker.launchGallery(remaining)
+                        },
+                        onPreviewClick = { previewingAttachment = it },
+                        onRemoveClick = viewModel::removeAttachment
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -524,9 +611,11 @@ fun FuelEntryScreen(
                 }
             }
 
+            val actionsEnabled = !uiState.isSaving && !uiState.isProcessingAttachments
+            val actionsModifier = Modifier.fillMaxWidth().bringIntoViewRequester(actionsRequester)
             if (showUpiAction) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = actionsModifier,
                     verticalArrangement = Arrangement.spacedBy(FGSpacing.XS)
                 ) {
                     Row(
@@ -535,7 +624,7 @@ fun FuelEntryScreen(
                     ) {
                         FGSecondaryButton(
                             text = "Save",
-                            enabled = !uiState.isSaving,
+                            enabled = actionsEnabled,
                             onClick = {
                                 viewModel.saveFuel(vehicleId)
                             },
@@ -544,7 +633,7 @@ fun FuelEntryScreen(
 
                         FGPrimaryButton(
                             text = "Save & UPI ↗",
-                            enabled = !uiState.isSaving,
+                            enabled = actionsEnabled,
                             onClick = {
                                 viewModel.requestSaveAndPayUsingUpi(
                                     vehicleId = vehicleId,
@@ -560,7 +649,7 @@ fun FuelEntryScreen(
                     }
 
                     TextButton(
-                        onClick = onBack,
+                        onClick = leaveEntry,
                         enabled = !uiState.isSaving,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -569,19 +658,19 @@ fun FuelEntryScreen(
                 }
             } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = actionsModifier,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FGSecondaryButton(
                         text = if (isEditMode) "Discard" else "Cancel",
                         enabled = !uiState.isSaving,
-                        onClick = onBack,
+                        onClick = leaveEntry,
                         modifier = Modifier.weight(1f)
                     )
 
                     FGPrimaryButton(
                         text = if (isEditMode) "Update" else "Save",
-                        enabled = !uiState.isSaving,
+                        enabled = actionsEnabled,
                         onClick = {
                             viewModel.saveFuel(vehicleId)
                         },
@@ -598,4 +687,164 @@ private fun RefuellingGapReason.label(): String = when (this) {
     RefuellingGapReason.VEHICLE_USED_BY_SOMEONE_ELSE -> "Vehicle used by someone else"
     RefuellingGapReason.SERVICING -> "Servicing"
     RefuellingGapReason.OTHER -> "Other"
+}
+
+@Composable
+private fun ReceiptAttachmentsSection(
+    attachments: List<AttachmentItemUi>,
+    pendingCount: Int,
+    errorMessage: String?,
+    attachmentStore: com.example.mileagetracker.domain.attachment.AttachmentStore?,
+    canAddMore: Boolean,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onPreviewClick: (AttachmentItemUi) -> Unit,
+    onRemoveClick: (AttachmentItemUi) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Attachments (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                text = "Add up to ${AttachmentPolicy.MAX_PER_ENTRY} images (receipts, odometer, etc.).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+        ) {
+            OutlinedButton(
+                onClick = onCameraClick,
+                enabled = canAddMore,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AddAPhoto,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Camera")
+            }
+            OutlinedButton(
+                onClick = onGalleryClick,
+                enabled = canAddMore,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Gallery")
+            }
+        }
+
+        if (attachments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+            ) {
+                attachments.forEachIndexed { index, item ->
+                    val path = if (item.isStaged) {
+                        attachmentStore?.stagedPath(item.fileName)
+                    } else {
+                        attachmentStore?.storedPath(item.fileName)
+                    }
+                    Box(
+                        modifier = Modifier.size(76.dp)
+                    ) {
+                        if (path != null) {
+                            AttachmentThumbnail(
+                                filePath = path,
+                                contentDescription = "Attachment ${index + 1}",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPreviewClick(item) }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                                .clickable { onRemoveClick(item) }
+                                .semantics {
+                                    contentDescription = "Remove attachment ${index + 1}"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pendingCount > 0) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = if (pendingCount == 1) {
+                        "Processing 1 image..."
+                    } else {
+                        "Processing $pendingCount images..."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+private fun formatAttachmentSizeSubtitle(item: AttachmentItemUi): String {
+    val stored = formatBytes(item.byteLength)
+    val original = item.originalByteLength
+    return if (original != null && original > item.byteLength) {
+        "$stored (optimized from ${formatBytes(original)})"
+    } else {
+        stored
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "${formatDecimal(kb, 0)} KB"
+    val mb = kb / 1024.0
+    return "${formatDecimal(mb, 2)} MiB"
 }

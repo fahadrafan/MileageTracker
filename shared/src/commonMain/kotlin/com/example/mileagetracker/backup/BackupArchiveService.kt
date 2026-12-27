@@ -3,7 +3,24 @@ package com.example.mileagetracker.backup
 interface BackupArchiveService {
     fun createArchive(payloadJson: String): BackupArchiveExport
 
+    fun createArchive(
+        payloadJson: String,
+        includeImages: Boolean,
+        hasExistingImages: Boolean
+    ): BackupArchiveExport = createArchive(payloadJson)
+
+    fun createArchiveFile(
+        payloadJson: String,
+        includeImages: Boolean = true,
+        hasExistingImages: Boolean = false
+    ): BackupArchiveFileExport {
+        throw BackupArchiveUnavailableError()
+    }
+
     fun inspectArchive(bytes: ByteArray): BackupArchiveInspection
+
+    /** Deletes any staged files associated with an unapplied or cancelled inspection. */
+    fun discardInspection(inspection: BackupArchiveInspection) = Unit
 }
 
 class BackupArchiveExport(
@@ -11,9 +28,17 @@ class BackupArchiveExport(
     val bytes: ByteArray
 )
 
+class BackupArchiveFileExport(
+    val fileName: String,
+    val filePath: String,
+    val byteLength: Long,
+    val discard: () -> Unit = {}
+)
+
 class BackupArchiveInspection(
     val data: BackupData,
-    val manifest: BackupArchiveManifest
+    val manifest: BackupArchiveManifest,
+    val stagedAttachmentsDir: String? = null
 )
 
 object BackupArchiveFormat {

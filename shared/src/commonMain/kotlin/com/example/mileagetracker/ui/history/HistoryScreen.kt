@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.ui.components.AttachmentDeletionWarning
+import com.example.mileagetracker.ui.components.AttachmentIndicator
 import com.example.mileagetracker.ui.theme.successColors
 import com.example.mileagetracker.utils.formatCurrency
 import com.example.mileagetracker.utils.formatWholeDistance
@@ -57,6 +59,7 @@ fun HistoryScreen(
     val distanceUnit = settings.distanceUnit
     val fuelUnit = settings.fuelUnit
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val attachmentCounts by viewModel.attachmentCounts.collectAsStateWithLifecycle(initialValue = null)
     val currency by viewModel.vehicleCurrency.collectAsStateWithLifecycle()
     val gaps by viewModel.gaps.collectAsStateWithLifecycle()
     val pendingGapDeletion by viewModel.pendingGapDeletion.collectAsStateWithLifecycle()
@@ -103,24 +106,26 @@ fun HistoryScreen(
         }
     }
 
-    if (entryToDelete != null) {
+    entryToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { entryToDelete = null },
             title = { Text("Delete Fuel Entry?") },
             text = {
                 Column {
-                    Text(formatLocalDate(entryToDelete!!.dateMillis))
+                    Text(formatLocalDate(target.dateMillis))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Odometer: ${formatWholeDistance(entryToDelete!!.odometerKm, distanceUnit)}")
+                    Text("Odometer: ${formatWholeDistance(target.odometerKm, distanceUnit)}")
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("This action cannot be undone.")
+                    AttachmentDeletionWarning(attachmentCounts?.getOrElse(target.id) { 0 }, "entry")
                 }
             },
 
             confirmButton = {
                 TextButton(
+                    enabled = attachmentCounts != null,
                     onClick = {
-                        viewModel.deleteEntry(entryToDelete!!.id)
+                        viewModel.deleteEntry(target.id)
                         entryToDelete = null
                     }
                 ) {
@@ -397,6 +402,7 @@ fun HistoryScreen(
                         item(key = "entry-${entry.id}") {
                             FuelEntryCard(
                                 entryNumber = entryNumbers[entry.id] ?: 0,
+                                attachmentCount = attachmentCounts?.get(entry.id) ?: 0,
                                 entry = entry,
                                 distanceUnit = distanceUnit,
                                 fuelUnit = fuelUnit,
@@ -430,9 +436,11 @@ fun HistoryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FuelEntryCard(
     entryNumber: Int,
+    attachmentCount: Int,
     entry: FuelEntry,
     distanceUnit: DistanceUnit,
     fuelUnit: FuelUnit,
@@ -453,17 +461,21 @@ private fun FuelEntryCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        Text(
-                            text = "Entry #$entryNumber",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Entry #$entryNumber",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            AttachmentIndicator(attachmentCount)
+                        }
 
                         if (entry.fullTank) {
                             val success = MaterialTheme.colorScheme.successColors
@@ -494,7 +506,6 @@ private fun FuelEntryCard(
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 Box {
 
                     IconButton(

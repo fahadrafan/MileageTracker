@@ -271,19 +271,48 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 ### 6.6 Acceptance criteria
 
-- [ ] A fuel entry accepts up to five images.
-- [ ] Camera and gallery/photo-library paths work on Android.
-- [ ] Images remain available after app restart.
-- [ ] Images can be previewed and removed.
-- [ ] Fuel-entry deletion removes associated files without orphaning records.
-- [ ] Image compression follows a tested size/quality policy.
-- [ ] Existing entries and database upgrades remain safe.
-- [ ] A full ZIP round trip preserves all images and their fuel-entry associations, including five on one entry.
-- [ ] The next manual backup defaults to inclusion after a confirmed exclusion, cancellation, failure or restart.
-- [ ] Cancelling or dismissing the exclusion dialog keeps images on. Only explicit confirmation excludes them.
-- [ ] A data-only ZIP preserves all non-image data, leaves source images untouched and contains no dangling references.
-- [ ] Oversized backups never silently omit images. The confirmed data-only fallback also respects all limits.
-- [ ] Restore distinguishes deliberate exclusion, no original images and corrupt archives. Replacement warnings cover legacy files and cancellation leaves current data and images intact.
+- [x] A fuel entry accepts up to five images.
+- [x] Camera and gallery/photo-library paths work on Android.
+- [x] Images remain available after app restart.
+- [x] Images can be previewed and removed.
+- [x] Fuel-entry deletion removes associated files without orphaning records.
+- [x] Image compression follows a tested size/quality policy.
+- [x] Existing entries and database upgrades remain safe.
+- [x] A full ZIP round trip preserves all images and their fuel-entry associations, including five on one entry.
+- [x] The next manual backup defaults to inclusion after a confirmed exclusion, cancellation, failure or restart.
+- [x] Cancelling or dismissing the exclusion dialog keeps images on. Only explicit confirmation excludes them.
+- [x] A data-only ZIP preserves all non-image data, leaves source images untouched and contains no dangling references.
+- [x] Oversized backups never silently omit images. The confirmed data-only fallback also respects all limits.
+- [x] Restore distinguishes deliberate exclusion, no original images and corrupt archives. Replacement warnings cover legacy files and cancellation leaves current data and images intact.
+
+#### Verification (27 December 2026)
+
+- **Automated verification (237 passed, 0 failed):** `:shared:testAndroidHostTest` (129), `:app:testDebugUnitTest` (1), `:shared:connectedAndroidDeviceTest` (85 on `Medium_Phone_API_37.0`), `:app:connectedDebugAndroidTest` (22 on `Medium_Phone_API_37.0`). `:app:assembleDebug` and `git diff --check` passed. Bounded-heap JVM ZIP stress test passed 10 images (96,180,640 bytes) at `-Xmx192m` (`ZIP_BYTES=96,213,325`) and cleanly rejected 15 images (144,270,960 bytes) with `BackupArchiveTooLargeWithImagesError` at `-Xmx192m` and `-Xmx256m`.
+- **Owner-reported manual QA (27 December 2026):** TC01–TC16 all passed on a physical Android device. The following enhancements came from that session.
+
+### 6.7 Phone QA follow-ups
+
+**Manual QA on 27 December 2026.** The owner reported all 20 [Android follow-up cases](ATTACHMENT_PHONE_QA.md#run-record) passed (TC17–TC36). Together with TC01–TC16, all 36 manual attachment cases passed.
+
+- [x] **Edit fuel entry.** On Update, confirm the number of previously saved images marked for removal, even when adding replacements. Removing a newly added, unsaved image needs no confirmation. Cancelling or failing the update must leave saved images intact. Check both thumbnail and full-screen removal, including edits that also trigger refuelling gap warnings.
+- [x] **Delete fuel entry.** When images are attached, add a red warning with the image count to the existing confirmation. Keep the normal dialog for entries without images. Preserve the existing refuelling gap choices.
+- [x] **Delete vehicle.** From both Home and Dashboard, verify the red warning counts all images for that vehicle, including entries outside Recent Fills. Check a second vehicle without attachments. Delete must stay disabled until the count is available.
+- [x] **History and Recent Fills.** Show a small paperclip on entries with images. Announce the image count to screen readers. Check that the Full Tank indicator and fuel values remain readable on small screens and with enlarged text.
+- [x] **Android preview.** Pinch from 1× to 5× and drag to read a receipt in Add and Edit. Keep the image within reach, reset the view for each image and keep Close and Remove accessible. Test both portrait and landscape images.
+
+**TC35 follow-up verified by the owner.** Home and Dashboard now share the same Delete Vehicle dialog, including the vehicle name, deletion summary and conditional red image warning. The two new Compose tests compiled.
+
+- [x] **[TC37 device retest](ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — The first fill lost its draft and photo on a OnePlus 12R. Add and Edit now capture inputs and private photo references in navigation saved state before launching Camera or Gallery. Recovery loads the original record and draft before accepting picker results. Android startup removes partial files immediately and expires abandoned completed drafts and camera files older than 24 hours. No image bytes enter saved state.
+
+**TC37 verification** — Direct Kotlin compilation passed for the shared Android code and device tests. All 138 host and app unit tests passed, including five new recovery and cleanup tests. Gradle and ADB could not open local sockets in this session. The owner confirmed that the original first-fill camera scenario now works on the OnePlus 12R. Automated device execution remains pending.
+
+- [x] **[TC38 auto-scroll](ATTACHMENT_PHONE_QA.md#tc38--reveal-additional-inputs-on-expansion)** — Tapping Additional inputs clears text focus and scrolls to the full action group after expansion, including the separate Cancel button in the UPI layout. An open draft keeps its scroll position on restoration. The owner confirmed the buttons are visible without another swipe. The updated Compose checks compiled but have not run on a device.
+
+**Automated verification on 27 December 2026.** Room generation succeeded and the exported version 8 schema was byte-identical. The shared Android sources and device tests compiled directly with Kotlin 2.2.10. All 133 host and app unit tests passed through JUnit, including three zoom and pan tests. A separate SQLite check covered vehicle isolation, rollback and cascading deletion. The Gradle build and connected tests remain pending because the session blocked local sockets for Gradle and ADB.
+
+### 6.8 Future enhancement — optional cropping (after initial release)
+
+- [ ] Offer **Crop** before saving an image from the camera or gallery. Allow the user to save without cropping or cancel a crop and return to the uncropped preview. Apply an accepted crop only to the app's copy. Leave the source photo untouched and use the chosen image for storage, backup and future OCR.
 
 ## 7. Workstream 4 — OCR scanning
 

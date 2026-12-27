@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mileagetracker.backup.BackupArchiveTooLargeWithImagesError
 import com.example.mileagetracker.data.preferences.model.Currency
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
@@ -26,6 +27,7 @@ import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.formatDecimal
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,6 +69,9 @@ fun SettingsScreen(
     val supportsArchive = viewModel.supportsBackupArchive
 
     var restorePreview by remember { mutableStateOf<RestorePreview?>(null) }
+    DisposableEffect(viewModel) {
+        onDispose { restorePreview?.let(viewModel::discardPreview) }
+    }
     var confirmRestoreWithoutImages by remember { mutableStateOf(false) }
     var fileOperationInProgress by remember { mutableStateOf(false) }
     var exportedFile by remember { mutableStateOf<ExportedFile?>(null) }
@@ -74,6 +79,9 @@ fun SettingsScreen(
     var importResult by remember { mutableStateOf<ImportResult?>(null) }
     var showExportScreen by remember { mutableStateOf(false) }
     var exportFormat by remember { mutableStateOf<ExportFormat?>(null) }
+    var includeImagesInExport by remember { mutableStateOf(true) }
+    var showExcludeImagesDialog by remember { mutableStateOf(false) }
+    var showOversizedImagesFallback by remember { mutableStateOf<String?>(null) }
     var showImportInfoDialog by remember { mutableStateOf(false) }
 
     fun showMessage(message: String) {
@@ -89,7 +97,9 @@ fun SettingsScreen(
     ) {
         if (fileOperationInProgress) return
         fileOperationInProgress = true
-        scope.launch {
+        // Claim before leaving the dialog, even when the Activity is about to stop.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            restorePreview = null
             try {
                 viewModel.restorePreparedBackup(preview, legacyDistance, legacyFuel)
                 importResult = ImportResult(
@@ -105,6 +115,8 @@ fun SettingsScreen(
                         ?: "Restore failed. Your existing data was not changed."
                 )
             } finally {
+                // Only a failure before claim can still own a pending preview here.
+                viewModel.discardPreview(preview)
                 fileOperationInProgress = false
             }
         }
@@ -439,47 +451,203 @@ fun SettingsScreen(
     }
 
     exportFormat?.let { format ->
+        LaunchedEffect(format) {
+            if (format == ExportFormat.ZIP) {
+                includeImagesInExport = true
+                showExcludeImagesDialog = false
+            }
+        }
 
+        if (showExcludeImagesDialog && format == ExportFormat.ZIP) {
+            AlertDialog(
+                onDismissRequest = {
+                    showExcludeImagesDialog = false
+                },
+                title = {
+                    Text("Exclude images from this backup?")
+                },
+                text = {
+                    Text(
+                        "Vehicles, fuel entries, refuelling gaps, and settings will still be included. " +
+                            "Images on this device stay untouched, but this backup will not be able to recover them."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            includeImagesInExport = false
+                            showExcludeImagesDialog = false
+                        }
+                    ) {
+                        Text("Exclude images")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            includeImagesInExport = true
+                            showExcludeImagesDialog = false
+                        }
+                    ) {
+                        Text("Keep images")
+                    }
+                }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = {
+                    exportFormat = null
+                    showExcludeImagesDialog = false
+                    includeImagesInExport = true
+                },
+                title = {
+                    Text(format.title)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(format.message)
+                        if (format == ExportFormat.ZIP) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (includeImagesInExport) {
+                                            showExcludeImagesDialog = true
+                                        } else {
+                                            includeImagesInExport = true
+                                        }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Include images",
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Text(
+                                        text = "Applies only to this backup.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = includeImagesInExport,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            includeImagesInExport = true
+                                        } else {
+                                            showExcludeImagesDialog = true
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val includeImages = includeImagesInExport
+                            exportFormat = null
+                            includeImagesInExport = true
+                            showExcludeImagesDialog = false
+
+                            fileOperationInProgress = true
+                            scope.launch {
+                                try {
+                                    val document = when (format) {
+                                        ExportFormat.ZIP -> {
+                                            val archive = viewModel.exportBackupArchiveFile(
+                                                includeImages = includeImages
+                                            )
+                                            try {
+                                                files.exportFile(
+                                                    archive.fileName,
+                                                    format.mimeType,
+                                                    archive.filePath
+                                                )
+                                            } finally {
+                                                archive.discard()
+                                            }
+                                        }
+                                        ExportFormat.JSON -> files.export(
+                                            checkNotNull(format.fileName),
+                                            format.mimeType,
+                                            viewModel.exportBackupJson()
+                                        )
+                                        ExportFormat.CSV -> files.export(
+                                            checkNotNull(format.fileName),
+                                            format.mimeType,
+                                            viewModel.exportBackupCsv()
+                                        )
+                                    }
+                                    if (document != null) {
+                                        exportedFile = ExportedFile(format, document)
+                                    }
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (tooLarge: BackupArchiveTooLargeWithImagesError) {
+                                    showOversizedImagesFallback = tooLarge.message
+                                } catch (error: Exception) {
+                                    exportError = error.message ?: "Export failed. Please try again."
+                                } finally {
+                                    fileOperationInProgress = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Export")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            exportFormat = null
+                            showExcludeImagesDialog = false
+                            includeImagesInExport = true
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+    }
+
+    showOversizedImagesFallback?.let { message ->
         AlertDialog(
             onDismissRequest = {
-                exportFormat = null
+                showOversizedImagesFallback = null
             },
             title = {
-                Text(format.title)
+                Text("Backup Exceeds Size Limit")
             },
             text = {
-                Text(format.message)
+                Text(
+                    "$message\n\nYou can cancel, or export a data-only backup without images. " +
+                        "Images on this device will stay untouched, but this backup will not be able to recover them."
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        exportFormat = null
-
+                        showOversizedImagesFallback = null
                         fileOperationInProgress = true
                         scope.launch {
                             try {
-                                val document = when (format) {
-                                    ExportFormat.ZIP -> {
-                                        val archive = viewModel.exportBackupArchive()
-                                        files.exportBytes(
-                                            archive.fileName,
-                                            format.mimeType,
-                                            archive.bytes
-                                        )
-                                    }
-                                    ExportFormat.JSON -> files.export(
-                                        checkNotNull(format.fileName),
-                                        format.mimeType,
-                                        viewModel.exportBackupJson()
+                                val archive = viewModel.exportBackupArchiveFile(includeImages = false)
+                                val document = try {
+                                    files.exportFile(
+                                        archive.fileName,
+                                        ExportFormat.ZIP.mimeType,
+                                        archive.filePath
                                     )
-                                    ExportFormat.CSV -> files.export(
-                                        checkNotNull(format.fileName),
-                                        format.mimeType,
-                                        viewModel.exportBackupCsv()
-                                    )
+                                } finally {
+                                    archive.discard()
                                 }
                                 if (document != null) {
-                                    exportedFile = ExportedFile(format, document)
+                                    exportedFile = ExportedFile(ExportFormat.ZIP, document)
                                 }
                             } catch (error: CancellationException) {
                                 throw error
@@ -491,13 +659,13 @@ fun SettingsScreen(
                         }
                     }
                 ) {
-                    Text("Export")
+                    Text("Export Without Images")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = {
-                        exportFormat = null
+                        showOversizedImagesFallback = null
                     }
                 ) {
                     Text("Cancel")
@@ -578,14 +746,21 @@ fun SettingsScreen(
                 },
                 text = {
                     Text(
-                        "Images were excluded from this backup, so no images will be restored and they cannot be recovered from this backup.\n\nAre you sure you want to continue?"
+                        when {
+                            preview.imagesExcluded && preview.existingLocalImageCount > 0 ->
+                                "Images were excluded from this backup, so they cannot be recovered. " +
+                                    "Continuing will remove the ${preview.existingLocalImageCount} receipt image(s) currently saved on this device.\n\nAre you sure you want to continue?"
+                            preview.imagesExcluded ->
+                                "Images were excluded from this backup, so no images will be restored and they cannot be recovered from this backup.\n\nAre you sure you want to continue?"
+                            else ->
+                                "This backup has no images. Continuing will remove the ${preview.existingLocalImageCount} receipt image(s) currently saved on this device.\n\nAre you sure you want to continue?"
+                        }
                     )
                 },
                 confirmButton = {
                     TextButton(
                         onClick = {
                             confirmRestoreWithoutImages = false
-                            restorePreview = null
                             applyPreparedBackup(
                                 preview,
                                 legacyDistance = legacyDistance.takeIf { preview.requiresLegacyUnitConfirmation },
@@ -611,6 +786,7 @@ fun SettingsScreen(
 
             AlertDialog(
                 onDismissRequest = {
+                    viewModel.discardPreview(preview)
                     restorePreview = null
                     confirmRestoreWithoutImages = false
                 },
@@ -623,13 +799,19 @@ fun SettingsScreen(
                             buildString {
                                 appendLine("Vehicles: ${preview.vehicleCount}")
                                 appendLine("Fuel entries: ${preview.entryCount}")
-                                append("Refuelling gaps: ${preview.gapCount}")
+                                appendLine("Refuelling gaps: ${preview.gapCount}")
+                                append("Receipt images: ${preview.incomingImageCount}")
                             }
                         )
-                        Text("This will replace your current vehicles, fuel entries, refuelling gaps, and settings.")
+                        Text("This will replace your current vehicles, fuel entries, refuelling gaps, receipt images, and settings.")
                         if (preview.imagesExcluded) {
                             Text(
                                 text = "Images were excluded from this backup, so they cannot be recovered.",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else if (preview.willLoseExistingImages) {
+                            Text(
+                                text = "This backup has no images. Restoring it will remove the ${preview.existingLocalImageCount} receipt image(s) on this device.",
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -673,10 +855,9 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            if (preview.imagesExcluded) {
+                            if (preview.requiresImageLossWarning) {
                                 confirmRestoreWithoutImages = true
                             } else {
-                                restorePreview = null
                                 confirmRestoreWithoutImages = false
                                 applyPreparedBackup(
                                     preview,
@@ -692,6 +873,7 @@ fun SettingsScreen(
                 dismissButton = {
                     TextButton(
                         onClick = {
+                            viewModel.discardPreview(preview)
                             restorePreview = null
                             confirmRestoreWithoutImages = false
                         }

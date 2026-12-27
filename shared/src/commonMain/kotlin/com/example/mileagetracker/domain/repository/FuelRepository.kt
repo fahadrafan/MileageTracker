@@ -22,6 +22,9 @@ interface FuelRepository {
     /** Observes the vehicle history in descending odometer and ID order. */
     fun getFuelEntriesForVehicle(vehicleId: Long): Flow<List<FuelEntry>>
 
+    /** Only entries with saved images appear in this map, keyed by entry ID. */
+    fun observeAttachmentCounts(vehicleId: Long): Flow<Map<Long, Int>>
+
     suspend fun getLatestEntry(vehicleId: Long): FuelEntry?
 
     suspend fun deleteEntry(entryId: Long)
