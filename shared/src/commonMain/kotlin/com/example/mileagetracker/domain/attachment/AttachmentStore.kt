@@ -92,8 +92,14 @@ interface AttachmentStore {
     /** Optimizes raw image bytes into staging, returning metadata for the staged file. */
     fun stageFromBytes(bytes: ByteArray, declaredMediaType: String? = null): StagedAttachment
 
-    /** Verifies and atomically moves a staged file into the permanent attachments directory. */
-    fun promoteStaged(fileName: String)
+    /**
+     * Verifies and atomically moves a staged file into the permanent attachments directory.
+     * Returns true if this call moved the file from staging, or false if it was already stored.
+     */
+    fun promoteStaged(fileName: String): Boolean
+
+    /** Moves a newly promoted file back into staging so a failed or cancelled save preserves the draft. */
+    fun restoreToStaged(fileName: String)
 
     /** Deletes a staged file if it exists. */
     fun discardStaged(fileName: String)

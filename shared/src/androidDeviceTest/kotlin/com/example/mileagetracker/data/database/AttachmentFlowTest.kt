@@ -6,13 +6,31 @@ import com.example.mileagetracker.attachment.AndroidAttachmentStore
 import com.example.mileagetracker.backup.AndroidBackupArchiveService
 import com.example.mileagetracker.backup.AndroidRestoreCoordinator
 import com.example.mileagetracker.backup.BackupAndRestoreManager
+import androidx.lifecycle.ViewModelStore
+import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.BackupImageStatus
+import com.example.mileagetracker.backup.InternalRestoreSnapshot
+import com.example.mileagetracker.backup.RestoreFailedError
 import com.example.mileagetracker.backup.RestoreJournal
+import com.example.mileagetracker.backup.RestoreJournalReadResult
 import com.example.mileagetracker.backup.RestoreJournalRecord
 import com.example.mileagetracker.backup.RestoreJournalState
+import com.example.mileagetracker.backup.RestoreRecoveryState
+import com.example.mileagetracker.backup.StandaloneJsonWithAttachmentsError
+import com.example.mileagetracker.backup.backupJson
+import com.example.mileagetracker.data.entity.UpiHandoffOperation
+import com.example.mileagetracker.domain.payment.UpiHandoffStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import com.example.mileagetracker.data.preferences.AppSettings
 import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.data.preferences.model.DistanceUnit
+import com.example.mileagetracker.data.preferences.model.FuelUnit
+import com.example.mileagetracker.data.preferences.model.ThemeMode
 import com.example.mileagetracker.data.repository.AttachmentSaveChanges
+import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.RoomFuelRepository
 import com.example.mileagetracker.data.repository.RoomRefuellingGapRepository
@@ -22,6 +40,7 @@ import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.repository.toEntity
+import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -194,9 +213,12 @@ class AttachmentFlowTest {
                     staged.forEach { assertTrue(store.exists(it.fileName)) }
 
                     // Simulate crash in PREPARED state after snapshotting attachments.
+                    val previousSnapshot = manager.exportSnapshotData()
                     val backupDir = File(journal.recoveryDir, "attachments_backup")
                     store.snapshotCurrentAttachments(backupDir)
-                    val payloadFile = journal.writeRollbackPayload(manager.exportJson(includeImages = true))
+                    val payloadFile = journal.writeRollbackPayload(
+                        backupJson.encodeToString(BackupData.serializer(), previousSnapshot)
+                    )
                     store.deleteStored(staged.first().fileName)
                     assertFalse(store.exists(staged.first().fileName))
                     journal.write(
@@ -210,8 +232,588 @@ class AttachmentFlowTest {
                         )
                     )
                     coordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
                     assertTrue(store.exists(staged.first().fileName))
-                    assertEquals(null, journal.read())
+                    assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
+                    // Repeating recovery is idempotent.
+                    coordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
+                    assertEquals(2, db.fuelEntryAttachmentDao().countAll())
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun retrospectiveSaveConfirmationKeepsStagedReceiptAndUpiDuplicatePreservesCommittedFile() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_f1").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val vehicleId = db.vehicleDao().insert(
+                        Vehicle(name = "Car", type = VehicleType.CAR, currency = Currency.INR).toEntity()
+                    )
+                    val service = RefuellingGapMutationService(
+                        db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao(),
+                        upiHandoffDao = db.upiHandoffDao(),
+                        attachmentDao = db.fuelEntryAttachmentDao(),
+                        pendingDeletionDao = db.pendingFileDeletionDao(),
+                        attachmentStore = store
+                    )
+                    service.saveFuelEntry(
+                        FuelEntry(vehicleId = vehicleId, dateMillis = 1_700_000_000_000L, odometerKm = 1000.0, amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = true)
+                    )
+                    service.saveFuelEntry(
+                        FuelEntry(vehicleId = vehicleId, dateMillis = 1_700_200_000_000L, odometerKm = 2000.0, amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = true)
+                    )
+                    val staged = store.stageFromBytes(testJpegBytes(Color.CYAN))
+                    val retroEntry = FuelEntry(
+                        vehicleId = vehicleId,
+                        dateMillis = 1_700_100_000_000L,
+                        odometerKm = 1500.0,
+                        amountPaid = 1000.0,
+                        fuelPrice = 100.0,
+                        fuelQuantity = 10.0,
+                        fullTank = true
+                    )
+
+                    // First attempt requires retrospective confirmation; staged file must remain untouched!
+                    assertFailsWith<FuelChronologyReviewRequired> {
+                        service.saveFuelEntry(
+                            entry = retroEntry,
+                            attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(staged))
+                        )
+                    }
+                    assertTrue(File(store.stagedPath(staged.fileName)).isFile)
+                    assertFalse(store.exists(staged.fileName))
+
+                    // Retrying after confirmation succeeds and persists the image.
+                    val savedId = service.saveFuelEntry(
+                        entry = retroEntry,
+                        allowRetrospectiveInsert = true,
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(staged))
+                    )
+                    assertEquals(1, db.fuelEntryAttachmentDao().countForEntry(savedId))
+                    assertTrue(store.exists(staged.fileName))
+
+                    // Duplicate UPI save must never delete an already-committed attachment file.
+                    val upiStaged = store.stageFromBytes(testJpegBytes(Color.MAGENTA))
+                    val upiEntry = FuelEntry(
+                        vehicleId = vehicleId,
+                        dateMillis = 1_700_300_000_000L,
+                        odometerKm = 2500.0,
+                        amountPaid = 1000.0,
+                        fuelPrice = 100.0,
+                        fuelQuantity = 10.0,
+                        fullTank = true
+                    )
+                    val first = service.saveFuelEntryForUpi(
+                        operationId = "upi-dup-test",
+                        entry = upiEntry,
+                        expectedCurrency = Currency.INR,
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(upiStaged))
+                    )
+                    assertFalse(first.isDuplicate)
+                    assertTrue(store.exists(upiStaged.fileName))
+
+                    val second = service.saveFuelEntryForUpi(
+                        operationId = "upi-dup-test",
+                        entry = upiEntry,
+                        expectedCurrency = Currency.INR,
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(upiStaged))
+                    )
+                    assertTrue(second.isDuplicate)
+                    assertTrue(store.exists(upiStaged.fileName))
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recoveryRestoresPreviousDatasetWhenCrashOccursBeforeDbAppliedAndHandlesEmptyGarage() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_f2").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            val journal = RestoreJournal(tempDir)
+            val archiveService = AndroidBackupArchiveService("1.0", "Android 16", attachmentStore = store)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val vehicleRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db, db.fuelEntryAttachmentDao(), db.pendingFileDeletionDao(), store)
+                    val fuelRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gapRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val prefsRepo = UserPreferencesRepository(db, vehicleDao = db.vehicleDao())
+                    val service = RefuellingGapMutationService(db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao(), attachmentDao = db.fuelEntryAttachmentDao(), pendingDeletionDao = db.pendingFileDeletionDao(), attachmentStore = store)
+                    val manager = BackupAndRestoreManager(db, vehicleRepo, fuelRepo, prefsRepo, gapRepo, attachmentDao = db.fuelEntryAttachmentDao())
+
+                    // Start with empty garage + non-default settings; force file promotion failure.
+                    val customSettings = AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.US_GALLONS, Currency.EUR)
+                    prefsRepo.restoreSettings(customSettings)
+
+                    val targetPayload = backupJson.encodeToString(
+                        BackupData.serializer(),
+                        BackupData(
+                            version = 3,
+                            vehicles = listOf(com.example.mileagetracker.backup.BackupVehicle(1L, "TargetCar", "XX", com.example.mileagetracker.domain.model.FuelType.PETROL, VehicleType.CAR, 50.0, 1.5, Currency.USD)),
+                            fuelEntries = emptyList(),
+                            settings = com.example.mileagetracker.backup.BackupSettings(ThemeMode.LIGHT, DistanceUnit.KM, FuelUnit.LITRES, Currency.USD)
+                        )
+                    )
+                    val failingEmptyCoordinator = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        onBeforeFilePromotion = { error("Simulated promotion failure") }
+                    )
+                    assertFailsWith<RestoreFailedError> {
+                        failingEmptyCoordinator.applyRestore(
+                            prepared = manager.prepareRestore(targetPayload),
+                            stagedAttachmentsDir = null,
+                            legacySourceDistance = null,
+                            legacySourceFuel = null
+                        )
+                    }
+                    assertEquals(RestoreRecoveryState.Ready, failingEmptyCoordinator.recoveryState.value)
+                    assertTrue(vehicleRepo.getAllVehiclesList().isEmpty())
+                    assertEquals(customSettings, prefsRepo.readInitializedSettings())
+
+                    // Standalone JSON with attachment references must be rejected.
+                    val vId = vehicleRepo.addVehicle(Vehicle(name = "SourceBike", type = VehicleType.BIKE, currency = Currency.INR))
+                    val att = store.stageFromBytes(testJpegBytes(Color.YELLOW))
+                    service.saveFuelEntry(
+                        FuelEntry(vehicleId = vId, dateMillis = 1_700_000_000_000L, odometerKm = 200.0, amountPaid = 200.0, fuelPrice = 100.0, fuelQuantity = 2.0, fullTank = true),
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(att))
+                    )
+                    val fullJson = manager.exportJson(includeImages = true)
+                    assertFailsWith<StandaloneJsonWithAttachmentsError> {
+                        manager.prepareRestore(fullJson, allowAttachments = false)
+                    }
+
+                    // Crash right after Room commits and BEFORE DB_APPLIED is written.
+                    val crashAfterDbCommit = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        onBeforeJournalWrite = { state ->
+                            if (state == RestoreJournalState.DB_APPLIED) throw RuntimeException("Simulated kill before DB_APPLIED")
+                        }
+                    )
+                    assertFailsWith<RestoreFailedError> {
+                        crashAfterDbCommit.applyRestore(
+                            prepared = manager.prepareRestore(targetPayload),
+                            stagedAttachmentsDir = null,
+                            legacySourceDistance = null,
+                            legacySourceFuel = null
+                        )
+                    }
+                    assertEquals("SourceBike", vehicleRepo.getAllVehiclesList().single().name)
+                    assertEquals(customSettings, prefsRepo.readInitializedSettings())
+                    assertTrue(store.exists(att.fileName))
+
+                    // Journal write failure after FILES_PROMOTED must NOT roll back only files.
+                    val targetExport = archiveService.createArchive(targetPayload, includeImages = false, hasExistingImages = true)
+                    val targetInspection = archiveService.inspectArchive(targetExport.bytes)
+                    val failAfterPromote = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        onBeforeJournalWrite = { state ->
+                            if (state == RestoreJournalState.FILES_PROMOTED) throw RuntimeException("Simulated write failure after promote")
+                        }
+                    )
+                    failAfterPromote.applyRestore(
+                        prepared = manager.prepareRestore(targetInspection.data),
+                        stagedAttachmentsDir = targetInspection.stagedAttachmentsDir,
+                        legacySourceDistance = null,
+                        legacySourceFuel = null
+                    )
+                    assertEquals("TargetCar", vehicleRepo.getAllVehiclesList().single().name)
+                    assertEquals(0, db.fuelEntryAttachmentDao().countAll())
+                    assertTrue(store.listStoredFileNames().isEmpty())
+
+                    // Corrupted journal must block normal use & refuse new restores.
+                    File(tempDir, "restore_journal.json").writeText("{corrupt")
+                    failAfterPromote.recoverUnfinishedRestore()
+                    assertTrue(failAfterPromote.recoveryState.value is RestoreRecoveryState.RecoveryRequired)
+                    assertFailsWith<RestoreFailedError> {
+                        failAfterPromote.applyRestore(
+                            prepared = manager.prepareRestore(targetPayload),
+                            stagedAttachmentsDir = null,
+                            legacySourceDistance = null,
+                            legacySourceFuel = null
+                        )
+                    }
+                    assertTrue(File(tempDir, "restore_journal.json").isFile)
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pendingAttachmentProcessingBlocksSaveAndPreservesErrors() = runBlocking {
+        withTestDatabaseFile { file ->
+            file.open().useDatabase { db ->
+                val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db)
+                val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                val service = RefuellingGapMutationService(db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao())
+                val vId = vRepo.addVehicle(Vehicle(name = "Car", type = VehicleType.CAR, currency = Currency.INR))
+                val vm = FuelEntryViewModel(fRepo, vRepo, service, gRepo)
+                vm.updateOdometer("1000")
+                vm.updateAmountPaid("500")
+                vm.updateFuelPrice("100")
+
+                vm.onAttachmentProcessingStarted(2)
+                assertTrue(vm.uiState.value.isProcessingAttachments)
+                vm.saveFuel(vId)
+                assertFalse(vm.uiState.value.saveSuccessful)
+                assertEquals(0, fRepo.getAllEntriesList().size)
+
+                vm.onAttachmentError("First image failed")
+                vm.onAttachmentProcessingFinished(1)
+                assertTrue(vm.uiState.value.isProcessingAttachments)
+                vm.saveFuel(vId)
+                assertEquals(0, fRepo.getAllEntriesList().size)
+
+                vm.onAttachmentProcessingFinished(1)
+                assertFalse(vm.uiState.value.isProcessingAttachments)
+                assertEquals("First image failed", vm.uiState.value.attachmentError)
+            }
+        }
+    }
+
+    @Test
+    fun incompleteSnapshotPreservesLiveReceiptAndOrphanDoesNotBlockRecovery() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_ab").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            val journal = RestoreJournal(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db, db.fuelEntryAttachmentDao(), db.pendingFileDeletionDao(), store)
+                    val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val pRepo = UserPreferencesRepository(db, vehicleDao = db.vehicleDao())
+                    val service = RefuellingGapMutationService(db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao(), attachmentDao = db.fuelEntryAttachmentDao(), pendingDeletionDao = db.pendingFileDeletionDao(), attachmentStore = store)
+                    val manager = BackupAndRestoreManager(db, vRepo, fRepo, pRepo, gRepo, attachmentDao = db.fuelEntryAttachmentDao(), upiHandoffDao = db.upiHandoffDao())
+
+                    val vId = vRepo.addVehicle(Vehicle(name = "Car", type = VehicleType.CAR, currency = Currency.INR))
+                    val staged = store.stageFromBytes(testJpegBytes(Color.BLUE))
+                    service.saveFuelEntry(
+                        FuelEntry(vehicleId = vId, dateMillis = 1_700_000_000_000L, odometerKm = 100.0, amountPaid = 500.0, fuelPrice = 100.0, fuelQuantity = 5.0, fullTank = true),
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(staged))
+                    )
+                    val liveBytes = store.readStoredBytes(staged.fileName)!!
+                    val liveSha = AndroidAttachmentStore.sha256Hex(liveBytes)
+
+                    // Finding A: PREPARED journal with rollback directory MISSING the receipt while live copy is intact.
+                    val previousInternal = manager.exportInternalSnapshot()
+                    val rollbackFile = journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), previousInternal))
+                    val incompleteBackupDir = File(journal.recoveryDir, "attachments_backup").apply { mkdirs() }
+                    journal.write(
+                        RestoreJournalRecord("op-missing", RestoreJournalState.PREPARED, 1L, rollbackFile.absolutePath, null, incompleteBackupDir.absolutePath, null)
+                    )
+                    val coordinator = AndroidRestoreCoordinator(manager, store, journal)
+                    assertEquals(RestoreRecoveryState.Recovering, coordinator.recoveryState.value)
+                    coordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
+                    assertTrue(store.exists(staged.fileName))
+                    assertEquals(liveSha, AndroidAttachmentStore.sha256Hex(store.readStoredBytes(staged.fileName)!!))
+
+                    // Finding A (both copies corrupt/missing): must NOT delete live file even on repeated RecoveryRequired.
+                    val rollbackFile2 = journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), previousInternal))
+                    val backupCorruptDir = File(journal.recoveryDir, "attachments_backup_2").apply { mkdirs() }
+                    File(backupCorruptDir, staged.fileName).writeBytes("corrupt-bytes".encodeToByteArray())
+                    File(store.attachmentsDir, staged.fileName).writeBytes("corrupt-live".encodeToByteArray())
+                    journal.write(
+                        RestoreJournalRecord("op-corrupt", RestoreJournalState.PREPARED, 2L, rollbackFile2.absolutePath, null, backupCorruptDir.absolutePath, null)
+                    )
+                    coordinator.recoverUnfinishedRestore()
+                    assertTrue(coordinator.recoveryState.value is RestoreRecoveryState.RecoveryRequired)
+                    assertTrue(store.exists(staged.fileName), "Live file must not be erased when rollback fails")
+                    coordinator.recoverUnfinishedRestore()
+                    assertTrue(coordinator.recoveryState.value is RestoreRecoveryState.RecoveryRequired)
+                    assertTrue(store.exists(staged.fileName))
+
+                    // Restore intact live bytes, then test Finding B: extra unreferenced orphan must NOT block recovery.
+                    File(store.attachmentsDir, staged.fileName).writeBytes(liveBytes)
+                    val orphanName = "orphan-file-1.jpg"
+                    File(store.attachmentsDir, orphanName).writeBytes(testJpegBytes(Color.RED))
+                    val rollbackFile3 = journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), previousInternal))
+                    val emptyBackupDir3 = File(journal.recoveryDir, "attachments_backup_3").apply { mkdirs() }
+                    journal.write(
+                        RestoreJournalRecord("op-orphan", RestoreJournalState.PREPARED, 3L, rollbackFile3.absolutePath, null, emptyBackupDir3.absolutePath, null)
+                    )
+                    coordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
+                    assertTrue(store.exists(staged.fileName))
+                    assertFalse(store.exists(orphanName))
+                    assertTrue(File(store.quarantineDir, orphanName).isFile)
+                    // Repeating recovery stays Ready.
+                    coordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, coordinator.recoveryState.value)
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun reopenedDatabaseRecoversPreparedJournalPreservesUpiAndSerializesOperations() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_cde").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            val journal = RestoreJournal(tempDir)
+            withTestDatabaseFile { file ->
+                var savedAttFile = ""
+                var savedRollbackPath = ""
+                var savedBackupDir = ""
+                var expectedUpiId = "upi-pending-1"
+                val targetPayload = backupJson.encodeToString(
+                    BackupData.serializer(),
+                    BackupData(
+                        version = 3,
+                        vehicles = listOf(com.example.mileagetracker.backup.BackupVehicle(9L, "TargetCar", "ZZ", com.example.mileagetracker.domain.model.FuelType.PETROL, VehicleType.CAR, 50.0, 1.5, Currency.USD)),
+                        fuelEntries = emptyList(),
+                        settings = com.example.mileagetracker.backup.BackupSettings(ThemeMode.LIGHT, DistanceUnit.KM, FuelUnit.LITRES, Currency.USD)
+                    )
+                )
+
+                // Session 1: create source dataset with pending UPI handoff + receipt, persist PREPARED journal,
+                // apply target DB (simulating crash right after Room commit and before DB_APPLIED).
+                file.open().useDatabase { db ->
+                    val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db, db.fuelEntryAttachmentDao(), db.pendingFileDeletionDao(), store)
+                    val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val pRepo = UserPreferencesRepository(db, vehicleDao = db.vehicleDao())
+                    val service = RefuellingGapMutationService(db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao(), upiHandoffDao = db.upiHandoffDao(), attachmentDao = db.fuelEntryAttachmentDao(), pendingDeletionDao = db.pendingFileDeletionDao(), attachmentStore = store)
+                    val manager = BackupAndRestoreManager(db, vRepo, fRepo, pRepo, gRepo, attachmentDao = db.fuelEntryAttachmentDao(), upiHandoffDao = db.upiHandoffDao())
+
+                    pRepo.restoreSettings(AppSettings(ThemeMode.DARK, DistanceUnit.MILES, FuelUnit.US_GALLONS, Currency.EUR))
+                    val vId = vRepo.addVehicle(Vehicle(name = "SourceBike", type = VehicleType.BIKE, currency = Currency.INR))
+                    val att = store.stageFromBytes(testJpegBytes(Color.GREEN))
+                    savedAttFile = att.fileName
+                    val savedUpi = service.saveFuelEntryForUpi(
+                        operationId = expectedUpiId,
+                        entry = FuelEntry(vehicleId = vId, dateMillis = 1_700_000_000_000L, odometerKm = 300.0, amountPaid = 300.0, fuelPrice = 100.0, fuelQuantity = 3.0, fullTank = true),
+                        expectedCurrency = Currency.INR,
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(att))
+                    )
+                    assertEquals(UpiHandoffStatus.SAVED_PENDING_LAUNCH, savedUpi.status)
+
+                    val prevInternal = manager.exportInternalSnapshot()
+                    val backupDir = File(journal.recoveryDir, "attachments_backup")
+                    assertTrue(store.snapshotReferencedAttachments(prevInternal.data.attachments, backupDir))
+                    val rollbackFile = journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), prevInternal))
+                    savedRollbackPath = rollbackFile.absolutePath
+                    savedBackupDir = backupDir.absolutePath
+
+                    // Apply target DB directly without advancing journal beyond PREPARED.
+                    manager.applyRestore(manager.prepareRestore(targetPayload))
+                    journal.write(
+                        RestoreJournalRecord("op-reopen", RestoreJournalState.PREPARED, 10L, savedRollbackPath, null, savedBackupDir, null)
+                    )
+                }
+
+                // Session 2: reopen DB, construct a brand-new coordinator -> recovers source dataset + UPI handoff!
+                file.open().useDatabase { db ->
+                    val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db, db.fuelEntryAttachmentDao(), db.pendingFileDeletionDao(), store)
+                    val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val pRepo = UserPreferencesRepository(db, vehicleDao = db.vehicleDao())
+                    val manager = BackupAndRestoreManager(db, vRepo, fRepo, pRepo, gRepo, attachmentDao = db.fuelEntryAttachmentDao(), upiHandoffDao = db.upiHandoffDao())
+
+                    val freshCoordinator = AndroidRestoreCoordinator(manager, store, journal)
+                    assertEquals(RestoreRecoveryState.Recovering, freshCoordinator.recoveryState.value)
+                    freshCoordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, freshCoordinator.recoveryState.value)
+                    assertEquals("SourceBike", vRepo.getAllVehiclesList().single().name)
+                    assertEquals(ThemeMode.DARK, pRepo.readInitializedSettings().themeMode)
+                    assertTrue(store.exists(savedAttFile))
+                    val restoredUpi = db.upiHandoffDao().getById(expectedUpiId)
+                    assertEquals(UpiHandoffStatus.SAVED_PENDING_LAUNCH.name, restoredUpi?.status)
+                    assertEquals(1, db.upiHandoffDao().getAll().size)
+
+                    // Finding D: permanent journal corruption offers recoverFromSavedSnapshot().
+                    val prevInternal = manager.exportInternalSnapshot()
+                    val backupDir = File(journal.recoveryDir, "attachments_backup")
+                    assertTrue(store.snapshotReferencedAttachments(prevInternal.data.attachments, backupDir))
+                    journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), prevInternal))
+                    File(tempDir, "restore_journal.json").writeText("{broken json")
+                    freshCoordinator.recoverUnfinishedRestore()
+                    val req = freshCoordinator.recoveryState.value as RestoreRecoveryState.RecoveryRequired
+                    assertTrue(req.isPermanentCorruption)
+                    assertTrue(req.canRestoreSavedSnapshot)
+                    freshCoordinator.recoverFromSavedSnapshot()
+                    assertEquals(RestoreRecoveryState.Ready, freshCoordinator.recoveryState.value)
+                    assertEquals("SourceBike", vRepo.getAllVehiclesList().single().name)
+                    assertEquals(1, db.upiHandoffDao().getAll().size)
+
+                    // Finding C: concurrent recoverUnfinishedRestore() is ignored while applyRestore() holds the mutex.
+                    val paused = CompletableDeferred<Unit>()
+                    val release = CompletableDeferred<Unit>()
+                    val lockCoordinator = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        onBeforeFilePromotion = {
+                            paused.complete(Unit)
+                            kotlinx.coroutines.runBlocking { release.await() }
+                        }
+                    )
+                    val restoreJob = async {
+                        lockCoordinator.applyRestore(
+                            prepared = manager.prepareRestore(targetPayload),
+                            stagedAttachmentsDir = null,
+                            legacySourceDistance = null,
+                            legacySourceFuel = null
+                        )
+                    }
+                    paused.await()
+                    assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
+                    // Second recovery must return without interrupting active restore.
+                    lockCoordinator.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Restoring, lockCoordinator.recoveryState.value)
+                    release.complete(Unit)
+                    restoreJob.await()
+                    assertEquals(RestoreRecoveryState.Ready, lockCoordinator.recoveryState.value)
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun viewModelCleanupDiscardsUnclaimedCameraAndLateStagedFiles() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_f").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db)
+                    val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val service = RefuellingGapMutationService(db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao())
+                    var cleanedCamera: String? = null
+                    val vmStore = ViewModelStore()
+                    val vm = FuelEntryViewModel(fRepo, vRepo, service, gRepo, attachmentStore = store)
+                    vm.pendingCameraFileName = "receipt_pending.jpg"
+                    vm.onDiscardCameraFile = { cleanedCamera = it }
+                    vmStore.put("fuel", vm)
+
+                    val stagedBeforeExit = store.stageFromBytes(testJpegBytes(Color.BLUE))
+                    vm.onAttachmentStaged(stagedBeforeExit)
+                    vmStore.clear()
+
+                    assertEquals("receipt_pending.jpg", cleanedCamera)
+                    assertFalse(File(store.stagingDir, stagedBeforeExit.fileName).exists())
+
+                    // A late staging result arriving after onCleared() must be discarded immediately.
+                    val lateStaged = store.stageFromBytes(testJpegBytes(Color.RED))
+                    vm.onAttachmentStaged(lateStaged)
+                    assertFalse(File(store.stagingDir, lateStaged.fileName).exists())
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun preparationFailureAndPostCommitHousekeepingNeverStickInRestoringAndUpiMismatchRollsBack() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_att_r3").toFile()
+        try {
+            val now = 1_700_000_000_000L
+            val store = AndroidAttachmentStore(tempDir, clock = { now })
+            val journal = RestoreJournal(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val vRepo = RoomVehicleRepository(db.vehicleDao(), db.fuelEntryDao(), db, db.fuelEntryAttachmentDao(), db.pendingFileDeletionDao(), store)
+                    val fRepo = RoomFuelRepository(db.fuelEntryDao())
+                    val gRepo = RoomRefuellingGapRepository(db.refuellingGapDao())
+                    val pRepo = UserPreferencesRepository(db, vehicleDao = db.vehicleDao())
+                    val service = RefuellingGapMutationService(
+                        db, db.refuellingGapDao(), db.fuelEntryDao(), db.vehicleDao(),
+                        upiHandoffDao = db.upiHandoffDao(),
+                        attachmentDao = db.fuelEntryAttachmentDao(),
+                        pendingDeletionDao = db.pendingFileDeletionDao(),
+                        attachmentStore = store
+                    )
+                    val manager = BackupAndRestoreManager(
+                        db, vRepo, fRepo, pRepo, gRepo,
+                        attachmentDao = db.fuelEntryAttachmentDao(),
+                        upiHandoffDao = db.upiHandoffDao()
+                    )
+
+                    val vId = vRepo.addVehicle(Vehicle(name = "KeepMe", type = VehicleType.CAR, currency = Currency.INR))
+                    val att = store.stageFromBytes(testJpegBytes(Color.BLUE))
+                    service.saveFuelEntryForUpi(
+                        operationId = "upi-keep-1",
+                        entry = FuelEntry(vehicleId = vId, dateMillis = now, odometerKm = 500.0, amountPaid = 500.0, fuelPrice = 100.0, fuelQuantity = 5.0, fullTank = true),
+                        expectedCurrency = Currency.INR,
+                        attachmentChanges = AttachmentSaveChanges(stagedAdditions = listOf(att))
+                    )
+                    val targetPayload = backupJson.encodeToString(
+                        BackupData.serializer(),
+                        BackupData(
+                            version = 3,
+                            vehicles = listOf(com.example.mileagetracker.backup.BackupVehicle(2L, "NewCar", "XX", com.example.mileagetracker.domain.model.FuelType.PETROL, VehicleType.CAR, 50.0, 1.5, Currency.USD)),
+                            fuelEntries = emptyList(),
+                            settings = com.example.mileagetracker.backup.BackupSettings(ThemeMode.LIGHT, DistanceUnit.KM, FuelUnit.LITRES, Currency.USD)
+                        )
+                    )
+
+                    // 1. Failing initial PREPARED journal write must return Ready, preserve live data, and clean temp recovery files.
+                    val failPrep = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        onBeforeJournalWrite = { state ->
+                            if (state == RestoreJournalState.PREPARED) throw RuntimeException("Disk error on initial journal")
+                        }
+                    )
+                    assertFailsWith<RestoreFailedError> {
+                        failPrep.applyRestore(manager.prepareRestore(targetPayload), null, null, null)
+                    }
+                    assertEquals(RestoreRecoveryState.Ready, failPrep.recoveryState.value)
+                    assertEquals("KeepMe", vRepo.getAllVehiclesList().single().name)
+                    assertTrue(store.exists(att.fileName))
+                    assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
+                    assertFalse(journal.recoveryDir.exists())
+
+                    // 2. Identical DB data/images but missing UPI handoff row must still roll back and restore UPI op!
+                    val prevWithUpi = manager.exportInternalSnapshot()
+                    assertEquals(1, prevWithUpi.upiOperations.size)
+                    val backupDir = File(journal.recoveryDir, "attachments_backup")
+                    assertTrue(store.snapshotReferencedAttachments(prevWithUpi.data.attachments, backupDir))
+                    val rollbackFile = journal.writeRollbackPayload(backupJson.encodeToString(InternalRestoreSnapshot.serializer(), prevWithUpi))
+                    db.upiHandoffDao().deleteAll()
+                    assertEquals(0, db.upiHandoffDao().getAll().size)
+                    journal.write(RestoreJournalRecord("op-upi", RestoreJournalState.PREPARED, now, rollbackFile.absolutePath, null, backupDir.absolutePath, null))
+                    failPrep.recoverUnfinishedRestore()
+                    assertEquals(RestoreRecoveryState.Ready, failPrep.recoveryState.value)
+                    assertEquals(1, db.upiHandoffDao().getAll().size)
+                    assertEquals("upi-keep-1", db.upiHandoffDao().getAll().single().operationId)
+
+                    // 3. Failing pendingDeletionNamesProvider after commit must NOT stick in Restoring!
+                    val failHousekeeping = AndroidRestoreCoordinator(
+                        manager, store, journal,
+                        pendingDeletionNamesProvider = { throw RuntimeException("Transient DB error") }
+                    )
+                    failHousekeeping.applyRestore(manager.prepareRestore(targetPayload), null, null, null)
+                    assertEquals(RestoreRecoveryState.Ready, failHousekeeping.recoveryState.value)
+                    assertEquals("NewCar", vRepo.getAllVehiclesList().single().name)
+
+                    // 4. Quarantine retention deletes only files older than 7 days.
+                    val oldFile = File(store.quarantineDir, "old.jpg").apply {
+                        writeBytes(byteArrayOf(1))
+                        setLastModified(now - AndroidAttachmentStore.DEFAULT_QUARANTINE_RETENTION_MILLIS - 1_000L)
+                    }
+                    val freshFile = File(store.quarantineDir, "fresh.jpg").apply {
+                        writeBytes(byteArrayOf(2))
+                        setLastModified(now - 1_000L)
+                    }
+                    store.cleanupExpiredQuarantine(nowMillis = now)
+                    assertFalse(oldFile.exists())
+                    assertTrue(freshFile.exists())
                 }
             }
         } finally {

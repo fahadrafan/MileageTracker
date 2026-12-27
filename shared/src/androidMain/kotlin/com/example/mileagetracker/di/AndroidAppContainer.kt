@@ -6,30 +6,46 @@ import com.example.mileagetracker.backup.AndroidBackupArchiveService
 import com.example.mileagetracker.backup.AndroidRestoreCoordinator
 import com.example.mileagetracker.backup.BackupStaging
 import com.example.mileagetracker.backup.RestoreJournal
+import com.example.mileagetracker.backup.RestoreJournalReadResult
 import com.example.mileagetracker.data.database.openFuelGarageDatabase
 import com.example.mileagetracker.data.preferences.readLegacySettings
 import com.example.mileagetracker.shared.getPlatformName
+import java.io.File
 
 fun openAndroidAppContainer(context: Context): AppContainer {
     val applicationContext = context.applicationContext
     BackupStaging.removeOrphans(applicationContext.cacheDir)
+    val exportDir = File(applicationContext.cacheDir, "backup_exports").apply {
+        deleteRecursively()
+        mkdirs()
+    }
     val attachmentStore = AndroidAttachmentStore(applicationContext)
     attachmentStore.cleanupOrphanedStaging()
     val restoreJournal = RestoreJournal(applicationContext.filesDir)
-    // Only clean orphaned restore staging dirs when no unfinished restore journal exists.
-    if (restoreJournal.read() == null) {
+    // Only clean orphaned restore staging and expired quarantine files when no journal exists.
+    if (restoreJournal.readResult() is RestoreJournalReadResult.Absent) {
         attachmentStore.cleanupRestoreStagingSessions()
+        attachmentStore.cleanupExpiredQuarantine()
     }
+    val database = openFuelGarageDatabase(applicationContext)
     return AppContainer(
-        database = openFuelGarageDatabase(applicationContext),
+        database = database,
         backupArchiveService = AndroidBackupArchiveService(
             appVersion = appVersion(applicationContext),
             platform = getPlatformName(),
-            attachmentStore = attachmentStore
+            attachmentStore = attachmentStore,
+            exportDir = exportDir
         ),
         attachmentStore = attachmentStore,
         restoreCoordinatorFactory = { manager ->
-            AndroidRestoreCoordinator(manager, attachmentStore, restoreJournal)
+            AndroidRestoreCoordinator(
+                backupAndRestoreManager = manager,
+                attachmentStore = attachmentStore,
+                restoreJournal = restoreJournal,
+                pendingDeletionNamesProvider = {
+                    database.pendingFileDeletionDao().getAll().map { it.fileName }.toSet()
+                }
+            )
         },
         loadInitialSettings = { readLegacySettings(applicationContext) }
     )

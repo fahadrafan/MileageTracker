@@ -212,6 +212,89 @@ class BackupArchiveAttachmentsTest {
         }
     }
 
+    @Test
+    fun streamingExportEnforcesArchiveLimitDuringWriteAndCleansUpTempFile() {
+        val exportDir = File(tempDir, "exports").apply { mkdirs() }
+        val tightArchiveService = AndroidBackupArchiveService(
+            appVersion = "1.0",
+            platform = "Android 16",
+            limits = BackupArchiveLimits(maxArchiveBytes = 2_000L),
+            clock = { Instant.parse("2026-12-27T10:00:00Z").toEpochMilli() },
+            zoneId = { ZoneId.of("Asia/Kolkata") },
+            attachmentStore = store,
+            exportDir = exportDir
+        )
+        // High-entropy incompressible bytes so compressed ZIP exceeds 2,000 bytes during write.
+        val randomBytes = java.util.Random(42).let { rng -> ByteArray(5_000).also { rng.nextBytes(it) } }
+        val att = putStoredAttachment("stream-1", randomBytes)
+        val data = sampleData(listOf(att))
+        val payloadJson = backupJson.encodeToString(BackupData.serializer(), data)
+
+        assertFailsWith<BackupArchiveTooLargeWithImagesError> {
+            tightArchiveService.createArchiveFile(payloadJson, includeImages = true, hasExistingImages = true)
+        }
+        assertTrue(exportDir.listFiles().orEmpty().isEmpty(), "Temp export file must be cleaned up on limit overflow")
+    }
+
+    @Test
+    fun restoreJournalDistinguishesAbsentPresentAndCorrupted() {
+        val journal = RestoreJournal(tempDir)
+        assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
+
+        val record = RestoreJournalRecord(
+            operationId = "op-1",
+            state = RestoreJournalState.PREPARED,
+            createdAtMillis = 123L,
+            backupJsonPath = "/tmp/prev.json",
+            targetJsonPath = "/tmp/target.json",
+            attachmentsBackupDir = "/tmp/backup",
+            stagedAttachmentsDir = null
+        )
+        journal.write(record)
+        val present = journal.readResult()
+        assertTrue(present is RestoreJournalReadResult.Present)
+        assertEquals(record, present.record)
+
+        File(tempDir, "restore_journal.json").writeText("{not valid json")
+        val corrupted = journal.readResult()
+        assertTrue(corrupted is RestoreJournalReadResult.Corrupted)
+        assertTrue(corrupted.isPermanent)
+
+        // Quarantine preserves the corrupt journal file as forensic evidence.
+        assertTrue(journal.quarantineCorruptedJournal(999L))
+        assertTrue(journal.readResult() is RestoreJournalReadResult.Absent)
+        assertTrue(File(tempDir, "restore_journal.corrupt_999.json").isFile)
+    }
+
+    @Test
+    fun restoreJournalClearPreservesSnapshotsIfJournalCannotBeDeleted() {
+        val journal = RestoreJournal(tempDir)
+        val snap = journal.writeRollbackPayload("{}")
+        journal.write(
+            RestoreJournalRecord(
+                operationId = "op-del",
+                state = RestoreJournalState.PREPARED,
+                createdAtMillis = 123L,
+                backupJsonPath = snap.absolutePath,
+                targetJsonPath = null,
+                attachmentsBackupDir = tempDir.absolutePath,
+                stagedAttachmentsDir = null
+            )
+        )
+        // On non-root POSIX hosts, making parent directory read-only blocks unlink.
+        val readOnlySet = tempDir.setWritable(false)
+        try {
+            if (readOnlySet && !tempDir.canWrite()) {
+                assertTrue(!journal.clear(), "clear() must return false when journal unlink fails")
+                assertTrue(snap.isFile, "recovery snapshot must be preserved when journal deletion fails")
+            }
+        } finally {
+            tempDir.setWritable(true)
+        }
+        assertTrue(journal.clear())
+        assertTrue(!snap.exists())
+    }
+
     private fun zipOf(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

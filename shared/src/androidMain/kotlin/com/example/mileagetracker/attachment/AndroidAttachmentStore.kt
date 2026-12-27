@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.StatFs
+import com.example.mileagetracker.backup.BackupFuelEntryAttachment
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.attachment.AttachmentStore
 import com.example.mileagetracker.domain.attachment.AttachmentTooLargeException
@@ -46,6 +47,8 @@ class AndroidAttachmentStore(
     val trashDir = File(baseDir, "attachments_trash")
     val restoreStagingDir = File(baseDir, "attachments_restore_staging")
     val restoreBackupDir = File(baseDir, "attachments_restore_backup")
+    /** Unreferenced files quarantined during recovery; retained for [DEFAULT_QUARANTINE_RETENTION_MILLIS] (7 days). */
+    val quarantineDir = File(baseDir, "attachments_quarantine")
 
     init {
         ensureDirs()
@@ -57,6 +60,7 @@ class AndroidAttachmentStore(
         trashDir.mkdirs()
         restoreStagingDir.mkdirs()
         restoreBackupDir.mkdirs()
+        quarantineDir.mkdirs()
     }
 
     override fun stageFromBytes(bytes: ByteArray, declaredMediaType: String?): StagedAttachment {
@@ -204,16 +208,26 @@ class AndroidAttachmentStore(
         }
     }
 
-    override fun promoteStaged(fileName: String) {
+    override fun promoteStaged(fileName: String): Boolean {
         require(AttachmentPolicy.isSafeFileName(fileName)) { "Unsafe attachment filename: $fileName" }
         ensureDirs()
         val source = File(stagingDir, fileName)
         if (!source.isFile) {
-            if (File(attachmentsDir, fileName).isFile) return
+            if (File(attachmentsDir, fileName).isFile) return false
             throw IOException("Staged attachment file is missing: $fileName")
         }
         val target = File(attachmentsDir, fileName)
         atomicMove(source, target)
+        return true
+    }
+
+    override fun restoreToStaged(fileName: String) {
+        if (!AttachmentPolicy.isSafeFileName(fileName)) return
+        ensureDirs()
+        val source = File(attachmentsDir, fileName)
+        if (!source.isFile) return
+        val target = File(stagingDir, fileName)
+        runCatching { atomicMove(source, target) }
     }
 
     override fun discardStaged(fileName: String) {
@@ -296,6 +310,51 @@ class AndroidAttachmentStore(
     }
 
     /**
+     * Checks that a single file exists, is readable, and matches the expected size and SHA-256.
+     */
+    fun verifyFileMatches(file: File, expected: BackupFuelEntryAttachment): Boolean {
+        if (!AttachmentPolicy.isSafeFileName(expected.fileName)) return false
+        return runCatching {
+            file.isFile &&
+                file.canRead() &&
+                file.length() == expected.byteLength &&
+                sha256Hex(file).equals(expected.sha256, ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Verifies every referenced attachment exists in [dir] with matching size and SHA-256.
+     */
+    fun verifyReferencedFilesIn(expected: List<BackupFuelEntryAttachment>, dir: File): Boolean {
+        if (expected.isEmpty()) return true
+        if (!dir.isDirectory || !dir.canRead()) return false
+        return expected.all { att -> verifyFileMatches(File(dir, att.fileName), att) }
+    }
+
+    /**
+     * Copies ONLY referenced managed attachments into [backupDir] and verifies each copy's
+     * size and SHA-256 immediately. Returns false if any required file is missing or corrupt.
+     */
+    fun snapshotReferencedAttachments(
+        expected: List<BackupFuelEntryAttachment>,
+        backupDir: File
+    ): Boolean {
+        deleteDirectoryRecursively(backupDir)
+        if (!backupDir.mkdirs() && !backupDir.isDirectory) return false
+        return runCatching {
+            for (att in expected) {
+                if (!AttachmentPolicy.isSafeFileName(att.fileName)) return false
+                val source = File(attachmentsDir, att.fileName)
+                if (!verifyFileMatches(source, att)) return false
+                val target = File(backupDir, att.fileName)
+                copyFileWithSync(source, target)
+                if (!verifyFileMatches(target, att)) return false
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
      * Copies current managed attachments into `backupDir` so a restore can roll back completely.
      */
     fun snapshotCurrentAttachments(backupDir: File) {
@@ -304,52 +363,136 @@ class AndroidAttachmentStore(
         attachmentsDir.listFiles()
             ?.filter { it.isFile && AttachmentPolicy.isSafeFileName(it.name) }
             ?.forEach { file ->
-                val target = File(backupDir, file.name)
-                file.inputStream().use { input ->
-                    FileOutputStream(target).use { out ->
-                        input.copyTo(out)
-                        out.fd.sync()
-                    }
-                }
+                copyFileWithSync(file, File(backupDir, file.name))
             }
     }
 
     /**
-     * Replaces the contents of `attachmentsDir` with files from `sourceDir`.
-     * Uses atomic move when on the same filesystem.
+     * Replaces managed attachments with verified files from [sourceDir].
+     * Validates every expected file BEFORE modifying any live file.
+     * Unreferenced old files are removed only after all target files are safely in place.
      */
-    fun replaceAllAttachmentsFrom(sourceDir: File) {
+    fun replaceAllAttachmentsFrom(
+        sourceDir: File,
+        expected: List<BackupFuelEntryAttachment>
+    ) {
         ensureDirs()
-        // Remove existing files that are not part of the new snapshot.
+        if (!verifyReferencedFilesIn(expected, sourceDir)) {
+            throw IOException("One or more incoming receipt images failed verification.")
+        }
+        val expectedNames = expected.map { it.fileName }.toSet()
+        for (att in expected) {
+            val incoming = File(sourceDir, att.fileName)
+            val target = File(attachmentsDir, att.fileName)
+            atomicMove(incoming, target)
+        }
         attachmentsDir.listFiles()
-            ?.filter { it.isFile }
-            ?.forEach { it.delete() }
-        sourceDir.listFiles()
-            ?.filter { it.isFile && AttachmentPolicy.isSafeFileName(it.name) }
-            ?.forEach { incoming ->
-                val target = File(attachmentsDir, incoming.name)
-                atomicMove(incoming, target)
-            }
+            ?.filter { it.isFile && it.name !in expectedNames }
+            ?.forEach { old -> old.delete() }
     }
 
-    /** Restores `attachmentsDir` by copying back from `backupDir` (keeps backup intact until commit). */
+    /**
+     * Safely restores every referenced attachment from [backupDir], falling back to an intact
+     * live copy in [attachmentsDir] when [backupDir] is missing or corrupt.
+     * NEVER deletes any live file before verifying all required copies exist and staging them.
+     */
+    fun restoreReferencedFilesSafely(
+        expected: List<BackupFuelEntryAttachment>,
+        backupDir: File
+    ): Boolean {
+        ensureDirs()
+        val chosenSources = mutableListOf<Pair<BackupFuelEntryAttachment, File?>>() // null = already valid live
+        for (att in expected) {
+            if (!AttachmentPolicy.isSafeFileName(att.fileName)) return false
+            val backupCandidate = File(backupDir, att.fileName)
+            val liveCandidate = File(attachmentsDir, att.fileName)
+            when {
+                verifyFileMatches(backupCandidate, att) -> chosenSources.add(att to backupCandidate)
+                verifyFileMatches(liveCandidate, att) -> chosenSources.add(att to null)
+                else -> return false
+            }
+        }
+        val needsCopy = chosenSources.filter { it.second != null }
+        if (needsCopy.isEmpty()) return true
+
+        val stageDir = createRestoreSessionDir("recover_${UUID.randomUUID()}")
+        return try {
+            for ((att, src) in needsCopy) {
+                val staged = File(stageDir, att.fileName)
+                copyFileWithSync(checkNotNull(src), staged)
+                if (!verifyFileMatches(staged, att)) return false
+            }
+            for ((att, _) in needsCopy) {
+                atomicMove(File(stageDir, att.fileName), File(attachmentsDir, att.fileName))
+            }
+            verifyReferencedFilesIn(expected, attachmentsDir)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            deleteDirectoryRecursively(stageDir)
+        }
+    }
+
+    /**
+     * Moves unreferenced files out of `attachmentsDir` into `quarantineDir` instead of
+     * blocking recovery or silently deleting potentially recoverable data.
+     */
+    fun quarantineUnreferencedFiles(
+        referencedFileNames: Set<String>,
+        protectedFileNames: Set<String> = emptySet()
+    ): Int {
+        ensureDirs()
+        var moved = 0
+        attachmentsDir.listFiles()
+            ?.filter {
+                it.isFile &&
+                    AttachmentPolicy.isSafeFileName(it.name) &&
+                    it.name !in referencedFileNames &&
+                    it.name !in protectedFileNames
+            }
+            ?.forEach { orphan ->
+                val target = File(quarantineDir, orphan.name)
+                runCatching {
+                    atomicMove(orphan, target)
+                    moved++
+                }
+            }
+        return moved
+    }
+
+    /**
+     * Deletes quarantined orphan files older than [retentionMillis] (default 7 days).
+     * Call only when no restore journal is active.
+     */
+    fun cleanupExpiredQuarantine(
+        retentionMillis: Long = DEFAULT_QUARANTINE_RETENTION_MILLIS,
+        nowMillis: Long = clock()
+    ) {
+        if (!quarantineDir.isDirectory) return
+        val cutoff = nowMillis - retentionMillis
+        quarantineDir.listFiles()
+            ?.filter { it.isFile && it.lastModified() < cutoff }
+            ?.forEach { it.delete() }
+    }
+
+    /** Legacy non-verified helper retained only for backwards compatibility. */
     fun restoreFromSnapshot(backupDir: File) {
         ensureDirs()
-        attachmentsDir.listFiles()
-            ?.filter { it.isFile }
-            ?.forEach { it.delete() }
-        if (!backupDir.isDirectory) return
+        if (!backupDir.isDirectory || !backupDir.canRead()) return
         backupDir.listFiles()
             ?.filter { it.isFile && AttachmentPolicy.isSafeFileName(it.name) }
             ?.forEach { file ->
-                val target = File(attachmentsDir, file.name)
-                file.inputStream().use { input ->
-                    FileOutputStream(target).use { out ->
-                        input.copyTo(out)
-                        out.fd.sync()
-                    }
-                }
+                copyFileWithSync(file, File(attachmentsDir, file.name))
             }
+    }
+
+    private fun copyFileWithSync(source: File, target: File) {
+        source.inputStream().use { input ->
+            FileOutputStream(target).use { out ->
+                input.copyTo(out)
+                out.fd.sync()
+            }
+        }
     }
 
     fun cleanupRestoreStagingSessions() {
@@ -446,6 +589,7 @@ class AndroidAttachmentStore(
     companion object {
         private const val MAX_RAW_IMPORT_BYTES = 50L * 1024 * 1024
         private const val MIN_REQUIRED_FREE_BYTES = 20L * 1024 * 1024
+        const val DEFAULT_QUARANTINE_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256")

@@ -11,8 +11,17 @@ interface UpiHandoffDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(operation: UpiHandoffOperation)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(operations: List<UpiHandoffOperation>)
+
+    @Query("SELECT * FROM upi_handoff_operations ORDER BY createdAtMillis ASC, operationId ASC")
+    suspend fun getAll(): List<UpiHandoffOperation>
+
     @Query("SELECT * FROM upi_handoff_operations WHERE operationId = :operationId LIMIT 1")
     suspend fun getById(operationId: String): UpiHandoffOperation?
+
+    @Query("DELETE FROM upi_handoff_operations")
+    suspend fun deleteAll()
 
     @Query(
         "SELECT * FROM upi_handoff_operations " +

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.backup.BackupAndRestoreManager
 import com.example.mileagetracker.backup.BackupArchiveExport
+import com.example.mileagetracker.backup.BackupArchiveFileExport
 import com.example.mileagetracker.backup.BackupArchiveFormat
 import com.example.mileagetracker.backup.BackupArchiveInspection
 import com.example.mileagetracker.backup.BackupArchiveLimits
@@ -205,6 +206,19 @@ class SettingsViewModel(
         )
     }
 
+    suspend fun exportBackupArchiveFile(
+        includeImages: Boolean = true
+    ): BackupArchiveFileExport = withContext(Dispatchers.Default) {
+        val manager = requireNotNull(backupAndRestoreManager)
+        val archive = requireNotNull(backupArchiveService)
+        val hasExistingImages = manager.countExistingAttachments() > 0
+        archive.createArchiveFile(
+            payloadJson = manager.exportJson(includeImages = includeImages),
+            includeImages = includeImages,
+            hasExistingImages = hasExistingImages
+        )
+    }
+
     internal suspend fun prepareRestore(document: ImportDocument): RestorePreview =
         withContext(Dispatchers.Default) {
             val manager = requireNotNull(backupAndRestoreManager)
@@ -227,7 +241,7 @@ class SettingsViewModel(
                     )
                 }
                 is BackupInput.Legacy -> RestorePreview(
-                    prepared = manager.prepareRestore(input.json),
+                    prepared = manager.prepareRestore(input.json, allowAttachments = false),
                     isArchive = false,
                     imagesExcluded = false,
                     existingLocalImageCount = existingImages

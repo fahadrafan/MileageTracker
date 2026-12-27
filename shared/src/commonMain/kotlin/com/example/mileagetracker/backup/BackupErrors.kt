@@ -16,6 +16,10 @@ class InvalidBackupFileError(
     cause
 )
 
+class StandaloneJsonWithAttachmentsError : BackupError(
+    "This JSON file references receipt images, which cannot be restored from a standalone JSON file. Please import the complete ZIP backup instead."
+)
+
 class UnsupportedBackupVersionError(
     version: Int
 ) : BackupError(

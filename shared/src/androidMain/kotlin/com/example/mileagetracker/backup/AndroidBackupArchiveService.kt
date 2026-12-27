@@ -2,12 +2,13 @@ package com.example.mileagetracker.backup
 
 import com.example.mileagetracker.attachment.AndroidAttachmentStore
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.time.Instant
@@ -29,7 +30,8 @@ class AndroidBackupArchiveService(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneId: () -> ZoneId = { ZoneId.systemDefault() },
     private val json: Json = backupJson,
-    private val attachmentStore: AndroidAttachmentStore? = null
+    private val attachmentStore: AndroidAttachmentStore? = null,
+    private val exportDir: File? = null
 ) : BackupArchiveService {
 
     private var lastNameTimestamp: String? = null
@@ -43,6 +45,22 @@ class AndroidBackupArchiveService(
         includeImages: Boolean,
         hasExistingImages: Boolean
     ): BackupArchiveExport {
+        val fileExport = createArchiveFile(payloadJson, includeImages, hasExistingImages)
+        return try {
+            BackupArchiveExport(
+                fileName = fileExport.fileName,
+                bytes = File(fileExport.filePath).readBytes()
+            )
+        } finally {
+            fileExport.discard()
+        }
+    }
+
+    override fun createArchiveFile(
+        payloadJson: String,
+        includeImages: Boolean,
+        hasExistingImages: Boolean
+    ): BackupArchiveFileExport {
         val payloadBytes = payloadJson.encodeToByteArray()
         if (payloadBytes.size.toLong() > limits.maxPayloadBytes) {
             throw BackupArchiveTooLargeError(
@@ -148,28 +166,59 @@ class AndroidBackupArchiveService(
         if (limits.maxEntries < 2 + attachmentEntries.size) {
             throw BackupArchiveTooLargeError("the ZIP entry limit is too low.")
         }
-        var archiveBytes = writeZip(payloadBytes, manifestBytes, attachmentEntries, stored = false)
-        if (limits.exceedsRatio(total, archiveBytes.size.toLong())) {
-            archiveBytes = writeZip(payloadBytes, manifestBytes, attachmentEntries, stored = true)
-        }
-        if (limits.exceedsRatio(total, archiveBytes.size.toLong())) {
-            throw BackupArchiveTooLargeError("the ZIP exceeds the supported compression ratio.")
-        }
-        if (archiveBytes.size.toLong() > limits.maxArchiveBytes) {
-            if (attachmentEntries.isNotEmpty()) {
-                throw BackupArchiveTooLargeWithImagesError("the ZIP exceeds the 100 MiB archive limit.")
+        val targetDir = exportDir ?: attachmentStore?.stagingDir
+            ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        targetDir.mkdirs()
+        var tempFile = File.createTempFile("fg_export_", ".zip.tmp", targetDir)
+        try {
+            var writtenBytes = writeZipToFile(
+                target = tempFile,
+                payloadBytes = payloadBytes,
+                manifestBytes = manifestBytes,
+                attachments = attachmentEntries,
+                stored = false,
+                hasAttachments = attachmentEntries.isNotEmpty()
+            )
+            if (limits.exceedsRatio(total, writtenBytes)) {
+                tempFile.delete()
+                tempFile = File.createTempFile("fg_export_", ".zip.tmp", targetDir)
+                writtenBytes = writeZipToFile(
+                    target = tempFile,
+                    payloadBytes = payloadBytes,
+                    manifestBytes = manifestBytes,
+                    attachments = attachmentEntries,
+                    stored = true,
+                    hasAttachments = attachmentEntries.isNotEmpty()
+                )
             }
-            throw BackupArchiveTooLargeError("the backup ZIP is larger than the supported size limit.")
-        }
+            if (limits.exceedsRatio(total, writtenBytes)) {
+                throw BackupArchiveTooLargeError("the ZIP exceeds the supported compression ratio.")
+            }
+            if (writtenBytes > limits.maxArchiveBytes) {
+                if (attachmentEntries.isNotEmpty()) {
+                    throw BackupArchiveTooLargeWithImagesError("the ZIP exceeds the 100 MiB archive limit.")
+                }
+                throw BackupArchiveTooLargeError("the backup ZIP is larger than the supported size limit.")
+            }
 
-        val localTimestamp = localTime.format(backupTimestampFormat)
-        val fileName = synchronized(this) {
-            val sequence = if (localTimestamp == lastNameTimestamp) lastSequence + 1 else 0
-            lastNameTimestamp = localTimestamp
-            lastSequence = sequence
-            BackupArchiveNaming.fileName(localTimestamp, sequence)
+            val localTimestamp = localTime.format(backupTimestampFormat)
+            val fileName = synchronized(this) {
+                val sequence = if (localTimestamp == lastNameTimestamp) lastSequence + 1 else 0
+                lastNameTimestamp = localTimestamp
+                lastSequence = sequence
+                BackupArchiveNaming.fileName(localTimestamp, sequence)
+            }
+            val exportedFile = tempFile
+            return BackupArchiveFileExport(
+                fileName = fileName,
+                filePath = exportedFile.absolutePath,
+                byteLength = writtenBytes,
+                discard = { exportedFile.delete() }
+            )
+        } catch (error: Throwable) {
+            tempFile.delete()
+            throw error
         }
-        return BackupArchiveExport(fileName = fileName, bytes = archiveBytes)
     }
 
     override fun inspectArchive(bytes: ByteArray): BackupArchiveInspection =
@@ -302,14 +351,28 @@ class AndroidBackupArchiveService(
         return bytes
     }
 
-    private fun writeZip(
+    private fun writeZipToFile(
+        target: File,
         payloadBytes: ByteArray,
         manifestBytes: ByteArray,
         attachments: List<Pair<BackupAttachmentReference, File>>,
-        stored: Boolean
-    ): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip ->
+        stored: Boolean,
+        hasAttachments: Boolean
+    ): Long {
+        FileOutputStream(target).use { fileOut ->
+            val buffered = BufferedOutputStream(fileOut, READ_BUFFER_SIZE)
+            val counting = BoundedCountingOutputStream(
+                delegate = buffered,
+                maxBytes = limits.maxArchiveBytes,
+                tooLargeError = {
+                    if (hasAttachments) {
+                        BackupArchiveTooLargeWithImagesError("the ZIP exceeds the ${limits.maxArchiveBytes} byte archive limit.")
+                    } else {
+                        BackupArchiveTooLargeError("the backup ZIP is larger than the supported size limit.")
+                    }
+                }
+            )
+            val zip = ZipOutputStream(counting)
             fun writeBytes(name: String, bytes: ByteArray) {
                 val entry = ZipEntry(name)
                 if (stored) {
@@ -324,12 +387,12 @@ class AndroidBackupArchiveService(
             }
             writeBytes(BACKUP_ARCHIVE_PAYLOAD_NAME, payloadBytes)
             writeBytes(BACKUP_ARCHIVE_MANIFEST_NAME, manifestBytes)
+            val buf = ByteArray(READ_BUFFER_SIZE)
             for ((ref, file) in attachments) {
                 val entry = ZipEntry(ref.path)
                 if (stored) {
                     val crc = CRC32()
                     file.inputStream().buffered().use { input ->
-                        val buf = ByteArray(READ_BUFFER_SIZE)
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
@@ -343,7 +406,6 @@ class AndroidBackupArchiveService(
                 }
                 zip.putNextEntry(entry)
                 file.inputStream().buffered().use { input ->
-                    val buf = ByteArray(READ_BUFFER_SIZE)
                     while (true) {
                         val read = input.read(buf)
                         if (read <= 0) break
@@ -352,8 +414,47 @@ class AndroidBackupArchiveService(
                 }
                 zip.closeEntry()
             }
+            zip.finish()
+            counting.flush()
+            fileOut.fd.sync()
+            return counting.bytesWritten
         }
-        return out.toByteArray()
+    }
+
+    private class BoundedCountingOutputStream(
+        private val delegate: OutputStream,
+        private val maxBytes: Long,
+        private val tooLargeError: () -> BackupError
+    ) : OutputStream() {
+        var bytesWritten: Long = 0L
+            private set
+
+        private fun checkAndAdd(count: Int) {
+            bytesWritten += count
+            if (bytesWritten > maxBytes) {
+                throw tooLargeError()
+            }
+        }
+
+        override fun write(b: Int) {
+            checkAndAdd(1)
+            delegate.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len <= 0) return
+            checkAndAdd(len)
+            delegate.write(b, off, len)
+        }
+
+        override fun flush() {
+            delegate.flush()
+        }
+
+        override fun close() {
+            delegate.flush()
+            delegate.close()
+        }
     }
 
     private fun parseManifest(bytes: ByteArray): BackupArchiveManifest {

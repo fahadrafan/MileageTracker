@@ -71,7 +71,8 @@ class AppContainer(
         fuelRepository,
         preferencesRepository,
         refuellingGapRepository,
-        attachmentDao = fuelEntryAttachmentDao
+        attachmentDao = fuelEntryAttachmentDao,
+        upiHandoffDao = upiHandoffDao
     )
     val restoreCoordinator: RestoreCoordinator? = restoreCoordinatorFactory?.invoke(backupAndRestoreManager)
 }

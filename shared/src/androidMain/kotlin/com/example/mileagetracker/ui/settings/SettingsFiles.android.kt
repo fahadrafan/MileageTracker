@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 @Composable
@@ -91,6 +92,24 @@ internal actual fun rememberSettingsFiles(): SettingsFiles {
                 val uri = selection.await { exportZip.launch(name) } ?: return null
                 writeExport(uri) { stream ->
                     stream.write(content)
+                }
+                return ExportDocument(share = { shareDocument(context, uri, mimeType) })
+            }
+
+            override suspend fun exportFile(name: String, mimeType: String, sourcePath: String): ExportDocument? {
+                val uri = selection.await { exportZip.launch(name) } ?: return null
+                val sourceFile = java.io.File(sourcePath)
+                val activeContext = coroutineContext
+                writeExport(uri) { stream ->
+                    sourceFile.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count <= 0) break
+                            activeContext.ensureActive()
+                            stream.write(buffer, 0, count)
+                        }
+                    }
                 }
                 return ExportDocument(share = { shareDocument(context, uri, mimeType) })
             }

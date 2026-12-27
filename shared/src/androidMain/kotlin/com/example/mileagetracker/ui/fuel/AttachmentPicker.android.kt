@@ -54,6 +54,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,35 +63,67 @@ import kotlinx.coroutines.withContext
 actual fun rememberAttachmentPicker(
     attachmentStore: AttachmentStore?,
     onAttachmentStaged: (StagedAttachment) -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onProcessingStarted: (Int) -> Unit,
+    onProcessingFinished: (Int) -> Unit,
+    processingScope: CoroutineScope?,
+    getPendingCameraFileName: () -> String?,
+    onPendingCameraFileNameChanged: (String?) -> Unit,
+    onRegisterCameraFileCleaner: (((String) -> Unit)?) -> Unit
 ): AttachmentPickerController {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val appContext = remember(context) { context.applicationContext }
+    val composeScope = rememberCoroutineScope()
+    val workScope = processingScope ?: composeScope
     val androidStore = attachmentStore as? AndroidAttachmentStore
     val currentOnStaged by rememberUpdatedState(onAttachmentStaged)
     val currentOnError by rememberUpdatedState(onError)
+    val currentOnProcessingStarted by rememberUpdatedState(onProcessingStarted)
+    val currentOnProcessingFinished by rememberUpdatedState(onProcessingFinished)
+    val currentGetPendingCameraFileName by rememberUpdatedState(getPendingCameraFileName)
+    val currentOnPendingCameraFileNameChanged by rememberUpdatedState(onPendingCameraFileNameChanged)
 
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            pendingCameraFile?.delete()
+    // Register a Context-free cleaner on the ViewModel so real screen exit cleans up
+    // unclaimed camera captures without deleting them during rotation/recreation.
+    DisposableEffect(appContext, onRegisterCameraFileCleaner) {
+        val capturesDir = File(appContext.cacheDir, "camera_captures")
+        onRegisterCameraFileCleaner { fileName ->
+            if (fileName.isNotBlank() && !fileName.contains('/') && !fileName.contains("..")) {
+                File(capturesDir, fileName).delete()
+            }
         }
+        onDispose { }
     }
 
     fun stageUris(uris: List<Uri>) {
         if (androidStore == null || uris.isEmpty()) return
-        scope.launch {
-            for (uri in uris) {
-                try {
-                    val staged = withContext(Dispatchers.IO) {
-                        androidStore.stageFromUri(context, uri)
+        currentOnProcessingStarted(uris.size)
+        workScope.launch {
+            var remaining = uris.size
+            try {
+                for (uri in uris) {
+                    var produced: StagedAttachment? = null
+                    try {
+                        val staged = withContext(Dispatchers.IO) {
+                            androidStore.stageFromUri(appContext, uri)
+                        }
+                        produced = staged
+                        currentOnStaged(staged)
+                        produced = null
+                    } catch (cancel: CancellationException) {
+                        produced?.let { androidStore.discardStaged(it.fileName) }
+                        throw cancel
+                    } catch (error: Exception) {
+                        produced?.let { androidStore.discardStaged(it.fileName) }
+                        currentOnError(error.message ?: "Could not add this image.")
+                    } finally {
+                        remaining--
+                        currentOnProcessingFinished(1)
                     }
-                    currentOnStaged(staged)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Exception) {
-                    currentOnError(error.message ?: "Could not add this image.")
+                }
+            } finally {
+                if (remaining > 0) {
+                    currentOnProcessingFinished(remaining)
                 }
             }
         }
@@ -99,18 +132,24 @@ actual fun rememberAttachmentPicker(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val captureFile = pendingCameraFile
-        pendingCameraFile = null
-        if (captureFile == null) return@rememberLauncherForActivityResult
+        val fileName = currentGetPendingCameraFileName()
+        currentOnPendingCameraFileNameChanged(null)
+        if (fileName.isNullOrBlank()) return@rememberLauncherForActivityResult
+        val captureFile = File(File(appContext.cacheDir, "camera_captures"), fileName)
         if (!success) {
             captureFile.delete()
             return@rememberLauncherForActivityResult
         }
-        if (androidStore == null) {
+        if (androidStore == null || !captureFile.isFile) {
             captureFile.delete()
+            if (androidStore != null) {
+                currentOnError("Captured photo could not be found. Please try again.")
+            }
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
+        currentOnProcessingStarted(1)
+        workScope.launch {
+            var produced: StagedAttachment? = null
             try {
                 val staged = withContext(Dispatchers.IO) {
                     try {
@@ -119,13 +158,19 @@ actual fun rememberAttachmentPicker(
                         captureFile.delete()
                     }
                 }
+                produced = staged
                 currentOnStaged(staged)
+                produced = null
             } catch (cancel: CancellationException) {
                 captureFile.delete()
+                produced?.let { androidStore.discardStaged(it.fileName) }
                 throw cancel
             } catch (error: Exception) {
                 captureFile.delete()
+                produced?.let { androidStore.discardStaged(it.fileName) }
                 currentOnError(error.message ?: "Could not process the captured photo.")
+            } finally {
+                currentOnProcessingFinished(1)
             }
         }
     }
@@ -142,26 +187,31 @@ actual fun rememberAttachmentPicker(
         if (uris.isNotEmpty()) stageUris(uris)
     }
 
-    return remember(androidStore, context) {
+    return remember(androidStore, appContext) {
         object : AttachmentPickerController {
             override val isSupported: Boolean = androidStore != null
 
             override fun launchCamera() {
                 if (androidStore == null) return
                 try {
-                    val capturesDir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
-                    val file = File(capturesDir, "receipt_${UUID.randomUUID()}.jpg")
-                    pendingCameraFile?.delete()
-                    pendingCameraFile = file
+                    val capturesDir = File(appContext.cacheDir, "camera_captures").apply { mkdirs() }
+                    currentGetPendingCameraFileName()?.let { old ->
+                        File(capturesDir, old).delete()
+                    }
+                    val fileName = "receipt_${UUID.randomUUID()}.jpg"
+                    val file = File(capturesDir, fileName)
+                    currentOnPendingCameraFileNameChanged(fileName)
                     val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
+                        appContext,
+                        "${appContext.packageName}.fileprovider",
                         file
                     )
                     cameraLauncher.launch(uri)
                 } catch (error: Exception) {
-                    pendingCameraFile?.delete()
-                    pendingCameraFile = null
+                    currentGetPendingCameraFileName()?.let { old ->
+                        File(File(appContext.cacheDir, "camera_captures"), old).delete()
+                    }
+                    currentOnPendingCameraFileNameChanged(null)
                     currentOnError("Camera is unavailable on this device.")
                 }
             }

@@ -550,14 +550,18 @@ fun SettingsScreen(
                                 try {
                                     val document = when (format) {
                                         ExportFormat.ZIP -> {
-                                            val archive = viewModel.exportBackupArchive(
+                                            val archive = viewModel.exportBackupArchiveFile(
                                                 includeImages = includeImages
                                             )
-                                            files.exportBytes(
-                                                archive.fileName,
-                                                format.mimeType,
-                                                archive.bytes
-                                            )
+                                            try {
+                                                files.exportFile(
+                                                    archive.fileName,
+                                                    format.mimeType,
+                                                    archive.filePath
+                                                )
+                                            } finally {
+                                                archive.discard()
+                                            }
                                         }
                                         ExportFormat.JSON -> files.export(
                                             checkNotNull(format.fileName),
@@ -624,12 +628,16 @@ fun SettingsScreen(
                         fileOperationInProgress = true
                         scope.launch {
                             try {
-                                val archive = viewModel.exportBackupArchive(includeImages = false)
-                                val document = files.exportBytes(
-                                    archive.fileName,
-                                    ExportFormat.ZIP.mimeType,
-                                    archive.bytes
-                                )
+                                val archive = viewModel.exportBackupArchiveFile(includeImages = false)
+                                val document = try {
+                                    files.exportFile(
+                                        archive.fileName,
+                                        ExportFormat.ZIP.mimeType,
+                                        archive.filePath
+                                    )
+                                } finally {
+                                    archive.discard()
+                                }
                                 if (document != null) {
                                     exportedFile = ExportedFile(ExportFormat.ZIP, document)
                                 }

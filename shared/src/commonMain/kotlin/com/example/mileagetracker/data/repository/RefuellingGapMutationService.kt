@@ -93,7 +93,7 @@ class RefuellingGapMutationService(
         expectedCurrency: Currency? = null,
         attachmentChanges: AttachmentSaveChanges = AttachmentSaveChanges()
     ): UpiSaveFuelResult {
-        val promoted = promoteIfNeeded(attachmentChanges)
+        val newlyPromoted = mutableListOf<String>()
         val result: UpiSaveFuelResult = try {
             database.useWriterConnection<UpiSaveFuelResult> { writer ->
                 writer.immediateTransaction {
@@ -119,7 +119,8 @@ class RefuellingGapMutationService(
                         allowRetrospectiveInsert = allowRetrospectiveInsert,
                         removeAssociatedGap = removeAssociatedGap,
                         expectedCurrency = expectedCurrency,
-                        attachmentChanges = attachmentChanges
+                        attachmentChanges = attachmentChanges,
+                        newlyPromotedOut = newlyPromoted
                     )
                     dao.insert(
                         UpiHandoffOperation(
@@ -138,11 +139,8 @@ class RefuellingGapMutationService(
                 }
             }
         } catch (error: Throwable) {
-            if (promoted.isNotEmpty()) cleanupFailedPromotion(promoted)
+            if (newlyPromoted.isNotEmpty()) rollbackPromotionToStaging(newlyPromoted)
             throw error
-        }
-        if (result.isDuplicate && promoted.isNotEmpty()) {
-            cleanupFailedPromotion(promoted)
         }
         flushPendingFileDeletions()
         return result
@@ -158,7 +156,7 @@ class RefuellingGapMutationService(
         expectedCurrency: Currency? = null,
         attachmentChanges: AttachmentSaveChanges = AttachmentSaveChanges()
     ): Long {
-        val promoted = promoteIfNeeded(attachmentChanges)
+        val newlyPromoted = mutableListOf<String>()
         val entryId: Long = try {
             database.useWriterConnection<Long> { writer ->
                 writer.immediateTransaction {
@@ -169,12 +167,13 @@ class RefuellingGapMutationService(
                         allowRetrospectiveInsert = allowRetrospectiveInsert,
                         removeAssociatedGap = removeAssociatedGap,
                         expectedCurrency = expectedCurrency,
-                        attachmentChanges = attachmentChanges
+                        attachmentChanges = attachmentChanges,
+                        newlyPromotedOut = newlyPromoted
                     )
                 }
             }
         } catch (error: Throwable) {
-            if (promoted.isNotEmpty()) cleanupFailedPromotion(promoted)
+            if (newlyPromoted.isNotEmpty()) rollbackPromotionToStaging(newlyPromoted)
             throw error
         }
         flushPendingFileDeletions()
@@ -288,7 +287,8 @@ class RefuellingGapMutationService(
         allowRetrospectiveInsert: Boolean,
         removeAssociatedGap: Boolean,
         expectedCurrency: Currency?,
-        attachmentChanges: AttachmentSaveChanges = AttachmentSaveChanges()
+        attachmentChanges: AttachmentSaveChanges = AttachmentSaveChanges(),
+        newlyPromotedOut: MutableList<String> = mutableListOf()
     ): Long {
         val validated = validateFuelEntryInTransaction(
             entry = entry,
@@ -298,6 +298,7 @@ class RefuellingGapMutationService(
             removeAssociatedGap = removeAssociatedGap,
             expectedCurrency = expectedCurrency
         )
+        validateAttachmentLimitInTransaction(entry.id, attachmentChanges)
         val existingAssociated = validated.existingAssociated
         val gapsToPlace = validated.gapsToPlace
         val entryId = if (entry.id == 0L) {
@@ -306,7 +307,7 @@ class RefuellingGapMutationService(
             fuelDao.updateEntry(entry.toEntity())
             entry.id
         }
-        applyAttachmentChangesInTransaction(entryId, attachmentChanges)
+        applyAttachmentChangesInTransaction(entryId, attachmentChanges, newlyPromotedOut)
         if (removeAssociatedGap) {
             existingAssociated.forEach { gapDao.delete(it.id) }
         }
@@ -425,9 +426,30 @@ class RefuellingGapMutationService(
         }
     }
 
-    private suspend fun applyAttachmentChangesInTransaction(
+    private suspend fun validateAttachmentLimitInTransaction(
         entryId: Long,
         changes: AttachmentSaveChanges
+    ) {
+        if (changes.stagedAdditions.isEmpty()) return
+        val dao = attachmentDao
+        if (dao == null) {
+            if (changes.stagedAdditions.size > AttachmentPolicy.MAX_PER_ENTRY) {
+                throw AttachmentLimitExceededException()
+            }
+            return
+        }
+        val existing = if (entryId == 0L) emptyList() else dao.getForEntry(entryId)
+        val removedSet = changes.removedIds.toSet()
+        val keptCount = existing.count { it.id !in removedSet }
+        if (keptCount + changes.stagedAdditions.size > AttachmentPolicy.MAX_PER_ENTRY) {
+            throw AttachmentLimitExceededException()
+        }
+    }
+
+    private suspend fun applyAttachmentChangesInTransaction(
+        entryId: Long,
+        changes: AttachmentSaveChanges,
+        newlyPromotedOut: MutableList<String>
     ) {
         if (changes.stagedAdditions.isEmpty() && changes.removedIds.isEmpty()) return
         val dao = attachmentDao ?: return
@@ -444,6 +466,7 @@ class RefuellingGapMutationService(
             dao.deleteByIds(removed.map { it.id })
         }
         if (changes.stagedAdditions.isNotEmpty()) {
+            promoteIntoOut(changes, newlyPromotedOut)
             val startOrder = (kept.maxOfOrNull { it.sortOrder } ?: -1) + 1
             val entities = changes.stagedAdditions.mapIndexed { index, staged ->
                 staged.toDomain(fuelEntryId = entryId, sortOrder = startOrder + index).toEntity()
@@ -452,28 +475,26 @@ class RefuellingGapMutationService(
         }
     }
 
-    private fun promoteIfNeeded(changes: AttachmentSaveChanges): List<String> {
-        val store = attachmentStore ?: return emptyList()
-        if (changes.stagedAdditions.isEmpty()) return emptyList()
+    private fun promoteIntoOut(
+        changes: AttachmentSaveChanges,
+        newlyPromotedOut: MutableList<String>
+    ) {
+        val store = attachmentStore ?: return
+        if (changes.stagedAdditions.isEmpty()) return
         if (changes.stagedAdditions.size > AttachmentPolicy.MAX_PER_ENTRY) {
             throw AttachmentLimitExceededException()
         }
-        val promoted = mutableListOf<String>()
-        try {
-            for (staged in changes.stagedAdditions) {
-                store.promoteStaged(staged.fileName)
-                promoted.add(staged.fileName)
+        for (staged in changes.stagedAdditions) {
+            val moved = store.promoteStaged(staged.fileName)
+            if (moved) {
+                newlyPromotedOut.add(staged.fileName)
             }
-        } catch (error: Throwable) {
-            promoted.forEach { store.deleteStored(it) }
-            throw error
         }
-        return promoted
     }
 
-    private fun cleanupFailedPromotion(promoted: List<String>) {
+    private fun rollbackPromotionToStaging(newlyPromoted: List<String>) {
         val store = attachmentStore ?: return
-        promoted.forEach { store.deleteStored(it) }
+        newlyPromoted.forEach { store.restoreToStaged(it) }
     }
 
     suspend fun flushPendingFileDeletions() {

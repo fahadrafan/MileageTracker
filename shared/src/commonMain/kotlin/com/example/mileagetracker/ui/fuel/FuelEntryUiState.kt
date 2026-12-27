@@ -55,6 +55,7 @@ data class FuelEntryUiState(
     val gapReason: RefuellingGapReason? = null,
     val gapNotes: String = "",
     val attachments: List<AttachmentItemUi> = emptyList(),
+    val pendingAttachmentCount: Int = 0,
     val attachmentError: String? = null,
     val saveSuccessful: Boolean = false,
     val isSaving: Boolean = false,
@@ -76,4 +77,6 @@ data class FuelEntryUiState(
     val saveWarning: FuelEntryWarning? = null,
     val anomalyReview: MileageAnomalyReview? = null,
     val gapPlacementReview: GapPlacementReview? = null
-)
+) {
+    val isProcessingAttachments: Boolean get() = pendingAttachmentCount > 0
+}

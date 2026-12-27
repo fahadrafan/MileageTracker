@@ -4,12 +4,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.example.mileagetracker.domain.attachment.AttachmentStore
 import com.example.mileagetracker.domain.attachment.StagedAttachment
+import kotlinx.coroutines.CoroutineScope
 
 @Composable
 actual fun rememberAttachmentPicker(
     attachmentStore: AttachmentStore?,
     onAttachmentStaged: (StagedAttachment) -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onProcessingStarted: (Int) -> Unit,
+    onProcessingFinished: (Int) -> Unit,
+    processingScope: CoroutineScope?,
+    getPendingCameraFileName: () -> String?,
+    onPendingCameraFileNameChanged: (String?) -> Unit,
+    onRegisterCameraFileCleaner: (((String) -> Unit)?) -> Unit
 ): AttachmentPickerController = object : AttachmentPickerController {
     override val isSupported: Boolean = false
     override fun launchCamera() = Unit

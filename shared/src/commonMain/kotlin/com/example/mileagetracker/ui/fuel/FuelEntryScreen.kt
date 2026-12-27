@@ -78,7 +78,13 @@ fun FuelEntryScreen(
     val attachmentPicker = rememberAttachmentPicker(
         attachmentStore = attachmentStore,
         onAttachmentStaged = viewModel::onAttachmentStaged,
-        onError = viewModel::onAttachmentError
+        onError = viewModel::onAttachmentError,
+        onProcessingStarted = viewModel::onAttachmentProcessingStarted,
+        onProcessingFinished = viewModel::onAttachmentProcessingFinished,
+        processingScope = viewModel.attachmentWorkScope,
+        getPendingCameraFileName = { viewModel.pendingCameraFileName },
+        onPendingCameraFileNameChanged = { viewModel.pendingCameraFileName = it },
+        onRegisterCameraFileCleaner = { viewModel.onDiscardCameraFile = it }
     )
     var previewingAttachment by remember { mutableStateOf<AttachmentItemUi?>(null) }
 
@@ -92,7 +98,7 @@ fun FuelEntryScreen(
             val sizeText = formatAttachmentSizeSubtitle(item)
             AttachmentPreviewDialog(
                 filePath = path,
-                title = "Receipt image",
+                title = "Attachment",
                 subtitle = sizeText,
                 onDismiss = { previewingAttachment = null },
                 onRemove = {
@@ -498,6 +504,26 @@ fun FuelEntryScreen(
                     uiState.gapNotes.isNotBlank() ||
                     uiState.attachments.isNotEmpty()
             ) {
+                if (attachmentPicker.isSupported || uiState.attachments.isNotEmpty()) {
+                    ReceiptAttachmentsSection(
+                        attachments = uiState.attachments,
+                        pendingCount = uiState.pendingAttachmentCount,
+                        errorMessage = uiState.attachmentError,
+                        attachmentStore = attachmentStore,
+                        canAddMore = attachmentPicker.isSupported &&
+                            !uiState.isProcessingAttachments &&
+                            uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
+                        onCameraClick = attachmentPicker::launchCamera,
+                        onGalleryClick = {
+                            val remaining = AttachmentPolicy.MAX_PER_ENTRY - uiState.attachments.size
+                            attachmentPicker.launchGallery(remaining)
+                        },
+                        onPreviewClick = { previewingAttachment = it },
+                        onRemoveClick = viewModel::removeAttachment
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -563,26 +589,9 @@ fun FuelEntryScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                if (attachmentPicker.isSupported || uiState.attachments.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
-                    ReceiptAttachmentsSection(
-                        attachments = uiState.attachments,
-                        errorMessage = uiState.attachmentError,
-                        attachmentStore = attachmentStore,
-                        canAddMore = attachmentPicker.isSupported &&
-                            uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
-                        onCameraClick = attachmentPicker::launchCamera,
-                        onGalleryClick = {
-                            val remaining = AttachmentPolicy.MAX_PER_ENTRY - uiState.attachments.size
-                            attachmentPicker.launchGallery(remaining)
-                        },
-                        onPreviewClick = { previewingAttachment = it },
-                        onRemoveClick = viewModel::removeAttachment
-                    )
-                }
             }
 
+            val actionsEnabled = !uiState.isSaving && !uiState.isProcessingAttachments
             if (showUpiAction) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -594,7 +603,7 @@ fun FuelEntryScreen(
                     ) {
                         FGSecondaryButton(
                             text = "Save",
-                            enabled = !uiState.isSaving,
+                            enabled = actionsEnabled,
                             onClick = {
                                 viewModel.saveFuel(vehicleId)
                             },
@@ -603,7 +612,7 @@ fun FuelEntryScreen(
 
                         FGPrimaryButton(
                             text = "Save & UPI ↗",
-                            enabled = !uiState.isSaving,
+                            enabled = actionsEnabled,
                             onClick = {
                                 viewModel.requestSaveAndPayUsingUpi(
                                     vehicleId = vehicleId,
@@ -640,7 +649,7 @@ fun FuelEntryScreen(
 
                     FGPrimaryButton(
                         text = if (isEditMode) "Update" else "Save",
-                        enabled = !uiState.isSaving,
+                        enabled = actionsEnabled,
                         onClick = {
                             viewModel.saveFuel(vehicleId)
                         },
@@ -662,6 +671,7 @@ private fun RefuellingGapReason.label(): String = when (this) {
 @Composable
 private fun ReceiptAttachmentsSection(
     attachments: List<AttachmentItemUi>,
+    pendingCount: Int,
     errorMessage: String?,
     attachmentStore: com.example.mileagetracker.domain.attachment.AttachmentStore?,
     canAddMore: Boolean,
@@ -676,11 +686,11 @@ private fun ReceiptAttachmentsSection(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Receipts (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
+                text = "Attachments (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
-                text = "Attach up to ${AttachmentPolicy.MAX_PER_ENTRY} receipt or odometer images.",
+                text = "Add up to ${AttachmentPolicy.MAX_PER_ENTRY} images (receipts, odometer, etc.).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -737,7 +747,7 @@ private fun ReceiptAttachmentsSection(
                         if (path != null) {
                             AttachmentThumbnail(
                                 filePath = path,
-                                contentDescription = "Receipt image ${index + 1}",
+                                contentDescription = "Attachment ${index + 1}",
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(10.dp))
@@ -753,7 +763,7 @@ private fun ReceiptAttachmentsSection(
                                 .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                                 .clickable { onRemoveClick(item) }
                                 .semantics {
-                                    contentDescription = "Remove receipt image ${index + 1}"
+                                    contentDescription = "Remove attachment ${index + 1}"
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -766,6 +776,27 @@ private fun ReceiptAttachmentsSection(
                         }
                     }
                 }
+            }
+        }
+
+        if (pendingCount > 0) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = if (pendingCount == 1) {
+                        "Processing 1 image..."
+                    } else {
+                        "Processing $pendingCount images..."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

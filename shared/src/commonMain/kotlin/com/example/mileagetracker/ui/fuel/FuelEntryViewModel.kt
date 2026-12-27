@@ -78,6 +78,10 @@ class FuelEntryViewModel(
     private var hasUserToggledAdditionalInputs = false
     private var removedAttachmentIds = mutableListOf<String>()
     private var saveCommitted = false
+    private var isCleared = false
+    var pendingCameraFileName: String? = null
+    var onDiscardCameraFile: ((String) -> Unit)? = null
+    val attachmentWorkScope get() = viewModelScope
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
     private var acknowledgeJob: Job? = null
@@ -394,6 +398,7 @@ class FuelEntryViewModel(
             upiLaunchInFlight ||
             savedUpiEntryId != null ||
             state.saveSuccessful ||
+            state.isProcessingAttachments ||
             state.saveWarning != null ||
             state.anomalyReview != null ||
             state.gapPlacementReview != null ||
@@ -439,7 +444,8 @@ class FuelEntryViewModel(
             saveJob?.isActive == true ||
             upiLaunchInFlight ||
             savedUpiEntryId != null ||
-            state.saveSuccessful
+            state.saveSuccessful ||
+            state.isProcessingAttachments
         ) return
         if (!UpiPaymentEligibility.isEligible(state.currency, isEditMode, hasLauncher = true, upiAppLaunchEnabled)) {
             resetPendingUpiIntent()
@@ -492,7 +498,12 @@ class FuelEntryViewModel(
         upiLauncher: PaymentAppLauncher?
     ) {
         val state = _uiState.value
-        if (saveJob?.isActive == true || upiLaunchInFlight || savedUpiEntryId != null || state.saveSuccessful) return
+        if (saveJob?.isActive == true ||
+            upiLaunchInFlight ||
+            savedUpiEntryId != null ||
+            state.saveSuccessful ||
+            state.isProcessingAttachments
+        ) return
 
         val inputs = validateInputs() ?: run {
             resetPendingUpiIntent()
@@ -727,6 +738,15 @@ class FuelEntryViewModel(
                 } catch (attachmentError: AttachmentException) {
                     resetPendingUpiIntent()
                     _uiState.value = _uiState.value.copy(attachmentError = attachmentError.message)
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (storageError: Exception) {
+                    resetPendingUpiIntent()
+                    _uiState.value = _uiState.value.copy(
+                        attachmentError = storageError.message
+                            ?: "Unable to save receipt image(s). Your draft has been kept — please try again."
+                    )
                     return@launch
                 }
 
@@ -970,15 +990,33 @@ class FuelEntryViewModel(
         }
     }
 
+    fun onAttachmentProcessingStarted(count: Int) {
+        if (count <= 0) return
+        _uiState.update {
+            it.copy(
+                pendingAttachmentCount = it.pendingAttachmentCount + count
+            )
+        }
+    }
+
+    fun onAttachmentProcessingFinished(count: Int = 1) {
+        if (count <= 0) return
+        _uiState.update {
+            it.copy(
+                pendingAttachmentCount = (it.pendingAttachmentCount - count).coerceAtLeast(0)
+            )
+        }
+    }
+
     fun onAttachmentStaged(staged: StagedAttachment) {
+        if (isCleared || saveCommitted) {
+            attachmentStore?.discardStaged(staged.fileName)
+            return
+        }
         val current = _uiState.value.attachments
         if (current.size >= AttachmentPolicy.MAX_PER_ENTRY) {
             attachmentStore?.discardStaged(staged.fileName)
-            _uiState.update {
-                it.copy(
-                    attachmentError = "You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry."
-                )
-            }
+            onAttachmentError("You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry.")
             return
         }
         val item = AttachmentItemUi(
@@ -991,14 +1029,22 @@ class FuelEntryViewModel(
         )
         _uiState.update {
             it.copy(
-                attachments = it.attachments + item,
-                attachmentError = null
+                attachments = it.attachments + item
             )
         }
     }
 
     fun onAttachmentError(message: String) {
-        _uiState.update { it.copy(attachmentError = message) }
+        _uiState.update { state ->
+            val combined = if (state.attachmentError.isNullOrBlank()) {
+                message
+            } else if (message in state.attachmentError) {
+                state.attachmentError
+            } else {
+                "${state.attachmentError}\n$message"
+            }
+            state.copy(attachmentError = combined)
+        }
     }
 
     fun clearAttachmentError() {
@@ -1026,6 +1072,12 @@ class FuelEntryViewModel(
     }
 
     override fun onCleared() {
+        isCleared = true
+        pendingCameraFileName?.let { fileName ->
+            pendingCameraFileName = null
+            onDiscardCameraFile?.invoke(fileName)
+        }
+        onDiscardCameraFile = null
         discardUnsavedAttachments()
         super.onCleared()
     }
