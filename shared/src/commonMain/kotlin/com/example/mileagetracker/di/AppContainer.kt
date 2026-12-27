@@ -14,6 +14,7 @@ import com.example.mileagetracker.domain.payment.PaymentAppLauncher
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
+import com.example.mileagetracker.ui.fuel.UpiRecoveryController
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppContainer(
@@ -32,6 +33,12 @@ class AppContainer(
         RoomRefuellingGapRepository(database.refuellingGapDao())
     val upiHandoffDao: UpiHandoffDao = database.upiHandoffDao()
     internal val activeUpiOperationIds = MutableStateFlow<Set<String>>(emptySet())
+    internal val upiRecoveryController = UpiRecoveryController(
+        upiHandoffDao = upiHandoffDao,
+        fuelRepository = fuelRepository,
+        vehicleRepository = vehicleRepository,
+        activeOperationIds = activeUpiOperationIds
+    )
     val refuellingGapMutationService = RefuellingGapMutationService(
         database,
         database.refuellingGapDao(),

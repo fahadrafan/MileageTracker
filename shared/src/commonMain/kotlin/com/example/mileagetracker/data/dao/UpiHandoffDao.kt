@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.example.mileagetracker.data.entity.UpiHandoffOperation
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface UpiHandoffDao {
@@ -20,13 +19,6 @@ interface UpiHandoffDao {
             "WHERE status = :status ORDER BY createdAtMillis DESC"
     )
     suspend fun getByStatus(status: String): List<UpiHandoffOperation>
-
-    @Query(
-        "SELECT * FROM upi_handoff_operations " +
-            "WHERE status = 'SAVED_PENDING_LAUNCH' " +
-            "ORDER BY createdAtMillis DESC LIMIT 1"
-    )
-    fun observePendingLaunch(): Flow<UpiHandoffOperation?>
 
     @Query(
         "UPDATE upi_handoff_operations " +

@@ -40,12 +40,15 @@ import com.example.mileagetracker.data.repository.VehicleCurrencyChangedExceptio
 import com.example.mileagetracker.utils.UnitConverter
 import com.example.mileagetracker.utils.formatDistance
 import com.example.mileagetracker.utils.fuelUnitLabel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
@@ -67,6 +70,7 @@ class FuelEntryViewModel(
     private var hasUserToggledAdditionalInputs = false
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
+    private var acknowledgeJob: Job? = null
     private var pendingSaveMode: FuelEntrySaveMode = FuelEntrySaveMode.SAVE_ONLY
     private var upiDisclaimerConfirmed: Boolean = false
     private var pendingUpiGapSelection: GapPlacementSelection? = null
@@ -441,18 +445,19 @@ class FuelEntryViewModel(
 
     fun acknowledgeUpiOutcome() {
         val outcome = _uiState.value.upiHandoffOutcome ?: return
-        viewModelScope.launch {
+        if (acknowledgeJob?.isActive == true) return
+        acknowledgeJob = viewModelScope.launch {
             upiHandoffDao?.updateStatus(
                 operationId = outcome.operationId,
                 status = UpiHandoffStatus.ACKNOWLEDGED.name,
                 errorMessage = null
             )
+            resetPendingUpiIntent()
+            _uiState.value = _uiState.value.copy(
+                upiHandoffOutcome = null,
+                saveSuccessful = true
+            )
         }
-        resetPendingUpiIntent()
-        _uiState.value = _uiState.value.copy(
-            upiHandoffOutcome = null,
-            saveSuccessful = true
-        )
     }
 
     fun confirmGapPlacement(
@@ -747,7 +752,27 @@ class FuelEntryViewModel(
         operationId: String,
         upiLauncher: PaymentAppLauncher
     ): Boolean {
-        val apps = upiLauncher.getAvailableApps()
+        val apps = try {
+            withContext(Dispatchers.Default) { upiLauncher.getAvailableApps() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val reason = error.message ?: "Unable to query installed UPI apps."
+            upiHandoffDao?.updateStatus(
+                operationId = operationId,
+                status = UpiHandoffStatus.LAUNCH_FAILED.name,
+                errorMessage = reason
+            )
+            _uiState.value = _uiState.value.copy(
+                upiHandoffOutcome = UpiHandoffOutcome(
+                    operationId = operationId,
+                    status = UpiHandoffStatus.LAUNCH_FAILED,
+                    title = "Entry Saved — App Not Opened",
+                    message = "Your fuel entry has been saved, but installed UPI apps could not be checked. Fuel Garage cannot confirm, track, or guarantee payment."
+                )
+            )
+            return false
+        }
         return when {
             apps.isEmpty() -> {
                 val reason = "No compatible UPI app was found on this device."
@@ -784,7 +809,7 @@ class FuelEntryViewModel(
 
     fun selectUpiApp(app: UpiApp, upiLauncher: PaymentAppLauncher) {
         val picker = _uiState.value.upiAppPicker ?: return
-        if (upiLaunchInFlight) return
+        if (upiLaunchInFlight || acknowledgeJob?.isActive == true) return
         _uiState.value = _uiState.value.copy(upiAppPicker = null)
         viewModelScope.launch {
             try {
@@ -797,19 +822,20 @@ class FuelEntryViewModel(
 
     fun skipUpiAppPicker() {
         val picker = _uiState.value.upiAppPicker ?: return
-        activeUpiOperationIds?.update { it - picker.operationId }
-        viewModelScope.launch {
+        if (acknowledgeJob?.isActive == true) return
+        acknowledgeJob = viewModelScope.launch {
             upiHandoffDao?.updateStatus(
                 operationId = picker.operationId,
                 status = UpiHandoffStatus.ACKNOWLEDGED.name,
                 errorMessage = null
             )
+            activeUpiOperationIds?.update { it - picker.operationId }
+            resetPendingUpiIntent()
+            _uiState.value = _uiState.value.copy(
+                upiAppPicker = null,
+                saveSuccessful = true
+            )
         }
-        resetPendingUpiIntent()
-        _uiState.value = _uiState.value.copy(
-            upiAppPicker = null,
-            saveSuccessful = true
-        )
     }
 
     private suspend fun openSelectedUpiApp(
@@ -820,9 +846,15 @@ class FuelEntryViewModel(
         if (upiLaunchInFlight) return
         upiLaunchInFlight = true
         try {
-            val result = upiLauncher.launchApp(
-                UpiAppLaunchRequest(operationId = operationId, packageName = app.packageName)
-            )
+            val result = try {
+                upiLauncher.launchApp(
+                    UpiAppLaunchRequest(operationId = operationId, packageName = app.packageName)
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                UpiLaunchResult.Failed(error.message)
+            }
             val outcome = when (result) {
                 UpiLaunchResult.Launched -> {
                     upiHandoffDao?.updateStatus(

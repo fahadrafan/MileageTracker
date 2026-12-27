@@ -103,6 +103,14 @@ class SettingsViewModel(
                 initialValue = Currency.INR
             )
 
+    val loadedCurrency =
+        preferencesRepository.currency
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = null
+            )
+
     val upiAppLaunchEnabled =
         preferencesRepository.upiAppLaunchEnabled
             .stateIn(

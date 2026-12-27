@@ -1,7 +1,10 @@
 package com.example.mileagetracker.domain.payment
 
+import com.example.mileagetracker.backup.BackupSettings
+import com.example.mileagetracker.backup.backupJson
 import com.example.mileagetracker.data.preferences.model.Currency
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -32,5 +35,20 @@ class UpiPaymentTest {
         assertTrue(uuidRegex.matches(first))
         assertTrue(uuidRegex.matches(second))
         assertNotEquals(first, second)
+    }
+
+    @Test
+    fun olderBackupSettingsWithoutUpiFlagRestoreAsFalse() {
+        val json = """
+            {
+                "themeMode": "SYSTEM",
+                "distanceUnit": "KM",
+                "fuelUnit": "LITRES",
+                "currency": "INR",
+                "mileageUnit": "AUTOMATIC"
+            }
+        """.trimIndent()
+        val decoded = backupJson.decodeFromString(BackupSettings.serializer(), json)
+        assertEquals(false, decoded.upiAppLaunchEnabled)
     }
 }

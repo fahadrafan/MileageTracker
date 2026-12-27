@@ -52,12 +52,14 @@ fun SettingsScreen(
 
     val currency by viewModel.currency.collectAsStateWithLifecycle()
 
+    val loadedCurrency by viewModel.loadedCurrency.collectAsStateWithLifecycle()
+
     val upiAppLaunchEnabled by viewModel.upiAppLaunchEnabled.collectAsStateWithLifecycle()
 
     val hasInrVehicle by viewModel.hasInrVehicle.collectAsStateWithLifecycle()
 
     val showUpiSetting = viewModel.supportsUpiAppLaunch &&
-        (currency == Currency.INR || hasInrVehicle)
+        (loadedCurrency == Currency.INR || hasInrVehicle)
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }

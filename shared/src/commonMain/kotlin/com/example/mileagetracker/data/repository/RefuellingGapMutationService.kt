@@ -1,6 +1,8 @@
 package com.example.mileagetracker.data.repository
 
+import androidx.room.deferredTransaction
 import androidx.room.immediateTransaction
+import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.RefuellingGapDao
@@ -150,8 +152,8 @@ class RefuellingGapMutationService(
         removeAssociatedGap: Boolean = false,
         expectedCurrency: Currency? = null
     ) {
-        database.useWriterConnection { writer ->
-            writer.immediateTransaction {
+        database.useReaderConnection { reader ->
+            reader.deferredTransaction {
                 validateFuelEntryInTransaction(
                     entry = entry,
                     gapBeforeEntry = gapBeforeEntry,
@@ -247,55 +249,55 @@ class RefuellingGapMutationService(
         removeAssociatedGap: Boolean,
         expectedCurrency: Currency?
     ): Long {
-                val validated = validateFuelEntryInTransaction(
-                    entry = entry,
-                    gapBeforeEntry = gapBeforeEntry,
-                    selection = selection,
-                    allowRetrospectiveInsert = allowRetrospectiveInsert,
-                    removeAssociatedGap = removeAssociatedGap,
-                    expectedCurrency = expectedCurrency
-                )
-                val existingAssociated = validated.existingAssociated
-                val gapsToPlace = validated.gapsToPlace
-                val entryId = if (entry.id == 0L) {
-                    fuelDao.insert(entry.toEntity())
-                } else {
-                    fuelDao.updateEntry(entry.toEntity())
-                    entry.id
-                }
-                if (removeAssociatedGap) {
-                    existingAssociated.forEach { gapDao.delete(it.id) }
-                }
+        val validated = validateFuelEntryInTransaction(
+            entry = entry,
+            gapBeforeEntry = gapBeforeEntry,
+            selection = selection,
+            allowRetrospectiveInsert = allowRetrospectiveInsert,
+            removeAssociatedGap = removeAssociatedGap,
+            expectedCurrency = expectedCurrency
+        )
+        val existingAssociated = validated.existingAssociated
+        val gapsToPlace = validated.gapsToPlace
+        val entryId = if (entry.id == 0L) {
+            fuelDao.insert(entry.toEntity())
+        } else {
+            fuelDao.updateEntry(entry.toEntity())
+            entry.id
+        }
+        if (removeAssociatedGap) {
+            existingAssociated.forEach { gapDao.delete(it.id) }
+        }
 
-                for (gap in gapsToPlace) {
-                    val placement = checkNotNull(selection).placementsByGapId.getValue(gap.id)
-                    val source = gapBeforeEntry?.takeIf { it.id == gap.id }?.withSavedDetails(gap) ?: gap
-                    require(source.vehicleId == entry.vehicleId) { "A gap cannot change vehicles." }
-                    val placed = source.at(
-                        GapPlacement(
-                            placement.leftEntryId?.let { if (it == 0L) entryId else it },
-                            placement.rightEntryId?.let { if (it == 0L) entryId else it }
-                        ),
-                        association = gap.associatedFuelEntryId
-                    )
-                    validate(placed, gap)
-                    gapDao.update(placed.toEntity())
-                }
-                gapBeforeEntry?.takeUnless { draft -> gapsToPlace.any { it.id == draft.id } }?.let { gap ->
-                    require(gap.vehicleId == entry.vehicleId) { "Gap and fuel entry must belong to the same vehicle." }
-                    val original = existingAssociated.firstOrNull { it.id == gap.id }
-                    val leftEntryId = if (original != null) original.leftFuelEntryId else {
-                        val savedEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId)
-                        savedEntries.getOrNull(savedEntries.indexOfFirst { it.id == entryId } - 1)?.id
-                    }
-                    val placed = gap.withSavedDetails(original).at(GapPlacement(leftEntryId, entryId), association = entryId)
-                    validate(placed, original)
-                    if (placed.id == 0L) gapDao.insert(placed.toEntity())
-                    else gapDao.update(placed.toEntity())
-                }
-
-                return entryId
+        for (gap in gapsToPlace) {
+            val placement = checkNotNull(selection).placementsByGapId.getValue(gap.id)
+            val source = gapBeforeEntry?.takeIf { it.id == gap.id }?.withSavedDetails(gap) ?: gap
+            require(source.vehicleId == entry.vehicleId) { "A gap cannot change vehicles." }
+            val placed = source.at(
+                GapPlacement(
+                    placement.leftEntryId?.let { if (it == 0L) entryId else it },
+                    placement.rightEntryId?.let { if (it == 0L) entryId else it }
+                ),
+                association = gap.associatedFuelEntryId
+            )
+            validate(placed, gap)
+            gapDao.update(placed.toEntity())
+        }
+        gapBeforeEntry?.takeUnless { draft -> gapsToPlace.any { it.id == draft.id } }?.let { gap ->
+            require(gap.vehicleId == entry.vehicleId) { "Gap and fuel entry must belong to the same vehicle." }
+            val original = existingAssociated.firstOrNull { it.id == gap.id }
+            val leftEntryId = if (original != null) original.leftFuelEntryId else {
+                val savedEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId)
+                savedEntries.getOrNull(savedEntries.indexOfFirst { it.id == entryId } - 1)?.id
             }
+            val placed = gap.withSavedDetails(original).at(GapPlacement(leftEntryId, entryId), association = entryId)
+            validate(placed, original)
+            if (placed.id == 0L) gapDao.insert(placed.toEntity())
+            else gapDao.update(placed.toEntity())
+        }
+
+        return entryId
+    }
 
     suspend fun add(gap: RefuellingGap): Long = database.useWriterConnection { writer ->
         writer.immediateTransaction {

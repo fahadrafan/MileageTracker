@@ -209,13 +209,72 @@ class FuelEntryUpiFlowTest {
                 )
                 withContext(Dispatchers.Main) { model.skipUpiAppPicker() }
                 withTimeout(5_000) { model.uiState.first { it.saveSuccessful } }
-                withTimeout(5_000) {
-                    val status = container.upiHandoffDao.getById(picker.operationId)?.status
-                    check(status == UpiHandoffStatus.ACKNOWLEDGED.name)
-                }
+                // Status must already be persisted before saveSuccessful triggers navigation/clear.
+                assertEquals(
+                    UpiHandoffStatus.ACKNOWLEDGED.name,
+                    container.upiHandoffDao.getById(picker.operationId)?.status
+                )
                 assertEquals(0, launchCount)
                 assertTrue(picker.operationId !in container.activeUpiOperationIds.value)
                 assertEquals(1, database.fuelEntryDao().getEntriesForVehicleChronology(vehicleId).size)
+                // Subsequent reconcile must not re-show the skipped operation.
+                container.upiRecoveryController.reconcile()
+                assertNull(container.upiRecoveryController.uiState.value.pendingOperation)
+            }
+        }
+    }
+
+    @Test
+    fun throwingDiscoveryOrLaunchTurnsIntoLaunchFailedWithoutCrashing() = runBlocking {
+        val throwingDiscovery = object : PaymentAppLauncher {
+            override fun getAvailableApps(): List<UpiApp> = throw IllegalStateException("pm unavailable")
+            override fun launchApp(request: UpiAppLaunchRequest): UpiLaunchResult = UpiLaunchResult.Launched
+        }
+        val throwingLaunch = object : PaymentAppLauncher {
+            override fun getAvailableApps(): List<UpiApp> = listOf(gpay)
+            override fun launchApp(request: UpiAppLaunchRequest): UpiLaunchResult =
+                throw SecurityException("blocked")
+        }
+        for (launcher in listOf(throwingDiscovery, throwingLaunch)) {
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { database ->
+                    val container = AppContainer(database)
+                    val vehicleId = database.vehicleDao().insert(
+                        Vehicle(name = "Car", type = VehicleType.CAR, currency = Currency.INR)
+                    )
+                    val date = checkNotNull(parseLocalDate(formatLocalDate(1_700_000_000_000L)))
+                    val model = FuelEntryViewModel(
+                        fuelRepository = container.fuelRepository,
+                        vehicleRepository = container.vehicleRepository,
+                        gapMutationService = container.refuellingGapMutationService,
+                        refuellingGapRepository = container.refuellingGapRepository,
+                        upiHandoffDao = container.upiHandoffDao,
+                        activeUpiOperationIds = container.activeUpiOperationIds
+                    ).apply { upiAppLaunchEnabled = true }
+
+                    withContext(Dispatchers.Main) { model.loadVehicleDefaults(vehicleId) }
+                    withTimeout(5_000) { model.uiState.first { it.currency == Currency.INR } }
+                    withContext(Dispatchers.Main) {
+                        model.setDateMillis(date)
+                        model.updateOdometer("1000")
+                        model.updateAmountPaid("500")
+                        model.updateFuelPrice("100")
+                        model.requestSaveAndPayUsingUpi(vehicleId, hasLauncher = true)
+                    }
+                    withTimeout(5_000) { model.uiState.first { it.showUpiConfirmation } }
+                    withContext(Dispatchers.Main) {
+                        model.confirmSaveAndPayUsingUpi(vehicleId, launcher)
+                    }
+                    val outcome = assertNotNull(
+                        withTimeout(5_000) { model.uiState.first { it.upiHandoffOutcome != null } }.upiHandoffOutcome
+                    )
+                    assertEquals(UpiHandoffStatus.LAUNCH_FAILED, outcome.status)
+                    assertEquals(
+                        UpiHandoffStatus.LAUNCH_FAILED.name,
+                        container.upiHandoffDao.getById(outcome.operationId)?.status
+                    )
+                    assertEquals(1, database.fuelEntryDao().getEntriesForVehicleChronology(vehicleId).size)
+                }
             }
         }
     }
