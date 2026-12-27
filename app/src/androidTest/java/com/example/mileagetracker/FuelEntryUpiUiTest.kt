@@ -96,9 +96,10 @@ class FuelEntryUpiUiTest {
             )
         }
 
-        compose.onNodeWithText("Save & UPI ↗").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Save").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Additional inputs").performScrollTo().performClick()
+        compose.onNodeWithText("Save & UPI ↗").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
 
         compose.onNodeWithText("Save & UPI ↗").performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
@@ -133,8 +134,9 @@ class FuelEntryUpiUiTest {
             )
         }
 
-        compose.onNodeWithText("Save").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Additional inputs").performScrollTo().performClick()
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
         compose.onNodeWithText("Save & UPI ↗").assertDoesNotExist()
     }
 
@@ -188,7 +190,9 @@ class FuelEntryUpiUiTest {
             )
         }
 
-        compose.onNodeWithText("Update").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Additional inputs").performScrollTo().performClick()
+        compose.onNodeWithText("Discard").assertIsDisplayed()
+        compose.onNodeWithText("Update").assertIsDisplayed()
         compose.onNodeWithText("Save & UPI ↗").assertDoesNotExist()
     }
 

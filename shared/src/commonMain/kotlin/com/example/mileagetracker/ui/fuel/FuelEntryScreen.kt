@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -506,9 +508,11 @@ fun FuelEntryScreen(
             }
 
             var reasonExpanded by remember { mutableStateOf(false) }
+            val actionsRequester = remember { BringIntoViewRequester() }
             AdditionalInputsSection(
                 expanded = uiState.isAdditionalInputsExpanded,
                 onToggle = viewModel::toggleAdditionalInputs,
+                onExpanded = { actionsRequester.bringIntoView() },
                 hasPopulatedData = uiState.hasRefuellingGap ||
                     uiState.gapReason != null ||
                     uiState.gapNotes.isNotBlank() ||
@@ -602,9 +606,10 @@ fun FuelEntryScreen(
             }
 
             val actionsEnabled = !uiState.isSaving && !uiState.isProcessingAttachments
+            val actionsModifier = Modifier.fillMaxWidth().bringIntoViewRequester(actionsRequester)
             if (showUpiAction) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = actionsModifier,
                     verticalArrangement = Arrangement.spacedBy(FGSpacing.XS)
                 ) {
                     Row(
@@ -647,7 +652,7 @@ fun FuelEntryScreen(
                 }
             } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = actionsModifier,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FGSecondaryButton(
