@@ -17,7 +17,8 @@ internal data class StoredSettings(
     @ColumnInfo(name = "distance_unit") val distanceUnit: String,
     @ColumnInfo(name = "fuel_unit") val fuelUnit: String,
     @ColumnInfo(name = "mileage_unit") val mileageUnit: String = "AUTOMATIC",
-    val currency: String
+    val currency: String,
+    @ColumnInfo(name = "upi_app_launch_enabled") val upiAppLaunchEnabled: Boolean = false
 )
 
 @Dao
@@ -51,4 +52,7 @@ internal interface SettingsDao {
 
     @Query("UPDATE app_settings SET distance_unit = :distance, fuel_unit = :fuel, mileage_unit = :mileage WHERE id = 1")
     suspend fun setMeasurementUnits(distance: String, fuel: String, mileage: String)
+
+    @Query("UPDATE app_settings SET upi_app_launch_enabled = :enabled WHERE id = 1")
+    suspend fun setUpiAppLaunchEnabled(enabled: Boolean)
 }

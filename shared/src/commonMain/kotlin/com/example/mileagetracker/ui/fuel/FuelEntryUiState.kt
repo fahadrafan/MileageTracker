@@ -4,7 +4,26 @@ import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.domain.payment.UpiApp
+import com.example.mileagetracker.domain.payment.UpiHandoffStatus
 import com.example.mileagetracker.utils.MileageAnomalyCandidate
+
+enum class FuelEntrySaveMode {
+    SAVE_ONLY,
+    SAVE_AND_PAY_UPI
+}
+
+data class UpiAppPickerState(
+    val operationId: String,
+    val apps: List<UpiApp>
+)
+
+data class UpiHandoffOutcome(
+    val operationId: String,
+    val status: UpiHandoffStatus,
+    val title: String,
+    val message: String
+)
 
 enum class FuelEntryWarningKind {
     REMOVE_GAP,
@@ -36,6 +55,10 @@ data class FuelEntryUiState(
     val gapReason: RefuellingGapReason? = null,
     val gapNotes: String = "",
     val saveSuccessful: Boolean = false,
+    val isSaving: Boolean = false,
+    val showUpiConfirmation: Boolean = false,
+    val upiAppPicker: UpiAppPickerState? = null,
+    val upiHandoffOutcome: UpiHandoffOutcome? = null,
     val vehicleType: VehicleType = VehicleType.CAR,
     val currency: Currency? = null,
     val dateError: String? = null,

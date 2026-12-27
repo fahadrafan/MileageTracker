@@ -15,10 +15,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.domain.model.RefuellingGapReason
+import com.example.mileagetracker.domain.payment.PaymentAppLauncher
+import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
 import com.example.mileagetracker.ui.components.fields.RefuelDateField
 import com.example.mileagetracker.ui.components.fields.FGDropdownField
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
@@ -43,6 +47,7 @@ fun FuelEntryScreen(
     settings: AppSettings,
     vehicleId: Long,
     isEditMode: Boolean = false,
+    paymentAppLauncher: PaymentAppLauncher? = null,
     onBack: () -> Unit
 ) {
     val distanceUnit = viewModel.distanceUnit
@@ -51,6 +56,16 @@ fun FuelEntryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currency = uiState.currency
     val currencySymbol = currency?.symbol ?: "Currency"
+    val showUpiAction = UpiPaymentEligibility.isEligible(
+        currency = currency,
+        isEditMode = isEditMode,
+        hasLauncher = paymentAppLauncher != null,
+        featureEnabled = settings.upiAppLaunchEnabled
+    )
+
+    LaunchedEffect(settings.upiAppLaunchEnabled) {
+        viewModel.upiAppLaunchEnabled = settings.upiAppLaunchEnabled
+    }
 
     LaunchedEffect(uiState.saveSuccessful) {
         if (uiState.saveSuccessful) {
@@ -76,7 +91,7 @@ fun FuelEntryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.confirmSoftWarningSave(vehicleId, warning)
+                        viewModel.confirmSoftWarningSave(vehicleId, warning, paymentAppLauncher)
                     }
                 ) {
                     Text(if (removal) "Remove and Update" else "Save Anyway")
@@ -123,7 +138,7 @@ fun FuelEntryScreen(
                     TextButton(onClick = viewModel::markRefuellingGapFromAnomaly) {
                         Text("Mark refuelling gap")
                     }
-                    TextButton(onClick = { viewModel.continueSaveAfterAnomaly(vehicleId) }) {
+                    TextButton(onClick = { viewModel.continueSaveAfterAnomaly(vehicleId, paymentAppLauncher) }) {
                         Text("Continue anyway")
                     }
                 }
@@ -141,7 +156,60 @@ fun FuelEntryScreen(
             review = review,
             distanceUnit = distanceUnit,
             onCancel = viewModel::cancelGapPlacement,
-            onConfirm = { viewModel.confirmGapPlacement(vehicleId, it) }
+            onConfirm = { viewModel.confirmGapPlacement(vehicleId, it, paymentAppLauncher) }
+        )
+    }
+
+    if (uiState.showUpiConfirmation && paymentAppLauncher != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpiConfirmation,
+            title = { Text("Save and Open UPI App?") },
+            text = {
+                Text(
+                    "Your fuel entry will be saved first before opening a UPI app. " +
+                        "Fuel Garage opens the app's home screen and cannot prefill the amount, " +
+                        "open its scanner directly, or confirm payment."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.confirmSaveAndPayUsingUpi(vehicleId, paymentAppLauncher)
+                    }
+                ) {
+                    Text("Save and Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpiConfirmation) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    uiState.upiAppPicker?.let { picker ->
+        if (paymentAppLauncher != null) {
+            UpiAppPickerDialog(
+                apps = picker.apps,
+                onSelectApp = { app ->
+                    viewModel.selectUpiApp(app, paymentAppLauncher)
+                },
+                onSkip = viewModel::skipUpiAppPicker
+            )
+        }
+    }
+
+    uiState.upiHandoffOutcome?.let { outcome ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(outcome.title) },
+            text = { Text(outcome.message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::acknowledgeUpiOutcome) {
+                    Text("Done")
+                }
+            }
         )
     }
 
@@ -456,23 +524,70 @@ fun FuelEntryScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FGSecondaryButton(
-                    text = if (isEditMode) "Discard" else "Cancel",
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f)
-                )
+            if (showUpiAction) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(FGSpacing.XS)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
+                    ) {
+                        FGSecondaryButton(
+                            text = "Save",
+                            enabled = !uiState.isSaving,
+                            onClick = {
+                                viewModel.saveFuel(vehicleId)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
 
-                FGPrimaryButton(
-                    text = if (isEditMode) "Update" else "Save",
-                    onClick = {
-                        viewModel.saveFuel(vehicleId)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                        FGPrimaryButton(
+                            text = "Save & UPI ↗",
+                            enabled = !uiState.isSaving,
+                            onClick = {
+                                viewModel.requestSaveAndPayUsingUpi(
+                                    vehicleId = vehicleId,
+                                    hasLauncher = paymentAppLauncher != null
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    contentDescription = "Save and Open UPI App"
+                                }
+                        )
+                    }
+
+                    TextButton(
+                        onClick = onBack,
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FGSecondaryButton(
+                        text = if (isEditMode) "Discard" else "Cancel",
+                        enabled = !uiState.isSaving,
+                        onClick = onBack,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FGPrimaryButton(
+                        text = if (isEditMode) "Update" else "Save",
+                        enabled = !uiState.isSaving,
+                        onClick = {
+                            viewModel.saveFuel(vehicleId)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

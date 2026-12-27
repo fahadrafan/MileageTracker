@@ -4,9 +4,13 @@ import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
 import com.example.mileagetracker.data.dao.FuelEntryDao
 import com.example.mileagetracker.data.dao.RefuellingGapDao
+import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.dao.VehicleDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
+import com.example.mileagetracker.data.entity.UpiHandoffOperation
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.domain.payment.UpiHandoffStatus
+import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.domain.fuel.ChronologyValidationResult
 import com.example.mileagetracker.domain.fuel.ChronologyValidator
 import com.example.mileagetracker.domain.fuel.GapBounds
@@ -45,12 +49,74 @@ class VehicleCurrencyChangedException(
     "This vehicle's currency changed from ${expectedCurrency.name} to ${actualCurrency.name}."
 )
 
+data class UpiSaveFuelResult(
+    val entryId: Long,
+    val status: UpiHandoffStatus,
+    val isDuplicate: Boolean
+)
+
 class RefuellingGapMutationService(
     private val database: FuelGarageDatabase,
     private val gapDao: RefuellingGapDao,
     private val fuelDao: FuelEntryDao,
-    private val vehicleDao: VehicleDao
+    private val vehicleDao: VehicleDao,
+    private val upiHandoffDao: UpiHandoffDao? = null
 ) {
+    /**
+     * Atomically saves a fuel entry together with a local UPI handoff operation record.
+     * Reusing the same [operationId] never inserts a second fuel entry.
+     */
+    suspend fun saveFuelEntryForUpi(
+        operationId: String,
+        entry: FuelEntry,
+        gapBeforeEntry: RefuellingGap? = null,
+        selection: GapPlacementSelection? = null,
+        allowRetrospectiveInsert: Boolean = false,
+        removeAssociatedGap: Boolean = false,
+        expectedCurrency: Currency? = null
+    ): UpiSaveFuelResult =
+        database.useWriterConnection { writer ->
+            writer.immediateTransaction {
+                val dao = checkNotNull(upiHandoffDao) { "UPI handoff storage is not configured." }
+                require(operationId.isNotBlank()) { "UPI operation ID must not be blank." }
+                val existing = dao.getById(operationId)
+                if (existing != null) {
+                    require(existing.vehicleId == entry.vehicleId) {
+                        "UPI operation belongs to a different vehicle."
+                    }
+                    val status = UpiHandoffStatus.entries.firstOrNull { it.name == existing.status }
+                        ?: UpiHandoffStatus.SAVED_PENDING_LAUNCH
+                    return@immediateTransaction UpiSaveFuelResult(
+                        entryId = existing.fuelEntryId,
+                        status = status,
+                        isDuplicate = true
+                    )
+                }
+                val entryId = saveFuelEntryInTransaction(
+                    entry = entry,
+                    gapBeforeEntry = gapBeforeEntry,
+                    selection = selection,
+                    allowRetrospectiveInsert = allowRetrospectiveInsert,
+                    removeAssociatedGap = removeAssociatedGap,
+                    expectedCurrency = expectedCurrency
+                )
+                dao.insert(
+                    UpiHandoffOperation(
+                        operationId = operationId,
+                        vehicleId = entry.vehicleId,
+                        fuelEntryId = entryId,
+                        status = UpiHandoffStatus.SAVED_PENDING_LAUNCH.name,
+                        createdAtMillis = currentTimeMillis()
+                    )
+                )
+                UpiSaveFuelResult(
+                    entryId = entryId,
+                    status = UpiHandoffStatus.SAVED_PENDING_LAUNCH,
+                    isDuplicate = false
+                )
+            }
+        }
+
     /** Saves a fuel entry and any gap attached immediately before it as one write. */
     suspend fun saveFuelEntry(
         entry: FuelEntry,
@@ -62,65 +128,135 @@ class RefuellingGapMutationService(
     ): Long =
         database.useWriterConnection { writer ->
             writer.immediateTransaction {
-                if (expectedCurrency != null) {
-                    val vehicle = vehicleDao.getVehicleById(entry.vehicleId)
-                        ?: error("Vehicle not found: ${entry.vehicleId}")
-                    if (vehicle.currency != expectedCurrency) {
-                        throw VehicleCurrencyChangedException(expectedCurrency, vehicle.currency)
-                    }
-                }
-                val currentEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId).map { it.toDomain() }
-                val currentGaps = gapDao.getForVehicle(entry.vehicleId).map { it.toDomain() }
-                val existingIndex = currentEntries.indexOfFirst { it.id == entry.id }
-                if (entry.id != 0L) {
-                    require(existingIndex >= 0) { "Fuel entry not found on this vehicle." }
-                }
-                val chronology = ChronologyValidator.validate(
-                    entries = currentEntries,
-                    dateMillis = entry.dateMillis,
-                    odometerKm = entry.odometerKm,
-                    editingEntryId = entry.id.takeIf { it != 0L }
+                saveFuelEntryInTransaction(
+                    entry = entry,
+                    gapBeforeEntry = gapBeforeEntry,
+                    selection = selection,
+                    allowRetrospectiveInsert = allowRetrospectiveInsert,
+                    removeAssociatedGap = removeAssociatedGap,
+                    expectedCurrency = expectedCurrency
                 )
-                if (chronology.type == ValidationType.HARD_BLOCK ||
-                    chronology.type == ValidationType.SOFT_WARNING && !allowRetrospectiveInsert
-                ) {
-                    throw FuelChronologyReviewRequired(chronology)
-                }
-                val existingAssociated = currentGaps.filter { it.associatedFuelEntryId == entry.id }
-                val activeGaps = if (removeAssociatedGap) {
-                    val removedIds = existingAssociated.map { it.id }.toSet()
-                    currentGaps.filterNot { it.id in removedIds }
-                } else {
-                    currentGaps
-                }
-                val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
-                    .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
-                val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
-                val gapsToPlace = when {
-                    activeGaps.isEmpty() -> emptyList()
-                    currentEntries.isEmpty() -> activeGaps
-                    existingIndex == proposedIndex -> {
-                        val neighbours = GapNeighbours(currentEntries)
-                        checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
-                        emptyList()
-                    }
-                    else -> {
-                        val before = GapNeighbours(currentEntries)
-                        val proposed = GapNeighbours(proposedEntries)
-                        activeGaps.filter { gap ->
-                            (existingIndex >= 0 && gap.references(entry.id)) ||
-                                proposed.newlyExcludes(gap, before)
-                        }
-                    }
-                }
-                val review = GapPlacementReview(gapsToPlace, proposedEntries)
-                if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)
+            }
+        }
 
-                if (gapBeforeEntry != null && gapBeforeEntry.id != 0L) {
-                    require(existingAssociated.any { it.id == gapBeforeEntry.id }) {
-                        "Only a gap already attached to this fuel entry can be updated here."
-                    }
+    /**
+     * Validates currency, chronology, and gap placement without writing to the database.
+     */
+    suspend fun validateFuelEntry(
+        entry: FuelEntry,
+        gapBeforeEntry: RefuellingGap? = null,
+        selection: GapPlacementSelection? = null,
+        allowRetrospectiveInsert: Boolean = false,
+        removeAssociatedGap: Boolean = false,
+        expectedCurrency: Currency? = null
+    ) {
+        database.useWriterConnection { writer ->
+            writer.immediateTransaction {
+                validateFuelEntryInTransaction(
+                    entry = entry,
+                    gapBeforeEntry = gapBeforeEntry,
+                    selection = selection,
+                    allowRetrospectiveInsert = allowRetrospectiveInsert,
+                    removeAssociatedGap = removeAssociatedGap,
+                    expectedCurrency = expectedCurrency
+                )
+            }
+        }
+    }
+
+    private data class ValidatedFuelWrite(
+        val existingAssociated: List<RefuellingGap>,
+        val gapsToPlace: List<RefuellingGap>
+    )
+
+    private suspend fun validateFuelEntryInTransaction(
+        entry: FuelEntry,
+        gapBeforeEntry: RefuellingGap?,
+        selection: GapPlacementSelection?,
+        allowRetrospectiveInsert: Boolean,
+        removeAssociatedGap: Boolean,
+        expectedCurrency: Currency?
+    ): ValidatedFuelWrite {
+        if (expectedCurrency != null) {
+            val vehicle = vehicleDao.getVehicleById(entry.vehicleId)
+                ?: error("Vehicle not found: ${entry.vehicleId}")
+            if (vehicle.currency != expectedCurrency) {
+                throw VehicleCurrencyChangedException(expectedCurrency, vehicle.currency)
+            }
+        }
+        val currentEntries = fuelDao.getEntriesForVehicleChronology(entry.vehicleId).map { it.toDomain() }
+        val currentGaps = gapDao.getForVehicle(entry.vehicleId).map { it.toDomain() }
+        val existingIndex = currentEntries.indexOfFirst { it.id == entry.id }
+        if (entry.id != 0L) {
+            require(existingIndex >= 0) { "Fuel entry not found on this vehicle." }
+        }
+        val chronology = ChronologyValidator.validate(
+            entries = currentEntries,
+            dateMillis = entry.dateMillis,
+            odometerKm = entry.odometerKm,
+            editingEntryId = entry.id.takeIf { it != 0L }
+        )
+        if (chronology.type == ValidationType.HARD_BLOCK ||
+            chronology.type == ValidationType.SOFT_WARNING && !allowRetrospectiveInsert
+        ) {
+            throw FuelChronologyReviewRequired(chronology)
+        }
+        val existingAssociated = currentGaps.filter { it.associatedFuelEntryId == entry.id }
+        val activeGaps = if (removeAssociatedGap) {
+            val removedIds = existingAssociated.map { it.id }.toSet()
+            currentGaps.filterNot { it.id in removedIds }
+        } else {
+            currentGaps
+        }
+        val proposedEntries = (currentEntries.filterNot { it.id == entry.id } + entry)
+            .sortedWith(compareBy<FuelEntry> { it.odometerKm }.thenBy { it.id })
+        val proposedIndex = proposedEntries.indexOfFirst { it.id == entry.id }
+        val gapsToPlace = when {
+            activeGaps.isEmpty() -> emptyList()
+            currentEntries.isEmpty() -> activeGaps
+            existingIndex == proposedIndex -> {
+                val neighbours = GapNeighbours(currentEntries)
+                checkGapAnchorEdit(currentEntries[existingIndex], entry, activeGaps.map(neighbours::resolve))
+                emptyList()
+            }
+            else -> {
+                val before = GapNeighbours(currentEntries)
+                val proposed = GapNeighbours(proposedEntries)
+                activeGaps.filter { gap ->
+                    (existingIndex >= 0 && gap.references(entry.id)) ||
+                        proposed.newlyExcludes(gap, before)
                 }
+            }
+        }
+        val review = GapPlacementReview(gapsToPlace, proposedEntries)
+        if (gapsToPlace.isNotEmpty() && !review.accepts(selection)) throw GapPlacementRequired(review)
+
+        if (gapBeforeEntry != null && gapBeforeEntry.id != 0L) {
+            require(existingAssociated.any { it.id == gapBeforeEntry.id }) {
+                "Only a gap already attached to this fuel entry can be updated here."
+            }
+        }
+        return ValidatedFuelWrite(existingAssociated = existingAssociated, gapsToPlace = gapsToPlace)
+    }
+
+    private suspend fun saveFuelEntryInTransaction(
+        entry: FuelEntry,
+        gapBeforeEntry: RefuellingGap?,
+        selection: GapPlacementSelection?,
+        allowRetrospectiveInsert: Boolean,
+        removeAssociatedGap: Boolean,
+        expectedCurrency: Currency?
+    ): Long {
+                val validated = validateFuelEntryInTransaction(
+                    entry = entry,
+                    gapBeforeEntry = gapBeforeEntry,
+                    selection = selection,
+                    allowRetrospectiveInsert = allowRetrospectiveInsert,
+                    removeAssociatedGap = removeAssociatedGap,
+                    expectedCurrency = expectedCurrency
+                )
+                val existingAssociated = validated.existingAssociated
+                val gapsToPlace = validated.gapsToPlace
                 val entryId = if (entry.id == 0L) {
                     fuelDao.insert(entry.toEntity())
                 } else {
@@ -158,9 +294,8 @@ class RefuellingGapMutationService(
                     else gapDao.update(placed.toEntity())
                 }
 
-                entryId
+                return entryId
             }
-        }
 
     suspend fun add(gap: RefuellingGap): Long = database.useWriterConnection { writer ->
         writer.immediateTransaction {

@@ -28,6 +28,7 @@ class UserPreferencesRepository(
     val fuelUnit = settings.map { it.fuelUnit }.distinctUntilChanged()
     val mileageUnit = settings.map { it.mileageUnit }.distinctUntilChanged()
     val currency = settings.map { it.currency }.distinctUntilChanged()
+    val upiAppLaunchEnabled = settings.map { it.upiAppLaunchEnabled }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         initialize()
@@ -65,6 +66,11 @@ class UserPreferencesRepository(
         dao.setCurrency(currency.name)
     }
 
+    suspend fun setUpiAppLaunchEnabled(enabled: Boolean) {
+        initialize()
+        dao.setUpiAppLaunchEnabled(enabled)
+    }
+
     suspend fun getSettingsSnapshot(): AppSettings {
         initialize()
         return readInitializedSettings()
@@ -98,7 +104,8 @@ data class AppSettings(
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val fuelUnit: FuelUnit = FuelUnit.LITRES,
     val currency: Currency = Currency.INR,
-    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC
+    val mileageUnit: MileageUnit = MileageUnit.AUTOMATIC,
+    val upiAppLaunchEnabled: Boolean = false
 ) {
     companion object {
         fun fromStoredValues(
@@ -106,7 +113,8 @@ data class AppSettings(
             distanceUnit: String?,
             fuelUnit: String?,
             mileageUnit: String?,
-            currency: String?
+            currency: String?,
+            upiAppLaunchEnabled: Boolean = false
         ): AppSettings {
             val rawFuelUnit = FuelUnit.entries.find { it.name == fuelUnit } ?: FuelUnit.LITRES
             val normalizedFuelUnit = if (rawFuelUnit == FuelUnit.GALLONS) FuelUnit.US_GALLONS else rawFuelUnit
@@ -115,14 +123,15 @@ data class AppSettings(
                 DistanceUnit.entries.find { it.name == distanceUnit } ?: DistanceUnit.KM,
                 normalizedFuelUnit,
                 Currency.entries.find { it.name == currency } ?: Currency.INR,
-                MileageUnit.entries.find { it.name == mileageUnit } ?: MileageUnit.AUTOMATIC
+                MileageUnit.entries.find { it.name == mileageUnit } ?: MileageUnit.AUTOMATIC,
+                upiAppLaunchEnabled
             )
         }
     }
 }
 
 private fun StoredSettings.toAppSettings() = AppSettings.fromStoredValues(
-    themeMode, distanceUnit, fuelUnit, mileageUnit, currency
+    themeMode, distanceUnit, fuelUnit, mileageUnit, currency, upiAppLaunchEnabled
 )
 
 private fun AppSettings.toStoredSettings() = StoredSettings(
@@ -130,5 +139,6 @@ private fun AppSettings.toStoredSettings() = StoredSettings(
     distanceUnit = distanceUnit.name,
     fuelUnit = fuelUnit.name,
     mileageUnit = mileageUnit.name,
-    currency = currency.name
+    currency = currency.name,
+    upiAppLaunchEnabled = upiAppLaunchEnabled
 )
