@@ -271,19 +271,24 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 ### 6.6 Acceptance criteria
 
-- [ ] A fuel entry accepts up to five images.
-- [ ] Camera and gallery/photo-library paths work on Android.
-- [ ] Images remain available after app restart.
-- [ ] Images can be previewed and removed.
-- [ ] Fuel-entry deletion removes associated files without orphaning records.
-- [ ] Image compression follows a tested size/quality policy.
-- [ ] Existing entries and database upgrades remain safe.
-- [ ] A full ZIP round trip preserves all images and their fuel-entry associations, including five on one entry.
-- [ ] The next manual backup defaults to inclusion after a confirmed exclusion, cancellation, failure or restart.
-- [ ] Cancelling or dismissing the exclusion dialog keeps images on. Only explicit confirmation excludes them.
-- [ ] A data-only ZIP preserves all non-image data, leaves source images untouched and contains no dangling references.
-- [ ] Oversized backups never silently omit images. The confirmed data-only fallback also respects all limits.
-- [ ] Restore distinguishes deliberate exclusion, no original images and corrupt archives. Replacement warnings cover legacy files and cancellation leaves current data and images intact.
+- [x] A fuel entry accepts up to five images.
+- [x] Camera and gallery/photo-library paths work on Android.
+- [x] Images remain available after app restart.
+- [x] Images can be previewed and removed.
+- [x] Fuel-entry deletion removes associated files without orphaning records.
+- [x] Image compression follows a tested size/quality policy.
+- [x] Existing entries and database upgrades remain safe.
+- [x] A full ZIP round trip preserves all images and their fuel-entry associations, including five on one entry.
+- [x] The next manual backup defaults to inclusion after a confirmed exclusion, cancellation, failure or restart.
+- [x] Cancelling or dismissing the exclusion dialog keeps images on. Only explicit confirmation excludes them.
+- [x] A data-only ZIP preserves all non-image data, leaves source images untouched and contains no dangling references.
+- [x] Oversized backups never silently omit images. The confirmed data-only fallback also respects all limits.
+- [x] Restore distinguishes deliberate exclusion, no original images and corrupt archives. Replacement warnings cover legacy files and cancellation leaves current data and images intact.
+
+#### Verification (27 December 2026)
+
+- **Automated verification (237 passed, 0 failed):** `:shared:testAndroidHostTest` (129), `:app:testDebugUnitTest` (1), `:shared:connectedAndroidDeviceTest` (85 on `Medium_Phone_API_37.0`), `:app:connectedDebugAndroidTest` (22 on `Medium_Phone_API_37.0`). `:app:assembleDebug` and `git diff --check` passed. Bounded-heap JVM ZIP stress test passed 10 images (96,180,640 bytes) at `-Xmx192m` (`ZIP_BYTES=96,213,325`) and cleanly rejected 15 images (144,270,960 bytes) with `BackupArchiveTooLargeWithImagesError` at `-Xmx192m` and `-Xmx256m`.
+- **Owner-reported manual QA (27 December 2026):** TC01–TC16 all passed on a physical Android device *(follow-up observations pending from owner)*.
 
 ## 7. Workstream 4 — OCR scanning
 
