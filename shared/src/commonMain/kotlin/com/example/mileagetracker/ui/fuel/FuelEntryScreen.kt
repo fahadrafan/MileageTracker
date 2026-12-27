@@ -74,6 +74,11 @@ fun FuelEntryScreen(
         featureEnabled = settings.upiAppLaunchEnabled
     )
 
+    // The Activity Result registry can deliver a pending result immediately on registration.
+    if (uiState.restoringPickerDraft) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val attachmentStore = viewModel.attachmentStore
     val attachmentPicker = rememberAttachmentPicker(
         attachmentStore = attachmentStore,
@@ -83,7 +88,8 @@ fun FuelEntryScreen(
         onProcessingFinished = viewModel::onAttachmentProcessingFinished,
         processingScope = viewModel.attachmentWorkScope,
         getPendingCameraFileName = { viewModel.pendingCameraFileName },
-        onPendingCameraFileNameChanged = { viewModel.pendingCameraFileName = it },
+        onPickerLaunch = { viewModel.beginPicker(vehicleId, it) },
+        onPickerFinished = viewModel::finishPicker,
         onRegisterCameraFileCleaner = { viewModel.onDiscardCameraFile = it }
     )
     var previewingAttachment by remember { mutableStateOf<AttachmentItemUi?>(null) }

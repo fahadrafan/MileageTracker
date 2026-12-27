@@ -30,7 +30,8 @@ expect fun rememberAttachmentPicker(
     onProcessingFinished: (Int) -> Unit = {},
     processingScope: CoroutineScope? = null,
     getPendingCameraFileName: () -> String? = { null },
-    onPendingCameraFileNameChanged: (String?) -> Unit = {},
+    onPickerLaunch: (String?) -> Boolean,
+    onPickerFinished: () -> Unit,
     onRegisterCameraFileCleaner: (((String) -> Unit)?) -> Unit = {}
 ): AttachmentPickerController
 

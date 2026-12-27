@@ -63,6 +63,7 @@ class InsufficientStorageException(
 /**
  * Metadata for an optimized image waiting in the staging directory before the user saves.
  */
+@kotlinx.serialization.Serializable
 data class StagedAttachment(
     val id: String,
     val fileName: String,
@@ -100,6 +101,9 @@ interface AttachmentStore {
 
     /** Moves a newly promoted file back into staging so a failed or cancelled save preserves the draft. */
     fun restoreToStaged(fileName: String)
+
+    /** Check a recovered draft's private file before offering it for save. */
+    fun isStagedAttachmentValid(attachment: StagedAttachment): Boolean
 
     /** Deletes a staged file if it exists. */
     fun discardStaged(fileName: String)

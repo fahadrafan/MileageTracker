@@ -17,6 +17,13 @@ class FuelCalculator {
     private var previousField: FuelField? = null
     private var currentField: FuelField? = null
 
+    internal fun editOrder(): List<FuelField> = listOfNotNull(previousField, currentField)
+
+    internal fun restoreEditOrder(fields: List<FuelField>) {
+        currentField = fields.lastOrNull()
+        previousField = fields.getOrNull(fields.lastIndex - 1)
+    }
+
     fun onEdit(
         field: FuelField,
         amount: String,

@@ -21,6 +21,10 @@ fun openAndroidAppContainer(context: Context): AppContainer {
     }
     val attachmentStore = AndroidAttachmentStore(applicationContext)
     attachmentStore.cleanupOrphanedStaging()
+    val captureCutoff = System.currentTimeMillis() - AndroidAttachmentStore.PICKER_RETENTION_MILLIS
+    File(applicationContext.cacheDir, "camera_captures").listFiles()?.forEach { capture ->
+        if (capture.isFile && capture.lastModified() < captureCutoff) capture.delete()
+    }
     val restoreJournal = RestoreJournal(applicationContext.filesDir)
     // Only clean orphaned restore staging and expired quarantine files when no journal exists.
     if (restoreJournal.readResult() is RestoreJournalReadResult.Absent) {

@@ -83,7 +83,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(container) {
-        coordinator?.recoverUnfinishedRestore()
+        // A recreated Activity can reuse a container that completed startup. Re-entering
+        // recovery in that case would tear down the NavHost during picker result delivery.
+        if (coordinator?.recoveryState?.value == RestoreRecoveryState.Recovering) {
+            coordinator.recoverUnfinishedRestore()
+        }
     }
 
     LaunchedEffect(container, recoveryUiState) {
@@ -408,7 +412,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.upiHandoffDao,
                     container.activeUpiOperationIds,
                     container.fuelEntryAttachmentDao,
-                    container.attachmentStore
+                    container.attachmentStore,
+                    pickerState = backStackEntry.savedStateHandle
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
@@ -439,7 +444,8 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapMutationService,
                     container.refuellingGapRepository,
                     attachmentDao = container.fuelEntryAttachmentDao,
-                    attachmentStore = container.attachmentStore
+                    attachmentStore = container.attachmentStore,
+                    pickerState = backStackEntry.savedStateHandle
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit

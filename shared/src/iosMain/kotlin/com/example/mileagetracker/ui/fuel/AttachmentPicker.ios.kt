@@ -15,7 +15,8 @@ actual fun rememberAttachmentPicker(
     onProcessingFinished: (Int) -> Unit,
     processingScope: CoroutineScope?,
     getPendingCameraFileName: () -> String?,
-    onPendingCameraFileNameChanged: (String?) -> Unit,
+    onPickerLaunch: (String?) -> Boolean,
+    onPickerFinished: () -> Unit,
     onRegisterCameraFileCleaner: (((String) -> Unit)?) -> Unit
 ): AttachmentPickerController = object : AttachmentPickerController {
     override val isSupported: Boolean = false

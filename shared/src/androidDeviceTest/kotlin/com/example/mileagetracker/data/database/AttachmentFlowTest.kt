@@ -6,7 +6,9 @@ import com.example.mileagetracker.attachment.AndroidAttachmentStore
 import com.example.mileagetracker.backup.AndroidBackupArchiveService
 import com.example.mileagetracker.backup.AndroidRestoreCoordinator
 import com.example.mileagetracker.backup.BackupAndRestoreManager
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import com.example.mileagetracker.ui.fuel.FuelPickerDraft
 import com.example.mileagetracker.backup.BackupData
 import com.example.mileagetracker.backup.BackupImageStatus
 import com.example.mileagetracker.backup.InternalRestoreSnapshot
@@ -766,6 +768,107 @@ class AttachmentFlowTest {
                     release.complete(Unit)
                     restoreJob.await()
                     assertEquals(RestoreRecoveryState.Ready, lockCoordinator.recoveryState.value)
+                }
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recreatedPickerRestoresFirstFillAndEditWithoutLosingStagedFiles() = runBlocking {
+        val tempDir = Files.createTempDirectory("fg_picker_restart").toFile()
+        try {
+            val store = AndroidAttachmentStore(tempDir)
+            withTestDatabaseFile { file ->
+                file.open().useDatabase { db ->
+                    val app = AppContainer(db, attachmentStore = store)
+                    val vehicleId = db.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR).toEntity())
+                    suspend fun open(handle: SavedStateHandle, entryId: Long? = null): FuelEntryViewModel {
+                        val vm = FuelEntryViewModel(
+                            app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
+                            app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao,
+                            attachmentStore = store, pickerState = handle
+                        )
+                        withContext(Dispatchers.Main) {
+                            if (entryId == null) vm.loadVehicleDefaults(vehicleId)
+                            else vm.loadEntryForEdit(entryId)
+                        }
+                        withTimeout(5000) { vm.uiState.first { it.currency != null && !it.restoringPickerDraft } }
+                        return vm
+                    }
+
+                    suspend fun restart(vm: FuelEntryViewModel, state: SavedStateHandle): SavedStateHandle {
+                        val snapshot = withContext(Dispatchers.Main) {
+                            val saved = checkNotNull(state.get<String>(FuelPickerDraft.KEY))
+                            ViewModelStore().apply { put("fuel", vm) }.clear()
+                            SavedStateHandle(mapOf(FuelPickerDraft.KEY to saved))
+                        }
+                        store.cleanupOrphanedStaging()
+                        return snapshot
+                    }
+
+                    val camera = File(tempDir, "receipt_${java.util.UUID.randomUUID()}.jpg")
+                    val firstHandle = SavedStateHandle()
+                    val first = open(firstHandle)
+                    withContext(Dispatchers.Main) {
+                        first.updateOdometer("1000")
+                        first.updateAmountPaid("1000")
+                        first.updateFuelPrice("100")
+                        first.toggleAdditionalInputs()
+                        first.onDiscardCameraFile = { File(tempDir, it).delete() }
+                        assertTrue(first.beginPicker(vehicleId, camera.name))
+                        assertFalse(first.beginPicker(vehicleId, null))
+                    }
+                    camera.writeBytes(testJpegBytes())
+                    val returnedHandle = restart(first, firstHandle)
+                    val returned = open(returnedHandle)
+                    assertEquals(camera.name, returned.pendingCameraFileName)
+                    assertEquals("1000", returned.uiState.value.odometer)
+                    assertEquals("1000", returned.uiState.value.amountPaid)
+                    assertEquals("100", returned.uiState.value.fuelPrice)
+                    assertEquals(10.0, returned.uiState.value.fuelQuantity.toDouble())
+                    assertTrue(returned.uiState.value.isAdditionalInputsExpanded)
+                    assertTrue(app.fuelRepository.getEntriesForVehicleList(vehicleId).isEmpty())
+                    val captured = store.stageCapturedPhoto(camera)
+                    withContext(Dispatchers.Main) {
+                        returned.finishPicker()
+                        assertFalse(returnedHandle.contains(FuelPickerDraft.KEY))
+                        returned.onAttachmentStaged(captured)
+                        returned.saveFuel(vehicleId)
+                    }
+                    withTimeout(5000) { returned.uiState.first { it.saveSuccessful } }
+                    val id = app.fuelRepository.getEntriesForVehicleList(vehicleId).single().id
+                    assertEquals(captured.id, db.fuelEntryAttachmentDao().getForEntry(id).single().id)
+
+                    val editHandle = SavedStateHandle()
+                    val edit = open(editHandle, id)
+                    val staged = store.stageFromBytes(testJpegBytes(Color.RED))
+                    withContext(Dispatchers.Main) {
+                        edit.updateOdometer("1100")
+                        edit.removeAttachment(edit.uiState.value.attachments.single())
+                        edit.onAttachmentStaged(staged)
+                        assertTrue(edit.beginPicker(vehicleId, null))
+                    }
+                    val galleryHandle = restart(edit, editHandle)
+                    val restored = open(galleryHandle, id)
+                    assertEquals("1100", restored.uiState.value.odometer)
+                    assertEquals(staged, restored.uiState.value.attachments.single().staged)
+                    assertTrue(store.isStagedAttachmentValid(staged))
+                    withContext(Dispatchers.Main) {
+                        restored.finishPicker() // Gallery cancelled.
+                        assertFalse(galleryHandle.contains(FuelPickerDraft.KEY))
+                        restored.saveFuel(vehicleId)
+                    }
+                    val warning = withTimeout(5000) { restored.uiState.first { it.saveWarning != null }.saveWarning }
+                    assertEquals(FuelEntryWarningKind.REMOVE_IMAGES, warning?.kind)
+                    withContext(Dispatchers.Main) {
+                        restored.dismissSoftWarningDialog()
+                        ViewModelStore().apply { put("fuel", restored) }.clear()
+                    }
+                    assertFalse(store.isStagedAttachmentValid(staged))
+                    assertTrue(store.exists(captured.fileName))
+                    assertEquals(1000.0, app.fuelRepository.getEntryById(id)?.odometerKm)
                 }
             }
         } finally {

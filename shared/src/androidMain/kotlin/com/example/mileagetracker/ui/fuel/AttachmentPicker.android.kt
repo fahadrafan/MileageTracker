@@ -65,6 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val captureName = Regex("receipt_[a-fA-F0-9-]{36}[.]jpg")
+
 @Composable
 actual fun rememberAttachmentPicker(
     attachmentStore: AttachmentStore?,
@@ -74,7 +76,8 @@ actual fun rememberAttachmentPicker(
     onProcessingFinished: (Int) -> Unit,
     processingScope: CoroutineScope?,
     getPendingCameraFileName: () -> String?,
-    onPendingCameraFileNameChanged: (String?) -> Unit,
+    onPickerLaunch: (String?) -> Boolean,
+    onPickerFinished: () -> Unit,
     onRegisterCameraFileCleaner: (((String) -> Unit)?) -> Unit
 ): AttachmentPickerController {
     val context = LocalContext.current
@@ -87,7 +90,8 @@ actual fun rememberAttachmentPicker(
     val currentOnProcessingStarted by rememberUpdatedState(onProcessingStarted)
     val currentOnProcessingFinished by rememberUpdatedState(onProcessingFinished)
     val currentGetPendingCameraFileName by rememberUpdatedState(getPendingCameraFileName)
-    val currentOnPendingCameraFileNameChanged by rememberUpdatedState(onPendingCameraFileNameChanged)
+    val currentOnPickerLaunch by rememberUpdatedState(onPickerLaunch)
+    val currentOnPickerFinished by rememberUpdatedState(onPickerFinished)
 
     // Register a Context-free cleaner on the ViewModel so real screen exit cleans up
     // unclaimed camera captures without deleting them during rotation/recreation.
@@ -139,8 +143,11 @@ actual fun rememberAttachmentPicker(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val fileName = currentGetPendingCameraFileName()
-        currentOnPendingCameraFileNameChanged(null)
-        if (fileName.isNullOrBlank()) return@rememberLauncherForActivityResult
+        currentOnPickerFinished()
+        if (fileName == null || !captureName.matches(fileName)) {
+            if (success) currentOnError("Captured photo could not be recovered. Please try again.")
+            return@rememberLauncherForActivityResult
+        }
         val captureFile = File(File(appContext.cacheDir, "camera_captures"), fileName)
         if (!success) {
             captureFile.delete()
@@ -159,7 +166,7 @@ actual fun rememberAttachmentPicker(
             try {
                 val staged = withContext(Dispatchers.IO) {
                     try {
-                        androidStore.stageFromBytes(captureFile.readBytes(), "image/jpeg")
+                        androidStore.stageCapturedPhoto(captureFile)
                     } finally {
                         captureFile.delete()
                     }
@@ -184,12 +191,14 @@ actual fun rememberAttachmentPicker(
     val singleGalleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
+        currentOnPickerFinished()
         if (uri != null) stageUris(listOf(uri))
     }
 
     val multiGalleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
     ) { uris ->
+        currentOnPickerFinished()
         if (uris.isNotEmpty()) stageUris(uris)
     }
 
@@ -201,12 +210,9 @@ actual fun rememberAttachmentPicker(
                 if (androidStore == null) return
                 try {
                     val capturesDir = File(appContext.cacheDir, "camera_captures").apply { mkdirs() }
-                    currentGetPendingCameraFileName()?.let { old ->
-                        File(capturesDir, old).delete()
-                    }
                     val fileName = "receipt_${UUID.randomUUID()}.jpg"
                     val file = File(capturesDir, fileName)
-                    currentOnPendingCameraFileNameChanged(fileName)
+                    if (!currentOnPickerLaunch(fileName)) return
                     val uri = FileProvider.getUriForFile(
                         appContext,
                         "${appContext.packageName}.fileprovider",
@@ -214,10 +220,10 @@ actual fun rememberAttachmentPicker(
                     )
                     cameraLauncher.launch(uri)
                 } catch (error: Exception) {
-                    currentGetPendingCameraFileName()?.let { old ->
+                    currentGetPendingCameraFileName()?.takeIf(captureName::matches)?.let { old ->
                         File(File(appContext.cacheDir, "camera_captures"), old).delete()
                     }
-                    currentOnPendingCameraFileNameChanged(null)
+                    currentOnPickerFinished()
                     currentOnError("Camera is unavailable on this device.")
                 }
             }
@@ -225,6 +231,7 @@ actual fun rememberAttachmentPicker(
             override fun launchGallery(maxRemaining: Int) {
                 if (androidStore == null || maxRemaining <= 0) return
                 try {
+                    if (!currentOnPickerLaunch(null)) return
                     val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     if (maxRemaining == 1) {
                         singleGalleryLauncher.launch(request)
@@ -232,6 +239,7 @@ actual fun rememberAttachmentPicker(
                         multiGalleryLauncher.launch(request)
                     }
                 } catch (error: Exception) {
+                    currentOnPickerFinished()
                     currentOnError("Photo picker is unavailable on this device.")
                 }
             }

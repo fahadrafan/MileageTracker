@@ -302,7 +302,9 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 **TC35 follow-up verified by the owner.** Home and Dashboard now share the same Delete Vehicle dialog, including the vehicle name, deletion summary and conditional red image warning. The two new Compose tests compiled.
 
-- [ ] **[TC37](ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — On a fresh install on a OnePlus 12R, the first fuel draft and photo disappeared after returning from Camera. Verify that the entry, its inputs and the photo survive Android recreation during capture.
+- [ ] **[TC37 device retest](ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — The first fill lost its draft and photo on a OnePlus 12R. Add and Edit now capture inputs and private photo references in navigation saved state before launching Camera or Gallery. Recovery loads the original record and draft before accepting picker results. Android startup removes partial files immediately and expires abandoned completed drafts and camera files older than 24 hours. No image bytes enter saved state.
+
+**TC37 verification** — Direct Kotlin compilation passed for the shared Android code and device tests. All 138 host and app unit tests passed, including five new recovery and cleanup tests. Gradle and ADB could not open local sockets in this session. The device regression test and physical phone retest are pending.
 
 **Automated verification on 27 December 2026.** Room generation succeeded and the exported version 8 schema was byte-identical. The shared Android sources and device tests compiled directly with Kotlin 2.2.10. All 133 host and app unit tests passed through JUnit, including three zoom and pan tests. A separate SQLite check covered vehicle isolation, rollback and cascading deletion. The Gradle build and connected tests remain pending because the session blocked local sockets for Gradle and ADB.
 

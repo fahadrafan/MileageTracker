@@ -68,6 +68,14 @@ class AndroidAttachmentStore(
         return stageInternal(bytes.size.toLong(), declaredMediaType) { ByteArrayInputStream(bytes) }
     }
 
+    internal fun stageCapturedPhoto(file: File): StagedAttachment {
+        val length = file.length()
+        if (length == 0L) throw UnsupportedAttachmentFormatException()
+        if (length > MAX_RAW_IMPORT_BYTES) throw AttachmentTooLargeException()
+        ensureDirs()
+        return stageFromRawFile(file, length, AttachmentPolicy.MEDIA_TYPE_JPEG)
+    }
+
     fun stageFromUri(context: Context, uri: Uri): StagedAttachment {
         val resolver = context.contentResolver
         val declaredType = resolver.getType(uri)
@@ -230,6 +238,14 @@ class AndroidAttachmentStore(
         runCatching { atomicMove(source, target) }
     }
 
+    override fun isStagedAttachmentValid(attachment: StagedAttachment): Boolean {
+        if (!AttachmentPolicy.isSafeFileName(attachment.fileName)) return false
+        val file = File(stagingDir, attachment.fileName)
+        return runCatching {
+            file.isFile && file.length() == attachment.byteLength && sha256Hex(file) == attachment.sha256
+        }.getOrDefault(false)
+    }
+
     override fun discardStaged(fileName: String) {
         if (!AttachmentPolicy.isSafeFileName(fileName)) return
         File(stagingDir, fileName).delete()
@@ -279,7 +295,12 @@ class AndroidAttachmentStore(
             .orEmpty()
 
     override fun cleanupOrphanedStaging() {
-        stagingDir.listFiles()?.forEach { it.delete() }
+        // Application startup precedes restoration of the navigation entry. A picker may
+        // still own finished images, but never a raw import or a partially written file.
+        val cutoff = clock() - PICKER_RETENTION_MILLIS
+        stagingDir.listFiles()?.forEach { file ->
+            if (!AttachmentPolicy.isSafeFileName(file.name) || file.lastModified() < cutoff) file.delete()
+        }
         trashDir.listFiles()?.forEach { it.delete() }
     }
 
@@ -587,6 +608,7 @@ class AndroidAttachmentStore(
     }
 
     companion object {
+        internal const val PICKER_RETENTION_MILLIS = 24L * 60 * 60 * 1000
         private const val MAX_RAW_IMPORT_BYTES = 50L * 1024 * 1024
         private const val MIN_REQUIRED_FREE_BYTES = 20L * 1024 * 1024
         const val DEFAULT_QUARANTINE_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000

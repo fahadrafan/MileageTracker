@@ -5,7 +5,9 @@ import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.currentTimeMillis
 import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.utils.formatLocalDate
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import kotlinx.serialization.json.Json
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.UpiHandoffDao
@@ -64,10 +66,13 @@ class FuelEntryViewModel(
     private val upiHandoffDao: UpiHandoffDao? = null,
     private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
     private val attachmentDao: FuelEntryAttachmentDao? = null,
-    val attachmentStore: AttachmentStore? = null
+    val attachmentStore: AttachmentStore? = null,
+    private val pickerState: SavedStateHandle? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(FuelEntryUiState())
+    private val _uiState = MutableStateFlow(
+        FuelEntryUiState(restoringPickerDraft = pickerState?.contains(FuelPickerDraft.KEY) == true)
+    )
     private var editingEntryId: Long? = null
     private var existingAssociatedGapId: Long? = null
     private var originalEditEntry: FuelEntry? = null
@@ -959,6 +964,60 @@ class FuelEntryViewModel(
         }
     }
 
+    internal fun beginPicker(vehicleId: Long, cameraFileName: String?): Boolean {
+        val state = _uiState.value
+        if (state.restoringPickerDraft || pickerState?.contains(FuelPickerDraft.KEY) == true ||
+            hasBlockingModalOrInFlightOperation()
+        ) return false
+        if (pickerState != null) {
+            val draft = FuelPickerDraft.capture(
+                state, vehicleId, editingEntryId, cameraFileName, fuelCalculator.editOrder(), removedAttachmentIds
+            )
+            val encoded = Json.encodeToString(draft)
+            // Keep the saved-state bundle small even if a long note was pasted.
+            if (encoded.length > 64 * 1024) {
+                onAttachmentError("Please shorten the refuelling gap notes before adding a photo.")
+                return false
+            }
+            pickerState[FuelPickerDraft.KEY] = encoded
+        }
+        pendingCameraFileName = cameraFileName
+        return true
+    }
+
+    internal fun finishPicker() {
+        pendingCameraFileName = null
+        pickerState?.remove<String>(FuelPickerDraft.KEY)
+    }
+
+    // Load the original entry first so edit precision, gap identity and stored images
+    // come from Room. Register the result launcher only after this overlay is complete.
+    private suspend fun restorePickerDraft(vehicleId: Long) {
+        if (!_uiState.value.restoringPickerDraft) return
+        try {
+            val draft = pickerState?.get<String>(FuelPickerDraft.KEY)?.let {
+                runCatching { Json.decodeFromString<FuelPickerDraft>(it) }.getOrNull()
+            }
+            if (draft == null || draft.vehicleId != vehicleId || draft.entryId != editingEntryId) {
+                finishPicker()
+                onAttachmentError("Could not restore this draft. Please check the entry and attach the photo again.")
+                return
+            }
+            val recovered = withContext(Dispatchers.IO) {
+                draft.staged.filter { attachmentStore?.isStagedAttachmentValid(it) == true }
+            }
+            pendingCameraFileName = draft.cameraFileName
+            val storedIds = _uiState.value.attachments.map { it.id }.toSet()
+            removedAttachmentIds.addAll(draft.removedIds.intersect(storedIds))
+            fuelCalculator.restoreEditOrder(draft.editOrder)
+            _uiState.update { draft.applyTo(it, recovered) }
+            reevaluateWarnings()
+            onOdometerFocusLost()
+        } finally {
+            _uiState.update { it.copy(restoringPickerDraft = false) }
+        }
+    }
+
     fun loadVehicleDefaults(vehicleId: Long, initialOdometer: String? = null) {
 
         if (isEditMode) return
@@ -999,6 +1058,7 @@ class FuelEntryViewModel(
                     onOdometerFocusLost()
                 }
             }
+            restorePickerDraft(vehicleId)
         }
     }
 
@@ -1031,14 +1091,7 @@ class FuelEntryViewModel(
             onAttachmentError("You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry.")
             return
         }
-        val item = AttachmentItemUi(
-            id = staged.id,
-            fileName = staged.fileName,
-            byteLength = staged.byteLength,
-            originalByteLength = staged.originalByteLength,
-            isStaged = true,
-            staged = staged
-        )
+        val item = staged.toItem()
         _uiState.update {
             it.copy(
                 attachments = it.attachments + item
@@ -1087,6 +1140,13 @@ class FuelEntryViewModel(
 
     override fun onCleared() {
         isCleared = true
+        // A stopped Activity can be destroyed while the external picker still owns the
+        // capture. The restored screen takes over cleanup, or startup expires abandoned files.
+        if (pickerState?.contains(FuelPickerDraft.KEY) == true) {
+            onDiscardCameraFile = null
+            super.onCleared()
+            return
+        }
         pendingCameraFileName?.let { fileName ->
             pendingCameraFileName = null
             onDiscardCameraFile?.invoke(fileName)
@@ -1099,7 +1159,11 @@ class FuelEntryViewModel(
     fun loadEntryForEdit(entryId: Long) {
         viewModelScope.launch {
 
-            val entry = fuelRepository.getEntryById(entryId) ?: return@launch
+            val entry = fuelRepository.getEntryById(entryId) ?: run {
+                finishPicker()
+                _uiState.update { it.copy(restoringPickerDraft = false, chronologyError = "This entry no longer exists.") }
+                return@launch
+            }
             val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             val attachedGap = refuellingGapRepository?.getForVehicle(entry.vehicleId)
                 ?.firstOrNull { it.associatedFuelEntryId == entry.id }
@@ -1157,6 +1221,7 @@ class FuelEntryViewModel(
                         attachedGap != null || existingAttachments.isNotEmpty()
                     }
                 )
+            restorePickerDraft(entry.vehicleId)
             reevaluateWarnings()
         }
     }
