@@ -43,6 +43,8 @@ import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.repository.toEntity
 import com.example.mileagetracker.di.AppContainer
+import com.example.mileagetracker.ui.fuel.FuelEntryLoadState
+import com.example.mileagetracker.ui.fuel.FuelEntryMode
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import com.example.mileagetracker.ui.fuel.FuelEntryWarningKind
 import com.example.mileagetracker.ui.settings.SettingsViewModel
@@ -162,22 +164,65 @@ class AttachmentFlowTest {
                     suspend fun editor(): FuelEntryViewModel {
                         val model = FuelEntryViewModel(
                             app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
-                            app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao, attachmentStore = store
+                            app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao, attachmentStore = store,
+                            mode = FuelEntryMode.EDIT
                         )
-                        withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
+                        withContext(Dispatchers.Main) { model.loadEntry(vehicleId, id) }
                         withTimeout(5000) { model.uiState.first { it.attachments.size == 2 } }
                         return model
                     }
 
+                    val view = FuelEntryViewModel(
+                        app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
+                        app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao,
+                        attachmentStore = store, mode = FuelEntryMode.VIEW
+                    )
+                    withContext(Dispatchers.Main) {
+                        view.loadEntry(vehicleId, id)
+                    }
+                    val snapshot = withTimeout(5000) {
+                        view.uiState.first { it.loadState == FuelEntryLoadState.READY }
+                    }
+                    assertEquals(2, snapshot.attachments.size)
+                    assertTrue(snapshot.isAdditionalInputsExpanded)
+                    assertTrue(snapshot.attachments.none { it.isStaged })
                     val first = editor()
                     val disposable = store.stageFromBytes(testJpegBytes())
                     withContext(Dispatchers.Main) {
+                        view.upiAppLaunchEnabled = true
+                        view.updateOdometer("1200")
+                        view.updateFullTank(true)
+                        view.updateAmountPaid("250")
+                        view.updateGapNotes("draft")
+                        view.removeAttachment(snapshot.attachments.first())
+                        view.onAttachmentStaged(disposable)
+                        assertFalse(view.beginPicker(vehicleId, null))
+                        view.saveFuel(vehicleId)
+                        view.requestSaveAndPayUsingUpi(vehicleId, true)
+                        assertEquals(snapshot, view.uiState.value)
                         first.onAttachmentStaged(disposable)
                         first.removeAttachment(first.uiState.value.attachments.last())
                         first.saveFuel(vehicleId)
                     }
                     withTimeout(5000) { first.uiState.first { it.saveSuccessful } }
                     assertEquals(mapOf(id to 2), counts.first())
+
+                    for ((owner, key) in listOf(otherId to id, vehicleId to Long.MAX_VALUE)) {
+                        val invalid = FuelEntryViewModel(
+                            app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
+                            mode = FuelEntryMode.EDIT
+                        )
+                        withContext(Dispatchers.Main) {
+                            invalid.saveFuel(owner)
+                            invalid.loadEntry(owner, key)
+                        }
+                        val unavailable = withTimeout(5000) {
+                            invalid.uiState.first { it.loadState == FuelEntryLoadState.UNAVAILABLE }
+                        }
+                        invalid.updateOdometer("2000")
+                        invalid.saveFuel(owner)
+                        assertEquals(unavailable, invalid.uiState.value)
+                    }
 
                     val model = editor()
                     val replacement = store.stageFromBytes(testJpegBytes(Color.RED))
@@ -212,6 +257,14 @@ class AttachmentFlowTest {
                     assertEquals(mapOf(id to 1), counts.first())
                     saved.forEach { assertFalse(store.exists(it.fileName)) }
                     assertTrue(store.exists(replacement.fileName))
+                    assertEquals(snapshot, view.uiState.value)
+                    withContext(Dispatchers.Main) { view.loadEntry(vehicleId, id) }
+                    val refreshed = withTimeout(5000) {
+                        view.uiState.first { it.loadState == FuelEntryLoadState.READY }
+                    }
+                    assertEquals(1100.0, refreshed.odometer.toDouble())
+                    assertEquals(replacement.fileName, refreshed.attachments.single().fileName)
+                    assertFalse(refreshed.attachments.single().isStaged)
                     app.refuellingGapMutationService.deleteFuelEntry(id)
                     assertTrue(counts.first().isEmpty())
                 }
@@ -894,11 +947,12 @@ class AttachmentFlowTest {
                         val vm = FuelEntryViewModel(
                             app.fuelRepository, app.vehicleRepository, app.refuellingGapMutationService,
                             app.refuellingGapRepository, attachmentDao = app.fuelEntryAttachmentDao,
-                            attachmentStore = store, pickerState = handle
+                            attachmentStore = store, pickerState = handle,
+                            mode = if (entryId == null) FuelEntryMode.ADD else FuelEntryMode.EDIT
                         )
                         withContext(Dispatchers.Main) {
                             if (entryId == null) vm.loadVehicleDefaults(vehicleId)
-                            else vm.loadEntryForEdit(entryId)
+                            else vm.loadEntry(vehicleId, entryId)
                         }
                         withTimeout(5000) { vm.uiState.first { it.currency != null && !it.restoringPickerDraft } }
                         return vm

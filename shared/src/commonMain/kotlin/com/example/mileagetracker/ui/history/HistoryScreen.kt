@@ -1,5 +1,8 @@
 package com.example.mileagetracker.ui.history
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
+import androidx.compose.foundation.clickable
+
 import com.example.mileagetracker.utils.formatLocalDate
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.layout.*
@@ -50,6 +53,7 @@ import com.example.mileagetracker.utils.fuelUnitLabel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
+    onViewEntry: (Long) -> Unit,
     viewModel: HistoryViewModel,
     settings: AppSettings,
     onBack: () -> Unit,
@@ -124,6 +128,7 @@ fun HistoryScreen(
             confirmButton = {
                 TextButton(
                     enabled = attachmentCounts != null,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         viewModel.deleteEntry(target.id)
                         entryToDelete = null
@@ -134,11 +139,7 @@ fun HistoryScreen(
             },
 
             dismissButton = {
-                TextButton(
-                    onClick = { entryToDelete = null }
-                ) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { entryToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -186,11 +187,11 @@ fun HistoryScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                FGCancelButton(
                     onClick = {
                         viewModel.resolveGapDeletion(FuelEntryGapDeletionChoice.CANCEL)
                     }
-                ) { Text("Cancel") }
+                )
             }
         )
     }
@@ -233,9 +234,7 @@ fun HistoryScreen(
                 ) { Text("Remove") }
             },
             dismissButton = {
-                TextButton(onClick = { gapToDelete = null }) {
-                    Text("Cancel")
-                }
+                FGCancelButton(onClick = { gapToDelete = null })
             }
         )
     }
@@ -401,6 +400,7 @@ fun HistoryScreen(
                     monthEntries.forEach { entry ->
                         item(key = "entry-${entry.id}") {
                             FuelEntryCard(
+                                onViewClick = { onViewEntry(entry.id) },
                                 entryNumber = entryNumbers[entry.id] ?: 0,
                                 attachmentCount = attachmentCounts?.get(entry.id) ?: 0,
                                 entry = entry,
@@ -439,6 +439,7 @@ fun HistoryScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FuelEntryCard(
+    onViewClick: () -> Unit,
     entryNumber: Int,
     attachmentCount: Int,
     entry: FuelEntry,
@@ -455,6 +456,7 @@ private fun FuelEntryCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
+            .clickable(onClickLabel = "View fuel entry", onClick = onViewClick)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

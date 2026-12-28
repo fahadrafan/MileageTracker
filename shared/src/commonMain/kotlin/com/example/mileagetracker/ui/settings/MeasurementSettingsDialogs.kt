@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.settings
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -84,9 +85,9 @@ internal fun MeasurementSettingsDialogs(
                 }) { Text("Change units") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                FGCancelButton(onClick = {
                     pendingMeasurement = null
-                }) { Text("Cancel") }
+                })
             }
         )
     }
@@ -226,7 +227,7 @@ private fun MeasurementUnitsDialog(
             }) { Text("Apply") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            FGCancelButton(onClick = onDismiss)
         }
     )
 }

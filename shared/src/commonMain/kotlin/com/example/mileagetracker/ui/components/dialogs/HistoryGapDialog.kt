@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.dialogs
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import com.example.mileagetracker.domain.fuel.FuelInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -261,9 +262,7 @@ fun HistoryGapDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            FGCancelButton(onClick = onDismiss)
         }
     )
 }

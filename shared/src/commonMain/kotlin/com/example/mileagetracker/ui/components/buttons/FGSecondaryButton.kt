@@ -7,13 +7,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun FGSecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -21,7 +23,7 @@ fun FGSecondaryButton(
         enabled = enabled,
         shape = MaterialTheme.shapes.large,
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.onSurface
+            contentColor = contentColor
         )
     ) {
         Text(

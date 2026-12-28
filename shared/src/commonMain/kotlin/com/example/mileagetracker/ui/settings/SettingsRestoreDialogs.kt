@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.settings
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -137,13 +138,11 @@ internal fun SettingsRestoreDialogs(
                 }
             },
             dismissButton = {
-                TextButton(
+                FGCancelButton(
                     onClick = {
                         dismiss()
                     }
-                ) {
-                    Text("Cancel")
-                }
+                )
             }
         )
     }
@@ -189,13 +188,11 @@ internal fun SettingsRestoreDialogs(
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    FGCancelButton(
                         onClick = {
                             confirmRestoreWithoutImages = false
                         }
-                    ) {
-                        Text("Cancel")
-                    }
+                    )
                 }
             )
 
@@ -288,15 +285,13 @@ internal fun SettingsRestoreDialogs(
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    FGCancelButton(
                         onClick = {
                             viewModel.discardPreview(preview)
                             restorePreview = null
                             confirmRestoreWithoutImages = false
                         }
-                    ) {
-                        Text("Cancel")
-                    }
+                    )
                 }
             )
 

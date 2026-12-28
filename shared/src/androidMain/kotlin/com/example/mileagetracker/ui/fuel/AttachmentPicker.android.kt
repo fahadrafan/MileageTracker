@@ -7,7 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -258,7 +265,7 @@ actual fun AttachmentThumbnail(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
-        val loaded = bitmap
+        val loaded = bitmap?.image
         if (loaded != null) {
             Image(
                 bitmap = loaded,
@@ -278,13 +285,15 @@ actual fun AttachmentThumbnail(
 
 @Composable
 actual fun AttachmentPreviewDialog(
-    filePath: String,
-    title: String,
-    subtitle: String?,
+    images: List<AttachmentPreview>,
+    initialIndex: Int,
     onDismiss: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: ((Int) -> Unit)?
 ) {
-    val bitmap by rememberDecodedBitmap(filePath, targetMaxEdge = 2048)
+    val pager = rememberPagerState(initialPage = initialIndex) { images.size }
+    val current = pager.currentPage
+    val title = if (images.size == 1) "Attachment" else "Attachment ${current + 1} of ${images.size}"
+    val subtitle = images[current].subtitle
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -318,7 +327,7 @@ actual fun AttachmentPreviewDialog(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White
                             )
-                            if (!subtitle.isNullOrBlank()) {
+                            if (subtitle.isNotBlank()) {
                                 Text(
                                     text = subtitle,
                                     style = MaterialTheme.typography.bodySmall,
@@ -327,7 +336,10 @@ actual fun AttachmentPreviewDialog(
                             }
                         }
                     }
-                    TextButton(onClick = onRemove) {
+                    if (onRemove != null) TextButton(
+                        enabled = !pager.isScrollInProgress,
+                        onClick = { onRemove(current) }
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,
                             contentDescription = null,
@@ -342,21 +354,23 @@ actual fun AttachmentPreviewDialog(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val loaded = bitmap
-                    if (loaded != null) {
-                        ZoomableReceipt(loaded, title)
-                    } else {
-                        Text(
-                            text = "Unable to load image preview.",
-                            color = Color.White.copy(alpha = 0.8f)
-                        )
+                HorizontalPager(
+                    state = pager,
+                    key = { images[it].filePath },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { page ->
+                    val path = images[page].filePath
+                    val decoded by rememberDecodedBitmap(path, targetMaxEdge = 2048)
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bitmap = decoded?.image
+                        if (bitmap != null) {
+                            ZoomableReceipt(bitmap, "Attachment ${page + 1}")
+                        } else if (decoded != null) {
+                            Text("Unable to load image preview.", color = Color.White.copy(alpha = 0.8f))
+                        }
                     }
                 }
             }
@@ -378,8 +392,31 @@ private fun ZoomableReceipt(bitmap: ImageBitmap, title: String) {
             .clipToBounds()
             .onSizeChanged { viewport = it }
             .pointerInput(bitmap, viewport) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    transform = transform.applyGesture(viewport, imageSize, centroid, pan, zoom)
+                detectTapGestures(onDoubleTap = { position ->
+                    transform = transform.doubleTap(viewport, imageSize, position)
+                })
+            }
+            .pointerInput(bitmap, viewport) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Leave taps unconsumed until a pinch or a zoomed drag takes over.
+                    var manipulating = false
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) break
+                        val dragging = transform.scale > 1f &&
+                            (event.changes.first().position - down.position).getDistance() > viewConfiguration.touchSlop
+                        if (dragging || event.changes.count { it.pressed } > 1) manipulating = true
+                        if (manipulating) {
+                            val center = event.calculateCentroid(useCurrent = false)
+                            if (center != androidx.compose.ui.geometry.Offset.Unspecified) {
+                                transform = transform.applyGesture(
+                                    viewport, imageSize, center, event.calculatePan(), event.calculateZoom()
+                                )
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
             .graphicsLayer {
@@ -391,11 +428,13 @@ private fun ZoomableReceipt(bitmap: ImageBitmap, title: String) {
     )
 }
 
+private data class DecodedBitmap(val image: ImageBitmap?)
+
 @Composable
 private fun rememberDecodedBitmap(filePath: String, targetMaxEdge: Int) =
-    produceState<ImageBitmap?>(initialValue = null, key1 = filePath, key2 = targetMaxEdge) {
+    produceState<DecodedBitmap?>(initialValue = null, key1 = filePath, key2 = targetMaxEdge) {
         value = withContext(Dispatchers.IO) {
-            decodeSampledBitmap(filePath, targetMaxEdge)?.asImageBitmap()
+            DecodedBitmap(decodeSampledBitmap(filePath, targetMaxEdge)?.asImageBitmap())
         }
     }
 

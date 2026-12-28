@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.vehicle
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -235,11 +236,9 @@ fun VehicleDialog(
         },
 
         dismissButton = {
-            TextButton(
+            FGCancelButton(
                 onClick = onCancel
-            ) {
-                Text("Cancel")
-            }
+            )
         }
     )
 }

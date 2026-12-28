@@ -4,6 +4,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 
 internal data class ReceiptTransform(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
+    fun doubleTap(viewport: IntSize, image: IntSize, position: Offset): ReceiptTransform =
+        if (scale > 1f) ReceiptTransform()
+        else applyGesture(viewport, image, position, Offset.Zero, 2f)
+
     fun applyGesture(
         viewport: IntSize,
         image: IntSize,

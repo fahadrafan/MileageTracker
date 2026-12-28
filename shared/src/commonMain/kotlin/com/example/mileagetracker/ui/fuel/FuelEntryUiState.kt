@@ -8,6 +8,15 @@ import com.example.mileagetracker.domain.payment.UpiApp
 import com.example.mileagetracker.domain.payment.UpiHandoffStatus
 import com.example.mileagetracker.utils.MileageAnomalyCandidate
 
+enum class FuelEntryMode {
+    ADD, VIEW, EDIT;
+
+    internal fun canWrite(loadState: FuelEntryLoadState) =
+        this != VIEW && loadState == FuelEntryLoadState.READY
+}
+
+enum class FuelEntryLoadState { LOADING, READY, UNAVAILABLE }
+
 enum class FuelEntrySaveMode {
     SAVE_ONLY,
     SAVE_AND_PAY_UPI
@@ -44,6 +53,7 @@ data class MileageAnomalyReview(
 )
 
 data class FuelEntryUiState(
+    val loadState: FuelEntryLoadState = FuelEntryLoadState.READY,
     val refillDateText: String = "",
     val odometer: String = "",
     val lastOdometer: String = "",

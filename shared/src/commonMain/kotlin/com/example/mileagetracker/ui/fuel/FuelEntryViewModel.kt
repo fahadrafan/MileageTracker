@@ -27,7 +27,6 @@ import com.example.mileagetracker.domain.fuel.readRefuelDate
 import com.example.mileagetracker.domain.model.FuelEntry
 import com.example.mileagetracker.domain.model.GapPlacementSelection
 import com.example.mileagetracker.domain.model.RefuellingGapReason
-import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
 import com.example.mileagetracker.domain.payment.UpiApp
 import com.example.mileagetracker.domain.payment.UpiHandoffStatus
@@ -57,18 +56,22 @@ class FuelEntryViewModel(
     activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
     private val attachmentDao: FuelEntryAttachmentDao? = null,
     val attachmentStore: AttachmentStore? = null,
-    pickerState: SavedStateHandle? = null
+    pickerState: SavedStateHandle? = null,
+    val mode: FuelEntryMode = FuelEntryMode.ADD
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        FuelEntryUiState(restoringPickerDraft = pickerState?.contains(FuelPickerDraft.KEY) == true)
+        FuelEntryUiState(
+            loadState = if (mode == FuelEntryMode.ADD) FuelEntryLoadState.READY else FuelEntryLoadState.LOADING,
+            restoringPickerDraft = mode != FuelEntryMode.VIEW && pickerState?.contains(FuelPickerDraft.KEY) == true
+        )
     )
-    private var editingEntryId: Long? = null
+    private val editingEntryId get() = originalValues?.entry?.id
     private var existingAssociatedGapId: Long? = null
     private var originalValues: OriginalFuelValues? = null
-    private val isEditMode get() = editingEntryId != null
+    private val writable get() = mode.canWrite(_uiState.value.loadState)
     private var hasUserToggledAdditionalInputs = false
-    private val drafts = FuelAttachmentDrafts(_uiState, attachmentStore, pickerState)
+    private val drafts = FuelAttachmentDrafts(_uiState, attachmentStore, pickerState.takeUnless { mode == FuelEntryMode.VIEW })
     var pendingCameraFileName: String? by drafts::pendingCameraFileName
     var onDiscardCameraFile: ((String) -> Unit)? by drafts::onDiscardCameraFile
     val attachmentWorkScope get() = viewModelScope
@@ -85,6 +88,7 @@ class FuelEntryViewModel(
     }
 
     fun updateDateText(value: String) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(
             refillDateText = value,
             dateError = null
@@ -92,6 +96,7 @@ class FuelEntryViewModel(
     }
 
     fun setDateMillis(dateMillis: Long) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(
             refillDateText = formatRefuelDateInput(dateMillis),
             dateError = null
@@ -99,6 +104,7 @@ class FuelEntryViewModel(
     }
 
     fun onDateFocusLost() {
+        if (!writable) return
         val date = readRefuelDate(_uiState.value.refillDateText)
         _uiState.value = _uiState.value.copy(refillDateText = date.text)
     }
@@ -106,6 +112,7 @@ class FuelEntryViewModel(
     private fun validator() = FuelEntryValidator(_uiState.value, distanceUnit, fuelUnit, mileageUnit, activeCurrency)
 
     fun onOdometerFocusLost() {
+        if (!writable) return
         _uiState.value = validator().onOdometerFocusLost()
     }
 
@@ -116,6 +123,7 @@ class FuelEntryViewModel(
     private var activeCurrency: Currency = Currency.INR
 
     fun setCurrency(currency: Currency) {
+        if (!writable) return
         if (activeCurrency != currency || _uiState.value.currency != currency) {
             activeCurrency = currency
             _uiState.value = _uiState.value.copy(currency = currency)
@@ -128,11 +136,13 @@ class FuelEntryViewModel(
     }
 
     fun updateOdometer(value: String) {
+        if (!writable) return
         if (!FuelInput.odometer(value)) return
         _uiState.value = _uiState.value.copy(odometer = value, odometerError = null)
     }
 
     fun updateAmountPaid(value: String) {
+        if (!writable) return
         if (!FuelInput.amount(value)) return
         _uiState.value = _uiState.value.copy(
             amountPaid = value,
@@ -144,6 +154,7 @@ class FuelEntryViewModel(
     }
 
     fun updateFuelPrice(value: String) {
+        if (!writable) return
         if (!FuelInput.price(value)) return
         _uiState.value = _uiState.value.copy(
             fuelPrice = value,
@@ -155,6 +166,7 @@ class FuelEntryViewModel(
     }
 
     fun updateLitres(value: String) {
+        if (!writable) return
         if (!FuelInput.quantity(value)) return
         _uiState.value = _uiState.value.copy(
             fuelQuantity = value,
@@ -166,6 +178,7 @@ class FuelEntryViewModel(
     }
 
     fun updateFullTank(value: Boolean) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(fullTank = value)
     }
 
@@ -177,19 +190,22 @@ class FuelEntryViewModel(
     }
 
     fun updateHasRefuellingGap(enabled: Boolean) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(hasRefuellingGap = enabled)
     }
 
     fun updateGapReason(reason: RefuellingGapReason?) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(gapReason = reason)
     }
 
     fun updateGapNotes(notes: String) {
+        if (!writable) return
         _uiState.value = _uiState.value.copy(gapNotes = notes)
     }
 
     private fun saveBlocked(state: FuelEntryUiState) =
-        saveJob?.isActive == true || upi.blocksSave || state.saveSuccessful || state.isProcessingAttachments
+        !writable || saveJob?.isActive == true || upi.blocksSave || state.saveSuccessful || state.isProcessingAttachments
 
     private fun hasBlockingModalOrInFlightOperation(): Boolean {
         val state = _uiState.value
@@ -210,8 +226,9 @@ class FuelEntryViewModel(
     }
 
     fun requestSaveAndPayUsingUpi(vehicleId: Long, hasLauncher: Boolean) {
+        if (mode != FuelEntryMode.ADD) return
         if (hasBlockingModalOrInFlightOperation()) return
-        if (!UpiPaymentEligibility.isEligible(_uiState.value.currency, isEditMode, hasLauncher, upiAppLaunchEnabled)) return
+        if (!UpiPaymentEligibility.isEligible(_uiState.value.currency, mode != FuelEntryMode.ADD, hasLauncher, upiAppLaunchEnabled)) return
         upi.request()
         confirmedWarnings = emptySet()
         saveFuel(vehicleId, selection = null, upiLauncher = null)
@@ -224,9 +241,10 @@ class FuelEntryViewModel(
     }
 
     fun confirmSaveAndPayUsingUpi(vehicleId: Long, upiLauncher: PaymentAppLauncher) {
+        if (mode != FuelEntryMode.ADD) return
         val state = _uiState.value
         if (!state.showUpiConfirmation || saveBlocked(state)) return
-        if (!UpiPaymentEligibility.isEligible(state.currency, isEditMode, hasLauncher = true, upiAppLaunchEnabled)) {
+        if (!UpiPaymentEligibility.isEligible(state.currency, mode != FuelEntryMode.ADD, hasLauncher = true, upiAppLaunchEnabled)) {
             upi.resetIntent()
             _uiState.value = state.copy(showUpiConfirmation = false)
             return
@@ -258,8 +276,13 @@ class FuelEntryViewModel(
         upiLauncher: PaymentAppLauncher?
     ) {
         val state = _uiState.value
-        if (saveBlocked(state)) return
+        if (saveBlocked(state) || (mode == FuelEntryMode.EDIT && originalValues?.entry?.vehicleId != vehicleId)) return
 
+        val targetId = when (mode) {
+            FuelEntryMode.ADD -> 0L
+            FuelEntryMode.EDIT -> editingEntryId ?: return
+            FuelEntryMode.VIEW -> return
+        }
         val validator = validator()
         val validation = validator.validate(originalValues)
         _uiState.value = validation.state
@@ -272,7 +295,7 @@ class FuelEntryViewModel(
         val isUpiSave = upi.requested
         val awaitingUpiConfirmation = upi.awaitingConfirmation
         if (isUpiSave) {
-            val eligible = UpiPaymentEligibility.isEligible(state.currency, isEditMode, true, upiAppLaunchEnabled)
+            val eligible = UpiPaymentEligibility.isEligible(state.currency, mode != FuelEntryMode.ADD, true, upiAppLaunchEnabled)
             if (!eligible || (!awaitingUpiConfirmation && upiLauncher == null)) {
                 upi.resetIntent()
                 return
@@ -307,7 +330,7 @@ class FuelEntryViewModel(
                 )
 
                 val fuelEntry = FuelEntry(
-                    id = editingEntryId ?: 0,
+                    id = targetId,
                     vehicleId = vehicleId,
                     dateMillis = dateMillis,
                     odometerKm = odometer,
@@ -456,18 +479,25 @@ class FuelEntryViewModel(
         null
     }
 
-    fun selectUpiApp(app: UpiApp, upiLauncher: PaymentAppLauncher) = upi.selectUpiApp(app, upiLauncher)
+    fun selectUpiApp(app: UpiApp, upiLauncher: PaymentAppLauncher) {
+        if (mode == FuelEntryMode.ADD) upi.selectUpiApp(app, upiLauncher)
+    }
 
     fun skipUpiAppPicker() = upi.skipUpiAppPicker()
 
     internal fun beginPicker(vehicleId: Long, cameraFileName: String?): Boolean {
         if (hasBlockingModalOrInFlightOperation()) return false
+        if (mode == FuelEntryMode.EDIT && originalValues?.entry?.vehicleId != vehicleId) return false
         return drafts.beginPicker(vehicleId, cameraFileName, editingEntryId, fuelCalculator.editOrder())
     }
 
-    internal fun finishPicker() = drafts.finishPicker()
+    internal fun finishPicker() {
+        if (mode != FuelEntryMode.VIEW) drafts.finishPicker()
+    }
 
-    internal fun abandonPickerDraft() = drafts.abandonPickerDraft()
+    internal fun abandonPickerDraft() {
+        if (mode != FuelEntryMode.VIEW) drafts.abandonPickerDraft()
+    }
 
     private suspend fun restorePickerDraft(vehicleId: Long) {
         drafts.restorePickerDraft(vehicleId, editingEntryId) { editOrder ->
@@ -479,7 +509,7 @@ class FuelEntryViewModel(
 
     fun loadVehicleDefaults(vehicleId: Long, initialOdometer: String? = null) {
 
-        if (isEditMode) return
+        if (mode != FuelEntryMode.ADD) return
         viewModelScope.launch {
             val vehicle = vehicleRepository.getVehicleById(vehicleId)
             val lastEntry = fuelRepository.getLatestEntry(vehicleId)
@@ -521,28 +551,47 @@ class FuelEntryViewModel(
         }
     }
 
-    fun onAttachmentProcessingStarted(count: Int) = drafts.onAttachmentProcessingStarted(count)
-    fun onAttachmentProcessingFinished(count: Int = 1) = drafts.onAttachmentProcessingFinished(count)
-    fun onAttachmentStaged(staged: StagedAttachment) = drafts.onAttachmentStaged(staged)
-    fun onAttachmentError(message: String) = drafts.onAttachmentError(message)
-    fun clearAttachmentError() = drafts.clearAttachmentError()
-    fun removeAttachment(item: AttachmentItemUi) = drafts.removeAttachment(item)
-    fun discardUnsavedAttachments() = drafts.discardUnsavedAttachments()
+    fun onAttachmentProcessingStarted(count: Int) {
+        if (writable) drafts.onAttachmentProcessingStarted(count)
+    }
+    fun onAttachmentProcessingFinished(count: Int = 1) {
+        if (writable) drafts.onAttachmentProcessingFinished(count)
+    }
+    fun onAttachmentStaged(staged: StagedAttachment) {
+        if (writable) drafts.onAttachmentStaged(staged)
+    }
+    fun onAttachmentError(message: String) {
+        if (writable) drafts.onAttachmentError(message)
+    }
+    fun clearAttachmentError() {
+        if (mode != FuelEntryMode.VIEW) drafts.clearAttachmentError()
+    }
+    fun removeAttachment(item: AttachmentItemUi) {
+        if (writable) drafts.removeAttachment(item)
+    }
+    fun discardUnsavedAttachments() {
+        if (mode != FuelEntryMode.VIEW) drafts.discardUnsavedAttachments()
+    }
 
     override fun onCleared() {
-        drafts.onCleared()
+        if (mode != FuelEntryMode.VIEW) drafts.onCleared()
         super.onCleared()
     }
 
-    fun loadEntryForEdit(entryId: Long) {
-        viewModelScope.launch {
+    private var loadJob: Job? = null
 
-            val entry = fuelRepository.getEntryById(entryId) ?: run {
+    fun loadEntry(vehicleId: Long, entryId: Long) {
+        if (mode == FuelEntryMode.ADD) return
+        loadJob?.cancel()
+        _uiState.update { it.copy(loadState = FuelEntryLoadState.LOADING) }
+        loadJob = viewModelScope.launch {
+            val entry = fuelRepository.getEntryById(entryId)
+            val vehicle = vehicleRepository.getVehicleById(vehicleId)
+            if (entry == null || entry.vehicleId != vehicleId || vehicle == null) {
                 abandonPickerDraft()
-                _uiState.update { it.copy(restoringPickerDraft = false, chronologyError = "This entry no longer exists.") }
+                _uiState.value = FuelEntryUiState(loadState = FuelEntryLoadState.UNAVAILABLE)
                 return@launch
             }
-            val vehicle = vehicleRepository.getVehicleById(entry.vehicleId)
             val attachedGap = refuellingGapRepository?.getForVehicle(entry.vehicleId)
                 ?.firstOrNull { it.associatedFuelEntryId == entry.id }
             val existingAttachments = attachmentDao?.getForEntry(entry.id).orEmpty().map {
@@ -555,10 +604,8 @@ class FuelEntryViewModel(
                     staged = null
                 )
             }
-            editingEntryId = entry.id
-            existingAssociatedGapId = attachedGap?.id
-            drafts.resetRemovals()
-            activeCurrency = vehicle?.currency ?: Currency.INR
+
+            activeCurrency = vehicle.currency
             val displayedOdometer = formatDecimal(
                 UnitConverter.odometerToDisplay(entry.odometerKm, distanceUnit),
                 2,
@@ -574,11 +621,16 @@ class FuelEntryViewModel(
                 2,
                 forInput = true
             )
-            originalValues = OriginalFuelValues(entry, displayedOdometer, displayedFuelPrice, displayedFuelQuantity)
+            if (mode == FuelEntryMode.EDIT) {
+                existingAssociatedGapId = attachedGap?.id
+                drafts.resetRemovals()
+                originalValues = OriginalFuelValues(entry, displayedOdometer, displayedFuelPrice, displayedFuelQuantity)
+            }
             _uiState.value =
                 _uiState.value.copy(
-                    vehicleType = vehicle?.type ?: VehicleType.CAR,
-                    currency = vehicle?.currency ?: Currency.INR,
+                    loadState = FuelEntryLoadState.READY,
+                    vehicleType = vehicle.type,
+                    currency = vehicle.currency,
                     refillDateText = formatRefuelDateInput(entry.dateMillis),
                     odometer = displayedOdometer,
                     amountPaid = entry.amountPaid.toString(),
@@ -595,6 +647,7 @@ class FuelEntryViewModel(
                         attachedGap != null || existingAttachments.isNotEmpty()
                     }
                 )
+            if (mode == FuelEntryMode.VIEW) return@launch
             restorePickerDraft(entry.vehicleId)
             reevaluateWarnings()
         }
@@ -628,8 +681,6 @@ class FuelEntryViewModel(
         }
     }
 
-    fun isEditing(): Boolean = isEditMode
-
     fun clearChronologyError() {
         _uiState.value =
             _uiState.value.copy(
@@ -661,6 +712,7 @@ class FuelEntryViewModel(
     }
 
     fun markRefuellingGapFromAnomaly() {
+        if (!writable) return
         confirmedWarnings = emptySet()
         upi.resetIntent()
         hasUserToggledAdditionalInputs = true

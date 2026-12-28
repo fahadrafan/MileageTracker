@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
+    onViewEntry: (Long) -> Unit,
     viewModel: DashboardViewModel,
     settings: AppSettings,
     onAddFuelClick: (initialOdometer: String?) -> Unit,
@@ -779,7 +780,8 @@ fun DashboardScreen(
                         } else {
                             uiState.recentEntries.forEach { entry ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clickable(onClickLabel = "View fuel entry") { onViewEntry(entry.id) },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
