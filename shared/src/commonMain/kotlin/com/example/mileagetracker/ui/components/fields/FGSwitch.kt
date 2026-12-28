@@ -4,6 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+private val SwitchThumbColor = Color.White
+private const val UncheckedTrackAlpha = 0.38f
 
 @Composable
 fun FGSwitch(
@@ -11,29 +15,24 @@ fun FGSwitch(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         colors = SwitchDefaults.colors(
+            checkedThumbColor = SwitchThumbColor,
+            checkedTrackColor = colorScheme.primary,
 
-            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = SwitchThumbColor,
+            uncheckedTrackColor = colorScheme.onSurface.copy(alpha = UncheckedTrackAlpha),
 
-            uncheckedThumbColor = MaterialTheme.colorScheme.surface,
-            uncheckedTrackColor = MaterialTheme.colorScheme.outline,
+            disabledCheckedThumbColor = SwitchThumbColor.copy(alpha = 0.75f),
+            disabledCheckedTrackColor = colorScheme.primary.copy(alpha = 0.45f),
 
-            disabledCheckedThumbColor =
-                MaterialTheme.colorScheme.surface,
-
-            disabledCheckedTrackColor =
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-
-            disabledUncheckedThumbColor =
-                MaterialTheme.colorScheme.surface,
-
-            disabledUncheckedTrackColor =
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.40f)
+            disabledUncheckedThumbColor = SwitchThumbColor.copy(alpha = 0.75f),
+            disabledUncheckedTrackColor = colorScheme.onSurface.copy(alpha = 0.16f)
         )
     )
 }

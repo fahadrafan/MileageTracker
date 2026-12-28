@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.mileagetracker.backup.BackupArchiveTooLargeWithImagesError
+import com.example.mileagetracker.ui.components.fields.FGSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -308,7 +309,7 @@ private fun ConfirmExportDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
+                            FGSwitch(
                                 checked = includeImagesInExport,
                                 onCheckedChange = { checked ->
                                     if (checked) {
