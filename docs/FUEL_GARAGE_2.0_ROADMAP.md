@@ -48,7 +48,7 @@ Refuelling Gap is complete on `main`. [PR #28](https://github.com/fahadrafan/Mil
 - Verified mileage and cost per kilometre exclude intervals that cross gaps. Dashboard tooltips explain when verified mileage resumes. The arithmetic average of verified mileage remains unchanged.
 - JSON backup v2 preserves gap placement and details. Version 1 backups still restore with no gaps.
 
-**Verification** — 134 automated tests passed across 72 host tests, 47 Android device tests and 15 Compose UI tests. See the [implementation plan](refuellling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md), [release notes](refuellling-gap/RELEASE_NOTES_REFUELLING_GAP.md) and [defect checklist](refuellling-gap/REFUELLING_GAP_DEFECT_RESOLUTION_PLAN.md).
+**Verification** — 134 automated tests passed across 72 host tests, 47 Android device tests and 15 Compose UI tests. See the [implementation plan](refuelling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md), [release notes](refuelling-gap/RELEASE_NOTES_REFUELLING_GAP.md) and [defect checklist](refuelling-gap/REFUELLING_GAP_DEFECT_RESOLUTION_PLAN.md).
 
 **Gate 0** — The owner approved Refuelling Gap ahead of Gate 0 on 11 December 2026. The [Workstream 1 results](#45-acceptance-criteria) provide Android build, backup and device evidence. The separate baseline review remains open. The Android reinstall and restore policy (DEF-09) remains deferred.
 

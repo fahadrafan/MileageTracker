@@ -6,7 +6,7 @@
 
 A driver who missed a fill should be able to record everything they know while entering the next fill. Today the fuel form accepts a reason and notes. Adding a date or odometer range requires a second trip to History. Reuse the History dialog so the driver can complete the gap before saving the fuel entry.
 
-Keep the [existing gap rules](../refuellling-gap/REFUELLING_GAP_IMPLEMENTATION_PLAN.md) and [regression checklist](../refuellling-gap/REFUELLING_GAP_QA_CHECKLIST.md) as references. The older documents live in the directory spelled `refuellling-gap`.
+Keep the [existing gap rules](REFUELLING_GAP_IMPLEMENTATION_PLAN.md) and [regression checklist](REFUELLING_GAP_QA_CHECKLIST.md) as references. The older documents live in the directory spelled `refuellling-gap`.
 
 ## Proposed interaction
 
