@@ -302,17 +302,23 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 **TC35 follow-up verified by the owner.** Home and Dashboard now share the same Delete Vehicle dialog, including the vehicle name, deletion summary and conditional red image warning. The two new Compose tests compiled.
 
-- [x] **[TC37 device retest](ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — The first fill lost its draft and photo on a OnePlus 12R. Add and Edit now capture inputs and private photo references in navigation saved state before launching Camera or Gallery. Recovery loads the original record and draft before accepting picker results. Android startup removes partial files immediately and expires abandoned completed drafts and camera files older than 24 hours. No image bytes enter saved state.
+- [x] **[TC37 device retest](review-files/ATTACHMENT_PHONE_QA.md#tc37--first-fill-loses-the-draft-on-return-from-camera)** — The first fill lost its draft and photo on a OnePlus 12R. Add and Edit now capture inputs and private photo references in navigation saved state before launching Camera or Gallery. Recovery loads the original record and draft before accepting picker results. Android startup removes partial files immediately and expires abandoned completed drafts and camera files older than 24 hours. No image bytes enter saved state.
 
 **TC37 verification** — Direct Kotlin compilation passed for the shared Android code and device tests. All 138 host and app unit tests passed, including five new recovery and cleanup tests. Gradle and ADB could not open local sockets in this session. The owner confirmed that the original first-fill camera scenario now works on the OnePlus 12R. Automated device execution remains pending.
 
-- [x] **[TC38 auto-scroll](ATTACHMENT_PHONE_QA.md#tc38--reveal-additional-inputs-on-expansion)** — Tapping Additional inputs clears text focus and scrolls to the full action group after expansion, including the separate Cancel button in the UPI layout. An open draft keeps its scroll position on restoration. The owner confirmed the buttons are visible without another swipe. The updated Compose checks compiled but have not run on a device.
+- [x] **[TC38 auto-scroll](review-files/ATTACHMENT_PHONE_QA.md#tc38--reveal-additional-inputs-on-expansion)** — Tapping Additional inputs clears text focus and scrolls to the full action group after expansion, including the separate Cancel button in the UPI layout. An open draft keeps its scroll position on restoration. The owner confirmed the buttons are visible without another swipe. The updated Compose checks compiled but have not run on a device.
 
 **Automated verification on 27 December 2026.** Room generation succeeded and the exported version 8 schema was byte-identical. The shared Android sources and device tests compiled directly with Kotlin 2.2.10. All 133 host and app unit tests passed through JUnit, including three zoom and pan tests. A separate SQLite check covered vehicle isolation, rollback and cascading deletion. The Gradle build and connected tests remain pending because the session blocked local sockets for Gradle and ADB.
 
 ### 6.8 Future enhancement — optional cropping (after initial release)
 
 - [ ] Offer **Crop** before saving an image from the camera or gallery. Allow the user to save without cropping or cancel a crop and return to the uncropped preview. Apply an accepted crop only to the app's copy. Leave the source photo untouched and use the chosen image for storage, backup and future OCR.
+
+### 6.9 Repository cleanup — 28 December 2026
+
+After PR #32, the cleanup separated fuel-entry validation, attachment drafts, save preparation and UPI handoff. Settings now has dedicated dialogs. Export and rollback share a snapshot reader, and the recovery target and restore write share one unit conversion path. The database schema and backup formats are unchanged.
+
+The [cleanup and troubleshooting guide](REPOSITORY_CLEANUP.md) maps symptoms to source files and regression tests. Local Gradle reports recorded 261 passing tests, including 117 on the Android emulator.
 
 ## 7. Workstream 4 — OCR scanning
 

@@ -1,73 +1,63 @@
 package com.example.mileagetracker.ui.fuel
 
-import com.example.mileagetracker.domain.fuel.FuelInput
-import com.example.mileagetracker.utils.formatDecimal
-import com.example.mileagetracker.utils.currentTimeMillis
-import com.example.mileagetracker.domain.fuel.readRefuelDate
-import com.example.mileagetracker.utils.formatLocalDate
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import kotlinx.serialization.json.Json
 import androidx.lifecycle.viewModelScope
 import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.preferences.model.Currency
-import com.example.mileagetracker.data.repository.AttachmentSaveChanges
-import com.example.mileagetracker.domain.attachment.AttachmentException
-import com.example.mileagetracker.domain.attachment.AttachmentPolicy
-import com.example.mileagetracker.domain.attachment.AttachmentStore
-import com.example.mileagetracker.domain.attachment.StagedAttachment
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.preferences.model.MileageUnit
-import com.example.mileagetracker.domain.fuel.GapAnchorConflict
-import com.example.mileagetracker.domain.fuel.FuelCalculator
-import com.example.mileagetracker.domain.fuel.FuelField
-import com.example.mileagetracker.domain.fuel.ValidationType
-import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
-import com.example.mileagetracker.domain.model.FuelEntry
-import com.example.mileagetracker.domain.model.GapPlacementSelection
-import com.example.mileagetracker.domain.model.RefuellingGap
-import com.example.mileagetracker.domain.model.RefuellingGapReason
-import com.example.mileagetracker.domain.model.VehicleType
-import com.example.mileagetracker.domain.payment.PaymentAppLauncher
-import com.example.mileagetracker.domain.payment.UpiApp
-import com.example.mileagetracker.domain.payment.UpiAppLaunchRequest
-import com.example.mileagetracker.domain.payment.UpiHandoffStatus
-import com.example.mileagetracker.domain.payment.UpiLaunchResult
-import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
-import com.example.mileagetracker.domain.payment.generateUpiOperationId
-import com.example.mileagetracker.domain.repository.FuelRepository
-import com.example.mileagetracker.domain.repository.RefuellingGapRepository
-import com.example.mileagetracker.domain.repository.VehicleRepository
-import com.example.mileagetracker.utils.MileageCalculator
+import com.example.mileagetracker.data.repository.AttachmentSaveChanges
 import com.example.mileagetracker.data.repository.FuelChronologyReviewRequired
 import com.example.mileagetracker.data.repository.GapPlacementRequired
 import com.example.mileagetracker.data.repository.RefuellingGapMutationService
 import com.example.mileagetracker.data.repository.VehicleCurrencyChangedException
+import com.example.mileagetracker.domain.attachment.AttachmentException
+import com.example.mileagetracker.domain.attachment.AttachmentStore
+import com.example.mileagetracker.domain.attachment.StagedAttachment
+import com.example.mileagetracker.domain.fuel.FuelCalculator
+import com.example.mileagetracker.domain.fuel.FuelField
+import com.example.mileagetracker.domain.fuel.FuelInput
+import com.example.mileagetracker.domain.fuel.GapAnchorConflict
+import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.fuel.formatRefuelDateInput
+import com.example.mileagetracker.domain.fuel.readRefuelDate
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.GapPlacementSelection
+import com.example.mileagetracker.domain.model.RefuellingGapReason
+import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.domain.payment.PaymentAppLauncher
+import com.example.mileagetracker.domain.payment.UpiApp
+import com.example.mileagetracker.domain.payment.UpiHandoffStatus
+import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
+import com.example.mileagetracker.domain.repository.FuelRepository
+import com.example.mileagetracker.domain.repository.RefuellingGapRepository
+import com.example.mileagetracker.domain.repository.VehicleRepository
 import com.example.mileagetracker.utils.UnitConverter
+import com.example.mileagetracker.utils.currentTimeMillis
+import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.formatDistance
-import com.example.mileagetracker.utils.fuelUnitLabel
+import com.example.mileagetracker.utils.formatLocalDate
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class FuelEntryViewModel(
     private val fuelRepository: FuelRepository,
     private val vehicleRepository: VehicleRepository,
-    private val gapMutationService: RefuellingGapMutationService,
+    gapMutationService: RefuellingGapMutationService,
     private val refuellingGapRepository: RefuellingGapRepository? = null,
-    private val upiHandoffDao: UpiHandoffDao? = null,
-    private val activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
+    upiHandoffDao: UpiHandoffDao? = null,
+    activeUpiOperationIds: MutableStateFlow<Set<String>>? = null,
     private val attachmentDao: FuelEntryAttachmentDao? = null,
     val attachmentStore: AttachmentStore? = null,
-    private val pickerState: SavedStateHandle? = null
+    pickerState: SavedStateHandle? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -75,36 +65,17 @@ class FuelEntryViewModel(
     )
     private var editingEntryId: Long? = null
     private var existingAssociatedGapId: Long? = null
-    private var originalEditEntry: FuelEntry? = null
-    private var originalEditOdometerText: String? = null
-    private var originalEditFuelPriceText: String? = null
-    private var originalEditFuelQuantityText: String? = null
-    private var isEditMode = false
+    private var originalValues: OriginalFuelValues? = null
+    private val isEditMode get() = editingEntryId != null
     private var hasUserToggledAdditionalInputs = false
-    private val removedAttachmentIds = mutableSetOf<String>()
-    private var saveCommitted = false
-    private var isCleared = false
-    var pendingCameraFileName: String? = null
-    private var abandonedCapture: String? = null
-    var onDiscardCameraFile: ((String) -> Unit)? = null
-        set(value) {
-            field = value
-            // The picker registers its cleaner only after draft restoration completes.
-            if (value != null) {
-                abandonedCapture?.let(value)
-                abandonedCapture = null
-            }
-        }
+    private val drafts = FuelAttachmentDrafts(_uiState, attachmentStore, pickerState)
+    var pendingCameraFileName: String? by drafts::pendingCameraFileName
+    var onDiscardCameraFile: ((String) -> Unit)? by drafts::onDiscardCameraFile
     val attachmentWorkScope get() = viewModelScope
     private var confirmedWarnings = emptySet<FuelEntryWarningKind>()
     private var saveJob: Job? = null
-    private var acknowledgeJob: Job? = null
-    private var pendingSaveMode: FuelEntrySaveMode = FuelEntrySaveMode.SAVE_ONLY
-    private var upiDisclaimerConfirmed: Boolean = false
-    private var pendingUpiGapSelection: GapPlacementSelection? = null
-    private var activeUpiOperationId: String? = null
-    private var savedUpiEntryId: Long? = null
-    private var upiLaunchInFlight: Boolean = false
+    private val saveService = FuelEntrySaveService(fuelRepository, refuellingGapRepository, gapMutationService)
+    private val upi = FuelUpiHandoff(_uiState, viewModelScope, upiHandoffDao, activeUpiOperationIds)
     private val fuelCalculator = FuelCalculator()
 
     val uiState: StateFlow<FuelEntryUiState> = _uiState.asStateFlow()
@@ -132,20 +103,10 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(refillDateText = date.text)
     }
 
-    fun onOdometerFocusLost() {
-        val error = validateOdometer()
-        val warning = if (error == null) checkOdometerWarning() else null
-        _uiState.value = _uiState.value.copy(
-            odometerError = error,
-            odometerWarning = warning
-        )
-    }
+    private fun validator() = FuelEntryValidator(_uiState.value, distanceUnit, fuelUnit, mileageUnit, activeCurrency)
 
-    private fun validateOdometer(): String? {
-        val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
-        val valueKm = UnitConverter.odometerToInternal(value, distanceUnit)
-        if (valueKm < 0) return "Odometer cannot be negative"
-        return null
+    fun onOdometerFocusLost() {
+        _uiState.value = validator().onOdometerFocusLost()
     }
 
     internal var distanceUnit = DistanceUnit.KM
@@ -162,85 +123,8 @@ class FuelEntryViewModel(
         }
     }
 
-    private fun checkOdometerWarning(): String? {
-        val value = _uiState.value.odometer.toDoubleOrNull() ?: return null
-        val lastOdo = _uiState.value.lastOdometer.toDoubleOrNull() ?: return null
-        val diff = UnitConverter.odometerToInternal(value, distanceUnit) -
-            UnitConverter.odometerToInternal(lastOdo, distanceUnit)
-        if (diff > 3000) {
-            val displayedDiff = UnitConverter.odometerToDisplay(diff, distanceUnit)
-            val label = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-            return "⚠️ +" + formatDecimal(displayedDiff, 1) + " " + label +
-                " since last refuel — Please double check odometer."
-        }
-        return null
-    }
-
-    private fun checkAmountWarning(): String? {
-        val amount = _uiState.value.amountPaid.toDoubleOrNull() ?: return null
-
-        val (minAmount, maxAmount) = when (activeCurrency) {
-            Currency.INR -> Pair(50.0, 25000.0)
-            Currency.USD, Currency.EUR, Currency.GBP, Currency.AUD, Currency.CAD, Currency.SGD, Currency.CHF -> Pair(2.0, 300.0)
-            Currency.AED -> Pair(10.0, 1000.0)
-            Currency.JPY, Currency.CNY -> Pair(100.0, 50000.0)
-        }
-
-        if (amount < minAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually low."
-        }
-        if (amount > maxAmount) {
-            return "⚠️ Amount paid (${activeCurrency.symbol}${formatDecimal(amount, 2)}) seems unusually high."
-        }
-        return null
-    }
-
-    private fun checkPriceWarning(): String? {
-        val displayedPrice = _uiState.value.fuelPrice.toDoubleOrNull() ?: return null
-        val price = UnitConverter.priceToInternal(displayedPrice, fuelUnit)
-
-        val (minPrice, maxPrice) = when (activeCurrency) {
-            Currency.INR -> Pair(50.0, 300.0)
-            Currency.USD, Currency.EUR, Currency.GBP, Currency.AUD, Currency.CAD, Currency.SGD, Currency.CHF -> Pair(0.50, 15.0)
-            Currency.AED -> Pair(1.5, 10.0)
-            Currency.JPY, Currency.CNY -> Pair(50.0, 500.0)
-        }
-
-        val unitLabel = fuelUnitLabel(fuelUnit)
-        if (price < minPrice) {
-            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(displayedPrice, 2)}/$unitLabel) seems unusually low for ${activeCurrency.displayName}."
-        }
-        if (price > maxPrice) {
-            return "⚠️ Fuel price (${activeCurrency.symbol}${formatDecimal(displayedPrice, 2)}/$unitLabel) seems unusually high."
-        }
-        return null
-    }
-
-    private fun checkQuantityWarning(): String? {
-        val displayedQuantity = _uiState.value.fuelQuantity.toDoubleOrNull() ?: return null
-        val quantity = UnitConverter.quantityToInternal(displayedQuantity, fuelUnit)
-        val vehicleType = _uiState.value.vehicleType
-        val unitLabel = fuelUnitLabel(fuelUnit)
-        if (vehicleType == VehicleType.BIKE && quantity > 25) {
-            val limit = formatDecimal(UnitConverter.quantityToDisplay(25.0, fuelUnit), 1)
-            return "⚠️ A motorcycle tank rarely exceeds $limit $unitLabel."
-        }
-        if (vehicleType == VehicleType.CAR && quantity > 100) {
-            val limit = formatDecimal(UnitConverter.quantityToDisplay(100.0, fuelUnit), 1)
-            return "⚠️ A car tank rarely exceeds $limit $unitLabel."
-        }
-        if (quantity > 200) {
-            return "⚠️ Fuel quantity (${formatDecimal(displayedQuantity, 2)} $unitLabel) seems unusually high."
-        }
-        return null
-    }
-
     private fun reevaluateWarnings() {
-        _uiState.value = _uiState.value.copy(
-            amountPaidWarning = checkAmountWarning(),
-            fuelPriceWarning = checkPriceWarning(),
-            fuelQuantityWarning = checkQuantityWarning()
-        )
+        _uiState.value = validator().withWarnings()
     }
 
     fun updateOdometer(value: String) {
@@ -304,115 +188,12 @@ class FuelEntryViewModel(
         _uiState.value = _uiState.value.copy(gapNotes = notes)
     }
 
-    private data class ValidatedFuelInputs(
-        val dateMillis: Long,
-        val odometer: Double,
-        val amountPaid: Double,
-        val fuelPrice: Double,
-        val fuelQuantity: Double
-    )
-
-    private fun validateInputs(): ValidatedFuelInputs? {
-        val state = _uiState.value
-        val date = readRefuelDate(state.refillDateText)
-        val dateMillis = date.millis
-        val dateError = date.error
-        var odometerError: String? = null
-        var amountPaidError: String? = null
-        var fuelPriceError: String? = null
-        var fuelQuantityError: String? = null
-
-        if (state.odometer.toDoubleOrNull() == null) {
-            odometerError = "Please enter a valid odometer reading"
-        }
-
-        if (state.amountPaid.toDoubleOrNull() == null) {
-            amountPaidError = "Please enter a valid amount"
-        }
-
-        if (state.fuelPrice.toDoubleOrNull() == null) {
-            fuelPriceError = "Please enter a valid fuel price"
-        }
-
-        if (state.fuelQuantity.toDoubleOrNull() == null) {
-            fuelQuantityError = "Please enter a valid fuel quantity"
-        }
-
-        val displayedOdometer = state.odometer.toDoubleOrNull()
-        val amountPaid = state.amountPaid.toDoubleOrNull()
-        val displayedFuelPrice = state.fuelPrice.toDoubleOrNull()
-        val displayedFuelQuantity = state.fuelQuantity.toDoubleOrNull()
-        val odometer = if (isEditMode && state.odometer == originalEditOdometerText) {
-            originalEditEntry?.odometerKm
-        } else displayedOdometer?.let { UnitConverter.odometerToInternal(it, distanceUnit) }
-        val fuelPrice = if (isEditMode && state.fuelPrice == originalEditFuelPriceText) {
-            originalEditEntry?.fuelPrice
-        } else displayedFuelPrice?.let { UnitConverter.priceToInternal(it, fuelUnit) }
-        val fuelQuantity = if (isEditMode && state.fuelQuantity == originalEditFuelQuantityText) {
-            originalEditEntry?.fuelQuantity
-        } else displayedFuelQuantity?.let { UnitConverter.quantityToInternal(it, fuelUnit) }
-
-        if (odometer != null && odometer > 999_999) {
-            odometerError = "Odometer cannot exceed 999999"
-        }
-
-        if (amountPaid != null && (!amountPaid.isFinite() || amountPaid <= 0.0)) {
-            amountPaidError = "Amount must be greater than 0"
-        } else if (amountPaid != null && amountPaid > 9_999_999) {
-            amountPaidError = "Amount is too large"
-        }
-
-        if (fuelPrice != null && (!fuelPrice.isFinite() || fuelPrice <= 0.0)) {
-            fuelPriceError = "Fuel price must be greater than 0"
-        } else if (fuelPrice != null && fuelPrice > 999_999) {
-            fuelPriceError = "Fuel price is too large"
-        }
-
-        if (fuelQuantity != null && (!fuelQuantity.isFinite() || fuelQuantity <= 0.0)) {
-            fuelQuantityError = "Fuel quantity must be greater than 0"
-        } else if (fuelQuantity != null && fuelQuantity > 9_999) {
-            fuelQuantityError = "Fuel quantity is too large"
-        }
-
-        val odoErr = validateOdometer()
-        if (odoErr != null) {
-            odometerError = odoErr
-        }
-
-        _uiState.value = state.copy(
-            refillDateText = date.text,
-            dateError = dateError,
-            odometerError = odometerError,
-            amountPaidError = amountPaidError,
-            fuelPriceError = fuelPriceError,
-            fuelQuantityError = fuelQuantityError
-        )
-
-        if (
-            dateMillis == null || dateError != null ||
-            odometerError != null || odometer == null ||
-            amountPaidError != null || amountPaid == null ||
-            fuelPriceError != null || fuelPrice == null ||
-            fuelQuantityError != null || fuelQuantity == null
-        ) {
-            return null
-        }
-        return ValidatedFuelInputs(
-            dateMillis = dateMillis,
-            odometer = odometer,
-            amountPaid = amountPaid,
-            fuelPrice = fuelPrice,
-            fuelQuantity = fuelQuantity
-        )
-    }
+    private fun saveBlocked(state: FuelEntryUiState) =
+        saveJob?.isActive == true || upi.blocksSave || state.saveSuccessful || state.isProcessingAttachments
 
     private fun hasBlockingModalOrInFlightOperation(): Boolean {
         val state = _uiState.value
-        return saveJob?.isActive == true ||
-            upiLaunchInFlight ||
-            savedUpiEntryId != null ||
-            state.saveSuccessful ||
-            state.isProcessingAttachments ||
+        return saveBlocked(state) ||
             state.saveWarning != null ||
             state.anomalyReview != null ||
             state.gapPlacementReview != null ||
@@ -421,16 +202,9 @@ class FuelEntryViewModel(
             state.upiHandoffOutcome != null
     }
 
-    private fun resetPendingUpiIntent() {
-        pendingSaveMode = FuelEntrySaveMode.SAVE_ONLY
-        upiDisclaimerConfirmed = false
-        pendingUpiGapSelection = null
-        activeUpiOperationId = null
-    }
-
     fun saveFuel(vehicleId: Long) {
         if (hasBlockingModalOrInFlightOperation()) return
-        resetPendingUpiIntent()
+        upi.resetIntent()
         confirmedWarnings = emptySet()
         saveFuel(vehicleId, selection = null, upiLauncher = null)
     }
@@ -438,57 +212,29 @@ class FuelEntryViewModel(
     fun requestSaveAndPayUsingUpi(vehicleId: Long, hasLauncher: Boolean) {
         if (hasBlockingModalOrInFlightOperation()) return
         if (!UpiPaymentEligibility.isEligible(_uiState.value.currency, isEditMode, hasLauncher, upiAppLaunchEnabled)) return
-        pendingSaveMode = FuelEntrySaveMode.SAVE_AND_PAY_UPI
-        upiDisclaimerConfirmed = false
-        pendingUpiGapSelection = null
-        activeUpiOperationId = null
+        upi.request()
         confirmedWarnings = emptySet()
         saveFuel(vehicleId, selection = null, upiLauncher = null)
     }
 
     fun dismissUpiConfirmation() {
         confirmedWarnings = emptySet()
-        resetPendingUpiIntent()
+        upi.resetIntent()
         _uiState.value = _uiState.value.copy(showUpiConfirmation = false)
     }
 
     fun confirmSaveAndPayUsingUpi(vehicleId: Long, upiLauncher: PaymentAppLauncher) {
         val state = _uiState.value
-        if (!state.showUpiConfirmation ||
-            saveJob?.isActive == true ||
-            upiLaunchInFlight ||
-            savedUpiEntryId != null ||
-            state.saveSuccessful ||
-            state.isProcessingAttachments
-        ) return
+        if (!state.showUpiConfirmation || saveBlocked(state)) return
         if (!UpiPaymentEligibility.isEligible(state.currency, isEditMode, hasLauncher = true, upiAppLaunchEnabled)) {
-            resetPendingUpiIntent()
+            upi.resetIntent()
             _uiState.value = state.copy(showUpiConfirmation = false)
             return
         }
-        pendingSaveMode = FuelEntrySaveMode.SAVE_AND_PAY_UPI
-        upiDisclaimerConfirmed = true
-        activeUpiOperationId = generateUpiOperationId()
-        _uiState.value = state.copy(showUpiConfirmation = false)
-        saveFuel(vehicleId, selection = pendingUpiGapSelection, upiLauncher = upiLauncher)
+        saveFuel(vehicleId, selection = upi.confirm(), upiLauncher = upiLauncher)
     }
 
-    fun acknowledgeUpiOutcome() {
-        val outcome = _uiState.value.upiHandoffOutcome ?: return
-        if (acknowledgeJob?.isActive == true) return
-        acknowledgeJob = viewModelScope.launch {
-            upiHandoffDao?.updateStatus(
-                operationId = outcome.operationId,
-                status = UpiHandoffStatus.ACKNOWLEDGED.name,
-                errorMessage = null
-            )
-            resetPendingUpiIntent()
-            _uiState.value = _uiState.value.copy(
-                upiHandoffOutcome = null,
-                saveSuccessful = true
-            )
-        }
-    }
+    fun acknowledgeUpiOutcome() = upi.acknowledgeUpiOutcome()
 
     fun confirmGapPlacement(
         vehicleId: Long,
@@ -502,7 +248,7 @@ class FuelEntryViewModel(
 
     fun cancelGapPlacement() {
         confirmedWarnings = emptySet()
-        resetPendingUpiIntent()
+        upi.resetIntent()
         _uiState.value = _uiState.value.copy(gapPlacementReview = null)
     }
 
@@ -512,83 +258,28 @@ class FuelEntryViewModel(
         upiLauncher: PaymentAppLauncher?
     ) {
         val state = _uiState.value
-        if (saveJob?.isActive == true ||
-            upiLaunchInFlight ||
-            savedUpiEntryId != null ||
-            state.saveSuccessful ||
-            state.isProcessingAttachments
-        ) return
+        if (saveBlocked(state)) return
 
-        val inputs = validateInputs() ?: run {
-            resetPendingUpiIntent()
+        val validator = validator()
+        val validation = validator.validate(originalValues)
+        _uiState.value = validation.state
+        val inputs = validation.inputs ?: run {
+            upi.resetIntent()
             return
         }
-        val dateMillis = inputs.dateMillis
-        val odometer = inputs.odometer
-        val amountPaid = inputs.amountPaid
-        val fuelPrice = inputs.fuelPrice
-        val fuelQuantity = inputs.fuelQuantity
+        val (dateMillis, odometer, amountPaid, fuelPrice, fuelQuantity) = inputs
 
-        val isUpiSave = pendingSaveMode == FuelEntrySaveMode.SAVE_AND_PAY_UPI
-        val awaitingUpiConfirmation = isUpiSave && !upiDisclaimerConfirmed
-        if (isUpiSave && (!amountPaid.isFinite() || amountPaid <= 0.0 ||
-                !UpiPaymentEligibility.isEligible(state.currency, isEditMode, hasLauncher = true, upiAppLaunchEnabled))
-        ) {
-            if (!amountPaid.isFinite() || amountPaid <= 0.0) {
-                _uiState.value = _uiState.value.copy(
-                    amountPaidError = "Enter an amount greater than 0 to pay using UPI"
-                )
-            }
-            resetPendingUpiIntent()
-            return
-        }
-        if (isUpiSave && upiDisclaimerConfirmed && upiLauncher == null) {
-            resetPendingUpiIntent()
-            return
-        }
-
-        val odometerWarn = checkOdometerWarning()
-        val amountWarn = checkAmountWarning()
-        val priceWarn = checkPriceWarning()
-        val quantityWarn = checkQuantityWarning()
-
-        var mileageWarn: String? = null
-        val lastOdo = state.lastOdometer.toDoubleOrNull()
-            ?.let { UnitConverter.odometerToInternal(it, distanceUnit) }
-        if (state.fullTank && lastOdo != null && fuelQuantity > 0) {
-            val dist = odometer - lastOdo
-            if (dist > 0) {
-                val calcMileage = dist / fuelQuantity
-                if (calcMileage > 100.0) {
-                    val display = UnitConverter.mileageToDisplay(
-                        calcMileage,
-                        distanceUnit,
-                        fuelUnit,
-                        mileageUnit
-                    )
-                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
-                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually low."
-                    } else {
-                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually high."
-                    }
-                } else if (calcMileage < 2.0) {
-                    val display = UnitConverter.mileageToDisplay(
-                        calcMileage,
-                        distanceUnit,
-                        fuelUnit,
-                        mileageUnit
-                    )
-                    mileageWarn = if (mileageUnit == MileageUnit.LITRES_PER_100_KM) {
-                        "Calculated fuel consumption (${formatDecimal(display.value, 2)} ${display.label}) seems unusually high."
-                    } else {
-                        "Calculated trip mileage (${formatDecimal(display.value, 1)} ${display.label}) seems unusually low."
-                    }
-                }
+        val isUpiSave = upi.requested
+        val awaitingUpiConfirmation = upi.awaitingConfirmation
+        if (isUpiSave) {
+            val eligible = UpiPaymentEligibility.isEligible(state.currency, isEditMode, true, upiAppLaunchEnabled)
+            if (!eligible || (!awaitingUpiConfirmation && upiLauncher == null)) {
+                upi.resetIntent()
+                return
             }
         }
 
-        val activeWarnings = listOfNotNull(odometerWarn, amountWarn, priceWarn, quantityWarn, mileageWarn)
-
+        val activeWarnings = validator.warningsForSave(inputs)
         if (activeWarnings.isNotEmpty() && FuelEntryWarningKind.UNUSUAL_VALUES !in confirmedWarnings) {
             _uiState.value = _uiState.value.copy(
                 saveWarning = FuelEntryWarning(
@@ -602,16 +293,7 @@ class FuelEntryViewModel(
             return
         }
 
-        val operationId = if (isUpiSave && upiDisclaimerConfirmed) {
-            activeUpiOperationId ?: generateUpiOperationId()
-        } else {
-            null
-        }
-        if (operationId != null) {
-            activeUpiOperationId = operationId
-            activeUpiOperationIds?.update { it + operationId }
-        }
-
+        val operationId = upi.beginOperation()
         var keepOperationActive = false
         saveJob = viewModelScope.launch {
             try {
@@ -635,161 +317,42 @@ class FuelEntryViewModel(
                     fullTank = state.fullTank
                 )
                 if (!state.hasRefuellingGap && FuelEntryWarningKind.MILEAGE_ANOMALY !in confirmedWarnings) {
-                    val existingEntries = fuelRepository.getEntriesForVehicleChronology(vehicleId)
-                    val existingGaps = refuellingGapRepository?.getForVehicle(vehicleId).orEmpty()
-                    val anomalies = MileageCalculator.detectMileageAnomalies(existingEntries, fuelEntry, existingGaps)
-                    if (anomalies.isNotEmpty()) {
-                        _uiState.value = _uiState.value.copy(anomalyReview = MileageAnomalyReview(anomalies))
+                    saveService.checkAnomalies(fuelEntry)?.let { review ->
+                        _uiState.update { it.copy(anomalyReview = review) }
                         return@launch
                     }
                 }
-                val removingGap = !state.hasRefuellingGap && existingAssociatedGapId != null
-                if (removingGap && FuelEntryWarningKind.REMOVE_GAP !in confirmedWarnings) {
-                    _uiState.value = _uiState.value.copy(
-                        saveWarning = FuelEntryWarning(
-                            kind = FuelEntryWarningKind.REMOVE_GAP,
-                            title = "Remove refuelling gap?",
-                            message = "Removing this gap will recalculate your mileage."
-                        )
-                    )
+                val changes = drafts.changes(state)
+                saveService.removalWarning(
+                    removingGap = !state.hasRefuellingGap && existingAssociatedGapId != null,
+                    imageCount = changes.removedIds.size,
+                    confirmed = confirmedWarnings
+                )?.let { warning ->
+                    _uiState.update { it.copy(saveWarning = warning) }
                     return@launch
-                }
-                if (removedAttachmentIds.isNotEmpty() && FuelEntryWarningKind.REMOVE_IMAGES !in confirmedWarnings) {
-                    val count = removedAttachmentIds.size
-                    val images = if (count == 1) "1 saved image" else "$count saved images"
-                    _uiState.update {
-                        it.copy(saveWarning = FuelEntryWarning(
-                            kind = FuelEntryWarningKind.REMOVE_IMAGES,
-                            title = if (count == 1) "Remove attached image?" else "Remove attached images?",
-                            message = "Updating this entry will permanently delete $images from Fuel Garage. This cannot be undone."
-                        ))
-                    }
-                    return@launch
-                }
-                val gapBeforeEntry = if (state.hasRefuellingGap) {
-                    RefuellingGap(
-                        id = existingAssociatedGapId ?: 0L,
-                        vehicleId = vehicleId,
-                        associatedFuelEntryId = editingEntryId,
-                        reason = state.gapReason,
-                        notes = state.gapNotes.trim().ifBlank { null }
-                    )
-                } else {
-                    null
                 }
 
-                val attachmentChanges = AttachmentSaveChanges(
-                    stagedAdditions = state.attachments.mapNotNull { it.staged },
-                    removedIds = removedAttachmentIds.toList()
-                )
-                val upiSaveResult = try {
-                    if (awaitingUpiConfirmation) {
-                        gapMutationService.validateFuelEntry(
-                            entry = fuelEntry,
-                            gapBeforeEntry = gapBeforeEntry,
-                            selection = selection,
-                            allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                            removeAssociatedGap = removingGap,
-                            expectedCurrency = Currency.INR
-                        )
-                        pendingUpiGapSelection = selection
-                        _uiState.value = _uiState.value.copy(showUpiConfirmation = true)
+                val result = persistEntry(
+                    fuelEntry, state, selection, changes, awaitingUpiConfirmation, operationId
+                ) ?: return@launch
+
+                val upiSaveResult = when (result) {
+                    FuelSaveResult.ConfirmUpi -> {
+                        upi.showConfirmation(selection)
                         return@launch
-                    } else if (operationId != null) {
-                        gapMutationService.saveFuelEntryForUpi(
-                            operationId = operationId,
-                            entry = fuelEntry,
-                            gapBeforeEntry = gapBeforeEntry,
-                            selection = selection,
-                            allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                            removeAssociatedGap = removingGap,
-                            expectedCurrency = Currency.INR,
-                            attachmentChanges = attachmentChanges
-                        )
-                    } else {
-                        gapMutationService.saveFuelEntry(
-                            fuelEntry,
-                            gapBeforeEntry = gapBeforeEntry,
-                            selection = selection,
-                            allowRetrospectiveInsert = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
-                            removeAssociatedGap = removingGap,
-                            expectedCurrency = state.currency,
-                            attachmentChanges = attachmentChanges
-                        )
-                        null
                     }
-                } catch (changed: VehicleCurrencyChangedException) {
-                    activeCurrency = changed.actualCurrency
-                    resetPendingUpiIntent()
-                    _uiState.value = _uiState.value.copy(
-                        currency = changed.actualCurrency,
-                        chronologyError = "This vehicle's currency changed to ${changed.actualCurrency.name}. Review the amounts and try saving again."
-                    )
-                    reevaluateWarnings()
-                    return@launch
-                } catch (required: FuelChronologyReviewRequired) {
-                    val chronology = required.result
-                    if (chronology.type == ValidationType.HARD_BLOCK) {
-                        resetPendingUpiIntent()
-                        val dateText = chronology.conflictDateMillis?.let { formatLocalDate(it) }.orEmpty()
-                        _uiState.value = _uiState.value.copy(
-                            chronologyError =
-                                """
-                                This entry conflicts with:
-
-                                Entry #${chronology.conflictEntryNumber}
-                                $dateText
-                                ${chronology.conflictOdometerKm?.let { formatDistance(it, distanceUnit) }.orEmpty()}
-
-                                Please edit or delete the conflicting entry first.
-                                """.trimIndent()
-                        )
-                    } else {
-                        _uiState.value = _uiState.value.copy(
-                            saveWarning = FuelEntryWarning(
-                                kind = FuelEntryWarningKind.RETROSPECTIVE_INSERT,
-                                title = "Earlier Fuel Entry",
-                                message = "This reading falls before an existing fuel entry. Do you want to save anyway?"
-                            )
-                        )
-                    }
-                    return@launch
-                } catch (conflict: GapAnchorConflict) {
-                    resetPendingUpiIntent()
-                    _uiState.value = _uiState.value.copy(chronologyError = conflict.guidance(distanceUnit))
-                    return@launch
-                } catch (required: GapPlacementRequired) {
-                    _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
-                    return@launch
-                } catch (attachmentError: AttachmentException) {
-                    resetPendingUpiIntent()
-                    _uiState.value = _uiState.value.copy(attachmentError = attachmentError.message)
-                    return@launch
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (storageError: Exception) {
-                    resetPendingUpiIntent()
-                    _uiState.value = _uiState.value.copy(
-                        attachmentError = storageError.message
-                            ?: "Unable to save receipt image(s). Your draft has been kept — please try again."
-                    )
-                    return@launch
+                    is FuelSaveResult.Committed -> result.upi
                 }
-
-                if (upiSaveResult == null) {
-                    saveCommitted = true
-                    vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
-                    confirmedWarnings = emptySet()
-                    _uiState.value = _uiState.value.copy(saveSuccessful = true)
-                    return@launch
-                }
-
-                saveCommitted = true
-                savedUpiEntryId = upiSaveResult.entryId
-                if (!upiSaveResult.isDuplicate) {
+                drafts.markCommitted()
+                if (upiSaveResult != null) upi.markSaved(upiSaveResult.entryId)
+                if (upiSaveResult?.isDuplicate != true) {
                     vehicleRepository.updateFuelDefaults(vehicleId, amountPaid, fuelPrice)
                 }
                 confirmedWarnings = emptySet()
+                if (upiSaveResult == null) {
+                    _uiState.update { it.copy(saveSuccessful = true) }
+                    return@launch
+                }
 
                 if (upiSaveResult.isDuplicate && upiSaveResult.status != UpiHandoffStatus.SAVED_PENDING_LAUNCH) {
                     _uiState.value = _uiState.value.copy(
@@ -803,248 +366,114 @@ class FuelEntryViewModel(
                     return@launch
                 }
 
-                keepOperationActive = launchUpiForSavedEntry(
+                keepOperationActive = upi.launchUpiForSavedEntry(
                     operationId = operationId!!,
                     upiLauncher = checkNotNull(upiLauncher)
                 )
             } finally {
                 if (operationId != null && !keepOperationActive) {
-                    activeUpiOperationIds?.update { it - operationId }
+                    upi.finishOperation(operationId)
                 }
                 _uiState.value = _uiState.value.copy(isSaving = false)
             }
         }
     }
 
-    private suspend fun launchUpiForSavedEntry(
-        operationId: String,
-        upiLauncher: PaymentAppLauncher
-    ): Boolean {
-        val apps = try {
-            withContext(Dispatchers.Default) { upiLauncher.getAvailableApps() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            val reason = error.message ?: "Unable to query installed UPI apps."
-            upiHandoffDao?.updateStatus(
-                operationId = operationId,
-                status = UpiHandoffStatus.LAUNCH_FAILED.name,
-                errorMessage = reason
-            )
+    // A review or failure leaves the draft intact. Only a committed result can finish the save.
+    private suspend fun persistEntry(
+        entry: FuelEntry,
+        state: FuelEntryUiState,
+        selection: GapPlacementSelection?,
+        changes: AttachmentSaveChanges,
+        awaitingUpiConfirmation: Boolean,
+        operationId: String?
+    ): FuelSaveResult? = try {
+        saveService.save(
+            fuelEntry = entry,
+            state = state,
+            existingAssociatedGapId = existingAssociatedGapId,
+            selection = selection,
+            allowRetrospective = FuelEntryWarningKind.RETROSPECTIVE_INSERT in confirmedWarnings,
+            attachmentChanges = changes,
+            awaitingUpiConfirmation = awaitingUpiConfirmation,
+            operationId = operationId
+        )
+    } catch (changed: VehicleCurrencyChangedException) {
+        activeCurrency = changed.actualCurrency
+        upi.resetIntent()
+        _uiState.value = _uiState.value.copy(
+            currency = changed.actualCurrency,
+            chronologyError = "This vehicle's currency changed to ${changed.actualCurrency.name}. Review the amounts and try saving again."
+        )
+        reevaluateWarnings()
+        null
+    } catch (required: FuelChronologyReviewRequired) {
+        val chronology = required.result
+        if (chronology.type == ValidationType.HARD_BLOCK) {
+            upi.resetIntent()
+            val dateText = chronology.conflictDateMillis?.let { formatLocalDate(it) }.orEmpty()
             _uiState.value = _uiState.value.copy(
-                upiHandoffOutcome = UpiHandoffOutcome(
-                    operationId = operationId,
-                    status = UpiHandoffStatus.LAUNCH_FAILED,
-                    title = "Entry Saved — App Not Opened",
-                    message = "Your fuel entry has been saved, but installed UPI apps could not be checked. Fuel Garage cannot confirm, track, or guarantee payment."
-                )
-            )
-            return false
-        }
-        return when {
-            apps.isEmpty() -> {
-                val reason = "No compatible UPI app was found on this device."
-                upiHandoffDao?.updateStatus(
-                    operationId = operationId,
-                    status = UpiHandoffStatus.LAUNCH_FAILED.name,
-                    errorMessage = reason
-                )
-                _uiState.value = _uiState.value.copy(
-                    upiHandoffOutcome = UpiHandoffOutcome(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_FAILED,
-                        title = "Entry Saved — No UPI App Found",
-                        message = "Your fuel entry has been saved, but no compatible UPI app was found on this device. Fuel Garage cannot confirm, track, or guarantee payment."
-                    )
-                )
-                false
-            }
-            apps.size == 1 -> {
-                openSelectedUpiApp(operationId, apps.first(), upiLauncher)
-                false
-            }
-            else -> {
-                _uiState.value = _uiState.value.copy(
-                    upiAppPicker = UpiAppPickerState(
-                        operationId = operationId,
-                        apps = apps
-                    )
-                )
-                true
-            }
-        }
-    }
+                chronologyError =
+                    """
+                    This entry conflicts with:
 
-    fun selectUpiApp(app: UpiApp, upiLauncher: PaymentAppLauncher) {
-        val picker = _uiState.value.upiAppPicker ?: return
-        if (upiLaunchInFlight || acknowledgeJob?.isActive == true) return
-        _uiState.value = _uiState.value.copy(upiAppPicker = null)
-        viewModelScope.launch {
-            try {
-                openSelectedUpiApp(picker.operationId, app, upiLauncher)
-            } finally {
-                activeUpiOperationIds?.update { it - picker.operationId }
-            }
-        }
-    }
+                    Entry #${chronology.conflictEntryNumber}
+                    $dateText
+                    ${chronology.conflictOdometerKm?.let { formatDistance(it, distanceUnit) }.orEmpty()}
 
-    fun skipUpiAppPicker() {
-        val picker = _uiState.value.upiAppPicker ?: return
-        if (acknowledgeJob?.isActive == true) return
-        acknowledgeJob = viewModelScope.launch {
-            upiHandoffDao?.updateStatus(
-                operationId = picker.operationId,
-                status = UpiHandoffStatus.ACKNOWLEDGED.name,
-                errorMessage = null
+                    Please edit or delete the conflicting entry first.
+                    """.trimIndent()
             )
-            activeUpiOperationIds?.update { it - picker.operationId }
-            resetPendingUpiIntent()
+        } else {
             _uiState.value = _uiState.value.copy(
-                upiAppPicker = null,
-                saveSuccessful = true
+                saveWarning = FuelEntryWarning(
+                    kind = FuelEntryWarningKind.RETROSPECTIVE_INSERT,
+                    title = "Earlier Fuel Entry",
+                    message = "This reading falls before an existing fuel entry. Do you want to save anyway?"
+                )
             )
         }
+        null
+    } catch (conflict: GapAnchorConflict) {
+        upi.resetIntent()
+        _uiState.value = _uiState.value.copy(chronologyError = conflict.guidance(distanceUnit))
+        null
+    } catch (required: GapPlacementRequired) {
+        _uiState.value = _uiState.value.copy(gapPlacementReview = required.review)
+        null
+    } catch (attachmentError: AttachmentException) {
+        upi.resetIntent()
+        _uiState.value = _uiState.value.copy(attachmentError = attachmentError.message)
+        null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (storageError: Exception) {
+        upi.resetIntent()
+        _uiState.value = _uiState.value.copy(
+            attachmentError = storageError.message
+                ?: "Unable to save receipt image(s). Your draft has been kept — please try again."
+        )
+        null
     }
 
-    private suspend fun openSelectedUpiApp(
-        operationId: String,
-        app: UpiApp,
-        upiLauncher: PaymentAppLauncher
-    ) {
-        if (upiLaunchInFlight) return
-        upiLaunchInFlight = true
-        try {
-            val result = try {
-                upiLauncher.launchApp(
-                    UpiAppLaunchRequest(operationId = operationId, packageName = app.packageName)
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                UpiLaunchResult.Failed(error.message)
-            }
-            val outcome = when (result) {
-                UpiLaunchResult.Launched -> {
-                    upiHandoffDao?.updateStatus(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_ATTEMPTED.name,
-                        errorMessage = null
-                    )
-                    UpiHandoffOutcome(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_ATTEMPTED,
-                        title = "Fuel Entry Saved",
-                        message = "Your fuel entry has been saved and ${app.label} was opened. Fuel Garage cannot prefill the amount, open the scanner directly, or confirm payment. Returning will not change this entry."
-                    )
-                }
-                UpiLaunchResult.NoCompatibleApp -> {
-                    val reason = "${app.label} could not be opened."
-                    upiHandoffDao?.updateStatus(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_FAILED.name,
-                        errorMessage = reason
-                    )
-                    UpiHandoffOutcome(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_FAILED,
-                        title = "Entry Saved — App Not Opened",
-                        message = "Your fuel entry has been saved, but ${app.label} could not be opened. Fuel Garage cannot confirm, track, or guarantee payment."
-                    )
-                }
-                is UpiLaunchResult.Failed -> {
-                    val reason = result.reason ?: "Unable to open ${app.label}."
-                    upiHandoffDao?.updateStatus(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_FAILED.name,
-                        errorMessage = reason
-                    )
-                    UpiHandoffOutcome(
-                        operationId = operationId,
-                        status = UpiHandoffStatus.LAUNCH_FAILED,
-                        title = "Entry Saved — App Not Opened",
-                        message = "Your fuel entry has been saved, but ${app.label} could not be opened. Fuel Garage cannot confirm, track, or guarantee payment."
-                    )
-                }
-            }
-            activeUpiOperationIds?.update { it - operationId }
-            _uiState.value = _uiState.value.copy(upiHandoffOutcome = outcome)
-        } finally {
-            upiLaunchInFlight = false
-        }
-    }
+    fun selectUpiApp(app: UpiApp, upiLauncher: PaymentAppLauncher) = upi.selectUpiApp(app, upiLauncher)
+
+    fun skipUpiAppPicker() = upi.skipUpiAppPicker()
 
     internal fun beginPicker(vehicleId: Long, cameraFileName: String?): Boolean {
-        val state = _uiState.value
-        if (state.restoringPickerDraft || pickerState?.contains(FuelPickerDraft.KEY) == true ||
-            hasBlockingModalOrInFlightOperation()
-        ) return false
-        if (pickerState != null) {
-            val draft = FuelPickerDraft.capture(
-                state, vehicleId, editingEntryId, cameraFileName, fuelCalculator.editOrder(), removedAttachmentIds
-            )
-            val encoded = Json.encodeToString(draft)
-            // Keep the saved-state bundle small even if a long note was pasted.
-            if (encoded.length > 64 * 1024) {
-                onAttachmentError("Please shorten the refuelling gap notes before adding a photo.")
-                return false
-            }
-            pickerState[FuelPickerDraft.KEY] = encoded
-        }
-        pendingCameraFileName = cameraFileName
-        _uiState.update { it.copy(pickerPending = true) }
-        return true
+        if (hasBlockingModalOrInFlightOperation()) return false
+        return drafts.beginPicker(vehicleId, cameraFileName, editingEntryId, fuelCalculator.editOrder())
     }
 
-    internal fun finishPicker() {
-        pendingCameraFileName = null
-        pickerState?.remove<String>(FuelPickerDraft.KEY)
-        _uiState.update { it.copy(pickerPending = false) }
-    }
+    internal fun finishPicker() = drafts.finishPicker()
 
-    private fun readPickerDraft() = pickerState?.get<String>(FuelPickerDraft.KEY)?.let {
-        runCatching { Json.decodeFromString<FuelPickerDraft>(it) }.getOrNull()
-    }
+    internal fun abandonPickerDraft() = drafts.abandonPickerDraft()
 
-    // Only an explicit exit or a rejected draft establishes abandonment. A stopped
-    // Activity's onCleared alone cannot tell us whether a picker result is coming.
-    internal fun abandonPickerDraft() {
-        val draft = readPickerDraft()
-        val capture = pendingCameraFileName ?: draft?.cameraFileName
-        finishPicker()
-        draft?.staged?.forEach { attachmentStore?.discardStaged(it.fileName) }
-        if (capture != null) {
-            val cleaner = onDiscardCameraFile
-            if (cleaner != null) cleaner(capture) else abandonedCapture = capture
-        }
-    }
-
-    // Load the original entry first so edit precision, gap identity and stored images
-    // come from Room. Register the result launcher only after this overlay is complete.
     private suspend fun restorePickerDraft(vehicleId: Long) {
-        if (!_uiState.value.restoringPickerDraft) return
-        try {
-            val draft = readPickerDraft()
-            if (draft == null || draft.vehicleId != vehicleId || draft.entryId != editingEntryId) {
-                abandonPickerDraft()
-                onAttachmentError("Could not restore this draft. Please check the entry and attach the photo again.")
-                return
-            }
-            val recovered = withContext(Dispatchers.IO) {
-                draft.staged.filter {
-                    val valid = attachmentStore?.isStagedAttachmentValid(it) == true
-                    if (!valid) attachmentStore?.discardStaged(it.fileName)
-                    valid
-                }
-            }
-            pendingCameraFileName = draft.cameraFileName
-            val storedIds = _uiState.value.attachments.map { it.id }.toSet()
-            removedAttachmentIds.addAll(draft.removedIds.intersect(storedIds))
-            fuelCalculator.restoreEditOrder(draft.editOrder)
-            _uiState.update { draft.applyTo(it, recovered).copy(pickerPending = true) }
+        drafts.restorePickerDraft(vehicleId, editingEntryId) { editOrder ->
+            fuelCalculator.restoreEditOrder(editOrder)
             reevaluateWarnings()
             onOdometerFocusLost()
-        } finally {
-            _uiState.update { it.copy(restoringPickerDraft = false) }
         }
     }
 
@@ -1092,97 +521,16 @@ class FuelEntryViewModel(
         }
     }
 
-    fun onAttachmentProcessingStarted(count: Int) {
-        if (count <= 0) return
-        _uiState.update {
-            it.copy(
-                pendingAttachmentCount = it.pendingAttachmentCount + count
-            )
-        }
-    }
-
-    fun onAttachmentProcessingFinished(count: Int = 1) {
-        if (count <= 0) return
-        _uiState.update {
-            it.copy(
-                pendingAttachmentCount = (it.pendingAttachmentCount - count).coerceAtLeast(0)
-            )
-        }
-    }
-
-    fun onAttachmentStaged(staged: StagedAttachment) {
-        if (isCleared || saveCommitted) {
-            attachmentStore?.discardStaged(staged.fileName)
-            return
-        }
-        val current = _uiState.value.attachments
-        if (current.size >= AttachmentPolicy.MAX_PER_ENTRY) {
-            attachmentStore?.discardStaged(staged.fileName)
-            onAttachmentError("You can attach up to ${AttachmentPolicy.MAX_PER_ENTRY} images per fuel entry.")
-            return
-        }
-        val item = staged.toItem()
-        _uiState.update {
-            it.copy(
-                attachments = it.attachments + item
-            )
-        }
-    }
-
-    fun onAttachmentError(message: String) {
-        _uiState.update { state ->
-            val combined = if (state.attachmentError.isNullOrBlank()) {
-                message
-            } else if (message in state.attachmentError) {
-                state.attachmentError
-            } else {
-                "${state.attachmentError}\n$message"
-            }
-            state.copy(attachmentError = combined)
-        }
-    }
-
-    fun clearAttachmentError() {
-        _uiState.update { it.copy(attachmentError = null) }
-    }
-
-    fun removeAttachment(item: AttachmentItemUi) {
-        val state = _uiState.value
-        if (state.isSaving || state.saveSuccessful || state.saveWarning != null || item !in state.attachments) return
-        if (item.isStaged) {
-            attachmentStore?.discardStaged(item.fileName)
-        } else {
-            removedAttachmentIds.add(item.id)
-        }
-        _uiState.update { state ->
-            state.copy(
-                attachments = state.attachments.filterNot { it.id == item.id },
-                attachmentError = null
-            )
-        }
-    }
-
-    fun discardUnsavedAttachments() {
-        if (saveCommitted) return
-        val stagedFiles = _uiState.value.attachments.filter { it.isStaged }.map { it.fileName }
-        stagedFiles.forEach { attachmentStore?.discardStaged(it) }
-    }
+    fun onAttachmentProcessingStarted(count: Int) = drafts.onAttachmentProcessingStarted(count)
+    fun onAttachmentProcessingFinished(count: Int = 1) = drafts.onAttachmentProcessingFinished(count)
+    fun onAttachmentStaged(staged: StagedAttachment) = drafts.onAttachmentStaged(staged)
+    fun onAttachmentError(message: String) = drafts.onAttachmentError(message)
+    fun clearAttachmentError() = drafts.clearAttachmentError()
+    fun removeAttachment(item: AttachmentItemUi) = drafts.removeAttachment(item)
+    fun discardUnsavedAttachments() = drafts.discardUnsavedAttachments()
 
     override fun onCleared() {
-        isCleared = true
-        // A stopped Activity can be destroyed while the external picker still owns the
-        // capture. The restored screen takes over cleanup, or startup expires abandoned files.
-        if (pickerState?.contains(FuelPickerDraft.KEY) == true) {
-            onDiscardCameraFile = null
-            super.onCleared()
-            return
-        }
-        pendingCameraFileName?.let { fileName ->
-            pendingCameraFileName = null
-            onDiscardCameraFile?.invoke(fileName)
-        }
-        onDiscardCameraFile = null
-        discardUnsavedAttachments()
+        drafts.onCleared()
         super.onCleared()
     }
 
@@ -1207,11 +555,9 @@ class FuelEntryViewModel(
                     staged = null
                 )
             }
-            isEditMode = true
             editingEntryId = entry.id
             existingAssociatedGapId = attachedGap?.id
-            originalEditEntry = entry
-            removedAttachmentIds.clear()
+            drafts.resetRemovals()
             activeCurrency = vehicle?.currency ?: Currency.INR
             val displayedOdometer = formatDecimal(
                 UnitConverter.odometerToDisplay(entry.odometerKm, distanceUnit),
@@ -1228,9 +574,7 @@ class FuelEntryViewModel(
                 2,
                 forInput = true
             )
-            originalEditOdometerText = displayedOdometer
-            originalEditFuelPriceText = displayedFuelPrice
-            originalEditFuelQuantityText = displayedFuelQuantity
+            originalValues = OriginalFuelValues(entry, displayedOdometer, displayedFuelPrice, displayedFuelQuantity)
             _uiState.value =
                 _uiState.value.copy(
                     vehicleType = vehicle?.type ?: VehicleType.CAR,
@@ -1284,9 +628,7 @@ class FuelEntryViewModel(
         }
     }
 
-    fun isEditing(): Boolean {
-        return editingEntryId != null
-    }
+    fun isEditing(): Boolean = isEditMode
 
     fun clearChronologyError() {
         _uiState.value =
@@ -1297,7 +639,7 @@ class FuelEntryViewModel(
 
     fun dismissSoftWarningDialog() {
         confirmedWarnings = emptySet()
-        resetPendingUpiIntent()
+        upi.resetIntent()
         _uiState.value = _uiState.value.copy(saveWarning = null)
     }
 
@@ -1314,13 +656,13 @@ class FuelEntryViewModel(
 
     fun dismissAnomalyReview() {
         confirmedWarnings = emptySet()
-        resetPendingUpiIntent()
+        upi.resetIntent()
         _uiState.value = _uiState.value.copy(anomalyReview = null)
     }
 
     fun markRefuellingGapFromAnomaly() {
         confirmedWarnings = emptySet()
-        resetPendingUpiIntent()
+        upi.resetIntent()
         hasUserToggledAdditionalInputs = true
         _uiState.value = _uiState.value.copy(
             anomalyReview = null,
