@@ -33,6 +33,7 @@ import com.example.mileagetracker.domain.payment.UpiAppLaunchRequest
 import com.example.mileagetracker.domain.payment.UpiLaunchResult
 import com.example.mileagetracker.ui.fuel.FuelEntryScreen
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -219,8 +220,8 @@ class FuelEntryUpiUiTest {
         awaitText("Fuel Entry Details")
         compose.onNodeWithText(formatCurrency(500.0, Currency.INR)).assertExists()
         compose.onNodeWithText("${formatCurrency(100.0, Currency.INR)}/L").assertExists()
-        compose.onNodeWithText("5.00 L").assertExists()
-        compose.onNodeWithText("1000.00 km").assertExists()
+        compose.onNodeWithText(String.format(Locale.getDefault(), "%.2f L", 5.0)).assertExists()
+        compose.onNodeWithText(String.format(Locale.getDefault(), "%.2f km", 1000.0)).assertExists()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         compose.onNodeWithContentDescription("Select Date").assertDoesNotExist()
         listOf("Save", "Update", "Additional inputs", "Camera", "Gallery", "Save & UPI ↗").forEach {
@@ -242,6 +243,26 @@ class FuelEntryUpiUiTest {
         compose.onNodeWithText("Full Tank").performScrollTo().performClick()
         compose.onNodeWithText("Discard").performScrollTo().performClick()
         awaitText("Yes")
+    }
+
+    @Test
+    fun unavailableEntryOnlyOffersBack() {
+        val model = createViewModel(null, FuelEntryMode.VIEW)
+        var backCount = 0
+        compose.setContent {
+            FuelEntryScreen(
+                viewModel = model,
+                settings = AppSettings(),
+                vehicleId = 1L,
+                onBack = { backCount++ }
+            )
+        }
+        compose.runOnIdle { model.loadEntry(1L, 99L) }
+        awaitText("This fuel entry is unavailable.")
+        compose.onNodeWithText("Edit").assertDoesNotExist()
+        compose.onNodeWithText("Update").assertDoesNotExist()
+        compose.onNodeWithText("Back").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, backCount) }
     }
 
     @Test

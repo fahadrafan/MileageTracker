@@ -290,8 +290,10 @@ actual fun AttachmentPreviewDialog(
     onDismiss: () -> Unit,
     onRemove: ((Int) -> Unit)?
 ) {
-    val pager = rememberPagerState(initialPage = initialIndex) { images.size }
-    val current = pager.currentPage
+    if (images.isEmpty()) return
+    val pager = rememberPagerState(initialPage = initialIndex.coerceIn(images.indices)) { images.size }
+    // The pager may still report the old page until the next layout after a list shrink.
+    val current = pager.currentPage.coerceIn(images.indices)
     val title = if (images.size == 1) "Attachment" else "Attachment ${current + 1} of ${images.size}"
     val subtitle = images[current].subtitle
     Dialog(
@@ -337,8 +339,10 @@ actual fun AttachmentPreviewDialog(
                         }
                     }
                     if (onRemove != null) TextButton(
-                        enabled = !pager.isScrollInProgress,
-                        onClick = { onRemove(current) }
+                        enabled = !pager.isScrollInProgress && current == pager.currentPage,
+                        onClick = {
+                            if (!pager.isScrollInProgress && current == pager.currentPage) onRemove(current)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,
@@ -359,7 +363,7 @@ actual fun AttachmentPreviewDialog(
                     key = { images[it].filePath },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { page ->
-                    val path = images[page].filePath
+                    val path = images.getOrNull(page)?.filePath ?: return@HorizontalPager
                     val decoded by rememberDecodedBitmap(path, targetMaxEdge = 2048)
                     Box(
                         modifier = Modifier.fillMaxSize().padding(12.dp),

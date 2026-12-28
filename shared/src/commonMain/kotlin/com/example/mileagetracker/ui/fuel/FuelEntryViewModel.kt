@@ -30,7 +30,6 @@ import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
 import com.example.mileagetracker.domain.payment.UpiApp
 import com.example.mileagetracker.domain.payment.UpiHandoffStatus
-import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
@@ -226,9 +225,8 @@ class FuelEntryViewModel(
     }
 
     fun requestSaveAndPayUsingUpi(vehicleId: Long, hasLauncher: Boolean) {
-        if (mode != FuelEntryMode.ADD) return
         if (hasBlockingModalOrInFlightOperation()) return
-        if (!UpiPaymentEligibility.isEligible(_uiState.value.currency, mode != FuelEntryMode.ADD, hasLauncher, upiAppLaunchEnabled)) return
+        if (!mode.canOfferUpi(_uiState.value.currency, hasLauncher, upiAppLaunchEnabled)) return
         upi.request()
         confirmedWarnings = emptySet()
         saveFuel(vehicleId, selection = null, upiLauncher = null)
@@ -241,10 +239,9 @@ class FuelEntryViewModel(
     }
 
     fun confirmSaveAndPayUsingUpi(vehicleId: Long, upiLauncher: PaymentAppLauncher) {
-        if (mode != FuelEntryMode.ADD) return
         val state = _uiState.value
         if (!state.showUpiConfirmation || saveBlocked(state)) return
-        if (!UpiPaymentEligibility.isEligible(state.currency, mode != FuelEntryMode.ADD, hasLauncher = true, upiAppLaunchEnabled)) {
+        if (!mode.canOfferUpi(state.currency, hasLauncher = true, featureEnabled = upiAppLaunchEnabled)) {
             upi.resetIntent()
             _uiState.value = state.copy(showUpiConfirmation = false)
             return
@@ -295,7 +292,7 @@ class FuelEntryViewModel(
         val isUpiSave = upi.requested
         val awaitingUpiConfirmation = upi.awaitingConfirmation
         if (isUpiSave) {
-            val eligible = UpiPaymentEligibility.isEligible(state.currency, mode != FuelEntryMode.ADD, true, upiAppLaunchEnabled)
+            val eligible = mode.canOfferUpi(state.currency, hasLauncher = true, featureEnabled = upiAppLaunchEnabled)
             if (!eligible || (!awaitingUpiConfirmation && upiLauncher == null)) {
                 upi.resetIntent()
                 return

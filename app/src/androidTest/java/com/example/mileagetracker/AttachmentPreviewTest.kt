@@ -1,6 +1,7 @@
 package com.example.mileagetracker
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,6 +39,26 @@ class AttachmentPreviewTest {
             compose.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty()
         }
         return compose.onNodeWithContentDescription(label).assertIsDisplayed()
+    }
+
+    @Test
+    fun previewHandlesInvalidStartShrinkingListAndEmptyList() {
+        val first = AttachmentPreview("missing-first", "First receipt")
+        val last = AttachmentPreview("missing-last", "Last receipt")
+        val images = mutableStateOf(listOf(first, last))
+        var removed = -1
+        compose.setContent {
+            AttachmentPreviewDialog(images.value, initialIndex = 9, onDismiss = {}, onRemove = { removed = it })
+        }
+        compose.onNodeWithText("Last receipt").assertIsDisplayed()
+        compose.runOnIdle { images.value = listOf(first) }
+        compose.onNodeWithText("First receipt").assertIsDisplayed()
+        compose.onNodeWithText("Remove").performClick()
+        compose.runOnIdle {
+            assertEquals(0, removed)
+            images.value = emptyList()
+        }
+        compose.onNodeWithContentDescription("Close preview").assertDoesNotExist()
     }
 
     @Test

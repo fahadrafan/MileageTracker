@@ -78,13 +78,27 @@ Add and Edit already share [FuelEntryScreen.kt](../shared/src/commonMain/kotlin/
 
 No schema, backup, migration, chronology, mileage, payment policy or new dependency changes are planned. Keep the existing fuel calculator and refuelling gap rules.
 
+## PR #34 review decisions
+
+The owner approved the following scope after reviewing commit `b5f05a7`.
+
+| Finding | Decision and rationale |
+| --- | --- |
+| 1. View formatting | Keep two decimal places and use the device locale for saved odometer and quantity values, consistent with currency. The values are already in the selected units. Keep the editable strings in input format. |
+| 2. Recent Fills | Retain the original compact rows and divider spacing. The owner compared several layouts on a phone and rejected the added 48 dp minimum row height. Verify taps near dividers and confirm the Full Tank tooltip opens independently of View. |
+| 3. Gap details | View shows the linked gap reason and notes in this PR. The [gap dialog follow-up](refuelling-gap/FUEL_ENTRY_GAP_DIALOG_PLAN.md) covers the optional gap date and odometer range alongside Add and Edit support. |
+| 4. Cancel and Discard | The owner requested red Cancel and Discard labels app-wide. Only Delete Vehicle and Delete Fuel Entry use default Cancel and red Delete. These two exceptions are intentional. Keep the existing gap removal dialog unchanged. |
+| 5. Loading and unavailable entries | Respect safe drawing insets. Keep loading minimal and the unavailable message and Back action scrollable on short screens. |
+| 6. Attachment preview | Skip an empty gallery, bound the initial and current pages, and disable removal while scrolling or waiting for the pager to settle on a valid index. |
+| 7. UPI eligibility | The screen and ViewModel use the same Add-only eligibility check, including during confirmation and save. INR, the feature setting and launcher availability remain required. |
+
 ## Verification and sign-off
 
 ### Local verification on 28 December 2026
 
 - [x] Compiled shared Android, app and instrumentation test sources directly with Kotlin 2.2.10 and the Compose and serialization compiler plugins, using cached dependencies and existing generated Room sources.
-- [x] Ran 147 app and shared host tests through JUnit 4.13.2. All passed, including `FuelEntryModeTest` and `FieldPairLayoutTest`.
-- [x] Added device coverage for navigation through both lists, Update, Discard, read-only controls, missing or mismatched entries, and isolation of saved and staged receipts.
+- [x] Ran 151 app and shared host tests through JUnit 4.13.2 after the PR #34 changes. All passed, including German and US formatting in `SavedReadingTest` and Add-only UPI checks in `FuelEntryModeTest`.
+- [x] Added device coverage for navigation through both lists, Update, Discard, read-only controls, missing or mismatched entries, and isolation of saved and staged receipts. Compiled the new Back navigation and shrinking gallery tests. Connected execution remains pending.
 - [ ] Build the debug APK and run the Gradle suites below. The sandbox denied the wrapper lock and Gradle socket creation. Direct compilation does not verify APK packaging or code generation.
 - [ ] Run the connected tests and manual checks below. ADB could not start its local listener. Owner screenshots showed stacked fields on the phone and excess Recent Fills spacing. The owner confirmed the revised fuel form and restored Recent Fills spacing on the phone. Check the new View summary card on the phone and emulator, including large font scales. The iOS preview signature was updated but no iOS build was run.
 

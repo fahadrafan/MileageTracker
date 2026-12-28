@@ -4,12 +4,16 @@ import com.example.mileagetracker.domain.model.GapPlacementReview
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.model.VehicleType
 import com.example.mileagetracker.data.preferences.model.Currency
+import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
 import com.example.mileagetracker.domain.payment.UpiApp
 import com.example.mileagetracker.domain.payment.UpiHandoffStatus
 import com.example.mileagetracker.utils.MileageAnomalyCandidate
 
 enum class FuelEntryMode {
     ADD, VIEW, EDIT;
+
+    internal fun canOfferUpi(currency: Currency?, hasLauncher: Boolean, featureEnabled: Boolean) =
+        this == ADD && UpiPaymentEligibility.isEligible(currency, hasLauncher, featureEnabled)
 
     internal fun canWrite(loadState: FuelEntryLoadState) =
         this != VIEW && loadState == FuelEntryLoadState.READY

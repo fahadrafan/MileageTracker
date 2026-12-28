@@ -5,6 +5,7 @@ import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -40,7 +41,6 @@ import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
-import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
 import com.example.mileagetracker.ui.components.fields.RefuelDateField
 import com.example.mileagetracker.ui.components.fields.FGDropdownField
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
@@ -84,17 +84,22 @@ fun FuelEntryScreen(
     BackHandler(enabled = uiState.pickerPending, onBack = leaveEntry)
     val currency = uiState.currency
     val currencySymbol = currency?.symbol ?: "Currency"
-    val showUpiAction = mode == FuelEntryMode.ADD && UpiPaymentEligibility.isEligible(
+    val showUpiAction = mode.canOfferUpi(
         currency = currency,
-        isEditMode = isEditMode,
         hasLauncher = paymentAppLauncher != null,
         featureEnabled = settings.upiAppLaunchEnabled
     )
 
     // The Activity Result registry can deliver a pending result immediately on registration.
     if (uiState.loadState == FuelEntryLoadState.UNAVAILABLE) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(FGSpacing.LG),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text("This fuel entry is unavailable.")
                 TextButton(onClick = leaveEntry) { Text("Back") }
             }
@@ -102,7 +107,9 @@ fun FuelEntryScreen(
         return
     }
     if (uiState.restoringPickerDraft || uiState.loadState == FuelEntryLoadState.LOADING) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
         return
     }
     val attachmentStore = viewModel.attachmentStore
@@ -134,7 +141,7 @@ fun FuelEntryScreen(
             initialIndex = startIndex,
             onDismiss = { previewId = null },
             onRemove = if (viewing) null else ({ index ->
-                viewModel.removeAttachment(attachments[index])
+                attachments.getOrNull(index)?.let(viewModel::removeAttachment)
                 previewId = null
             })
         )
@@ -764,6 +771,12 @@ private fun formatBytes(bytes: Long): String {
     return "${formatDecimal(mb, 2)} MiB"
 }
 
+// These strings are already in the selected units. Only change the decimal separator for display.
+internal fun formatSavedReading(input: String, unit: String): String {
+    val value = input.toDoubleOrNull()?.let { formatDecimal(it, 2) } ?: input
+    return "$value $unit"
+}
+
 @Composable
 private fun SavedFuelSummary(state: FuelEntryUiState, distance: String, volume: String) {
     val amount = state.amountPaid.toDoubleOrNull()?.let { formatCurrency(it, state.currency) } ?: state.amountPaid
@@ -774,11 +787,11 @@ private fun SavedFuelSummary(state: FuelEntryUiState, distance: String, volume: 
             verticalArrangement = Arrangement.spacedBy(FGSpacing.LG)
         ) {
             Text("Refuel Details", style = MaterialTheme.typography.titleMedium)
-            SavedPair("Refill Date", state.refillDateText, "Odometer", "${state.odometer} $distance")
+            SavedPair("Refill Date", state.refillDateText, "Odometer", formatSavedReading(state.odometer, distance))
             HorizontalDivider()
             Text("Fuel Details", style = MaterialTheme.typography.titleMedium)
             SavedPair("Amount Paid", amount, "Fuel Price", "$price/$volume")
-            SavedPair("Fuel Quantity", "${state.fuelQuantity} $volume", "Full Tank", if (state.fullTank) "Yes" else "No")
+            SavedPair("Fuel Quantity", formatSavedReading(state.fuelQuantity, volume), "Full Tank", if (state.fullTank) "Yes" else "No")
         }
     }
 }
