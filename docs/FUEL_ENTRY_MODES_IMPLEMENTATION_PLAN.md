@@ -1,6 +1,8 @@
 # Fuel Garage — Shared Add, View and Edit Fuel screen
 
-**Status** — Proposed for a separate PR after the image attachment PR merges. Implementation awaits owner approval.
+**Status** — Proposed for a separate PR. The image attachment PR has merged. Implementation awaits owner approval.
+
+The [repository cleanup guide](REPOSITORY_CLEANUP.md) describes the current Add and Edit helpers. Reuse them for writable modes and keep View independent of draft recovery, validation, saves and payment launches.
 
 Let someone tap a fuel entry, read the complete record and zoom a receipt without entering Edit. Keep the common form compact enough to reach the main actions with fewer scrolls.
 
@@ -56,14 +58,14 @@ Add and Edit already share [FuelEntryScreen.kt](../shared/src/commonMain/kotlin/
 ### 1. Establish one mode per destination
 
 - [ ] In [AppNavigation.kt](../shared/src/commonMain/kotlin/com/example/mileagetracker/navigation/AppNavigation.kt), retain AddFuel and EditFuel. Add a typed ViewFuel route with vehicle and entry IDs. Pass IDs only. Derive the immutable mode from the destination when constructing the ViewModel.
-- [ ] Define `enum class FuelEntryMode { ADD, VIEW, EDIT }` alongside `FuelEntryUiState`. Replace the screen's `isEditMode` argument and the ViewModel's mutable mode flag with this single source of truth. Update constructors and test callers. Keep entry identity separate from mode.
+- [ ] Define `enum class FuelEntryMode { ADD, VIEW, EDIT }` alongside `FuelEntryUiState`. Replace the screen's `isEditMode` argument and the ViewModel's current `editingEntryId != null` mode check with this single source of truth. Update constructors and test callers. Keep entry identity separate from mode.
 - [ ] Extract the common saved-entry read and display mapping from `loadEntryForEdit`. Reuse existing repository, attachment metadata, gap lookup and unit conversion logic. Preserve original unrounded values for Edit. Keep defaults, restoration and validation specific to the appropriate writable mode.
 - [ ] Expose loading, ready and unavailable states for existing entries. If an entry is missing or belongs to another vehicle, offer Back and prevent Edit or Update. Never fall through to the new-entry save path.
 - [ ] Reject writes, picker launches, attachment removal and payment requests in View at the ViewModel boundary. Require Add for UPI before applying existing eligibility checks. A false Edit flag alone would also admit View.
 
 ### 2. Share the compact form and receipt viewer
 
-- [ ] In `FuelEntryScreen.kt`, group the shared fields by section and apply the layout above. Use existing `FGTopBar` actions for Edit. Keep calculation and validation logic in the ViewModel.
+- [ ] In `FuelEntryScreen.kt`, group the shared fields by section and apply the layout above. Use existing `FGTopBar` actions for Edit. Keep the ViewModel responsible for calling `FuelCalculator` and `FuelEntryValidator`.
 - [ ] In `ui/components/fields/RefuelDateField.kt` and the shared form, handle read-only values without active trailing buttons, focus-loss mutations, clickable switch rows or dropdowns. Reuse `FGOutlinedTextField` where suitable.
 - [ ] Make the removal callback optional in `AttachmentPicker.kt`, `AttachmentPicker.android.kt` and `AttachmentPicker.ios.kt`. Hide Remove when absent. In View, skip picker registration and thumbnail removal controls. Preserve Android pinch-to-zoom and panning. Keep the iOS declaration compatible with its existing capabilities.
 - [ ] Keep the existing scroll to the action row when expanding Additional inputs in Add and Edit. In View, scroll to the revealed content if needed. Never target a missing button row.

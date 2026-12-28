@@ -27,6 +27,7 @@ Fuel Garage's core offline-first v1.0 feature set (vehicle management, fuel logg
 
 - **iOS Migration & Release Readiness:** [docs/ios-migration/IOS_MIGRATION_PLAN.md](docs/ios-migration/IOS_MIGRATION_PLAN.md)
 - **Fuel Garage 2.0 (Post-iOS Roadmap):** [docs/FUEL_GARAGE_2.0_ROADMAP.md](docs/FUEL_GARAGE_2.0_ROADMAP.md)
+- [Repository cleanup and troubleshooting guide](docs/REPOSITORY_CLEANUP.md) for fuel entry, attachments, UPI, Settings and restore regressions.
 - **Product Roadmap:** [ROADMAP.md](ROADMAP.md)
 - **Backup & Restore Format:** [docs/backup-restore.md](docs/backup-restore.md)
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md)

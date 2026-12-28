@@ -19,6 +19,7 @@
 
 ### Changed
 
+- Split fuel-entry validation, photo drafts, saving and UPI handoff into separate helpers. Separated Settings dialogs and shared backup snapshot and restore conversion logic. See the [repository cleanup and troubleshooting guide](docs/REPOSITORY_CLEANUP.md) for the code map and regression tests.
 - Android Settings export now offers Backup ZIP (recommended) and CSV; CSV remains view/analyze only and legacy JSON export remains on iOS.
 - Restore validates the complete ZIP or legacy JSON before showing confirmation and replaces vehicles, fuel entries, gaps and settings in one Room transaction.
 - Archives whose manifest reports `imageStatus: "excluded"` highlight the missing-images warning and require a second **Restore Without Images?** confirmation; cancelling it returns to the first confirmation without writing.

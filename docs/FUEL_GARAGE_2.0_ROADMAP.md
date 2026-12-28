@@ -314,6 +314,12 @@ The Gradle XML reports show 177 passes, zero failures, zero errors and zero skip
 
 - [ ] Offer **Crop** before saving an image from the camera or gallery. Allow the user to save without cropping or cancel a crop and return to the uncropped preview. Apply an accepted crop only to the app's copy. Leave the source photo untouched and use the chosen image for storage, backup and future OCR.
 
+### 6.9 Repository cleanup — 28 December 2026
+
+After PR #32, the cleanup separated fuel-entry validation, attachment drafts, save preparation and UPI handoff. Settings now has dedicated dialogs. Export and rollback share a snapshot reader, and the recovery target and restore write share one unit conversion path. The database schema and backup formats are unchanged.
+
+The [cleanup and troubleshooting guide](REPOSITORY_CLEANUP.md) maps symptoms to source files and regression tests. Local Gradle reports recorded 261 passing tests, including 117 on the Android emulator.
+
 ## 7. Workstream 4 — OCR scanning
 
 ### 7.1 Agreed scope

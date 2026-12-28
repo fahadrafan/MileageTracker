@@ -197,7 +197,13 @@ class BackupRestoreFlowTest {
                 assertEquals(DistanceUnit.MILES, preview.defaultLegacyDistanceUnit)
                 assertEquals(FuelUnit.US_GALLONS, preview.defaultLegacyFuelUnit)
 
+                val manager = container.backupAndRestoreManager
+                val target = manager.materializeTargetSnapshot(
+                    manager.prepareRestore(legacyV2BackupJson), DistanceUnit.MILES, FuelUnit.IMPERIAL_GALLONS
+                )
                 viewModel.restorePreparedBackup(preview, DistanceUnit.MILES, FuelUnit.IMPERIAL_GALLONS)
+                assertEquals(target, manager.exportSnapshotData())
+                assertEquals(target, manager.exportInternalSnapshot().data)
 
                 val vehicle = container.vehicleRepository.getVehicleById(7L)!!
                 assertEquals(55.0, vehicle.lastAmountPaid, 0.0001)

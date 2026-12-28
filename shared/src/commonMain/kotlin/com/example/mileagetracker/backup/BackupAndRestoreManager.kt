@@ -8,16 +8,18 @@ import com.example.mileagetracker.data.dao.FuelEntryAttachmentDao
 import com.example.mileagetracker.data.dao.UpiHandoffDao
 import com.example.mileagetracker.data.database.FuelGarageDatabase
 import com.example.mileagetracker.data.entity.UpiHandoffOperation
+import com.example.mileagetracker.data.preferences.AppSettings
+import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.data.preferences.model.DistanceUnit
 import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.data.repository.toDomain
 import com.example.mileagetracker.data.repository.toEntity
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
-import com.example.mileagetracker.domain.model.FuelEntry
-import com.example.mileagetracker.domain.model.Vehicle
-import com.example.mileagetracker.data.preferences.UserPreferencesRepository
 import com.example.mileagetracker.domain.fuel.ChronologyValidator
 import com.example.mileagetracker.domain.fuel.ValidationType
+import com.example.mileagetracker.domain.model.FuelEntry
+import com.example.mileagetracker.domain.model.RefuellingGap
+import com.example.mileagetracker.domain.model.Vehicle
 import com.example.mileagetracker.domain.repository.FuelRepository
 import com.example.mileagetracker.domain.repository.RefuellingGapRepository
 import com.example.mileagetracker.domain.repository.VehicleRepository
@@ -59,58 +61,52 @@ class BackupAndRestoreManager(
 ) {
     suspend fun countExistingAttachments(): Int = attachmentDao?.countAll() ?: 0
 
-    /**
-     * Exports a complete snapshot of vehicles, fuel entries, gaps, attachments, and settings.
-     * Unlike [exportJson], this succeeds for an empty garage so restore rollback preserves settings.
-     */
-    suspend fun exportSnapshotData(): BackupData {
+    // The caller owns the read transaction so local UPI rows can be captured atomically.
+    private suspend fun readSnapshot(includeImages: Boolean, requireVehicles: Boolean): BackupData {
+        val vehicles = vehicleRepository.getAllVehiclesList()
+        if (requireVehicles && vehicles.isEmpty()) throw EmptyBackupDataError()
+        return BackupData(
+            version = BackupVersion.CURRENT,
+            vehicles = vehicles.map { it.toBackup() },
+            fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
+            settings = preferencesRepository.readInitializedSettings().toBackup(),
+            refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() },
+            attachments = if (includeImages) {
+                attachmentDao?.getAll().orEmpty().map { it.toDomain().toBackup() }
+            } else emptyList()
+        )
+    }
+
+    private suspend fun <T> withSnapshot(
+        includeImages: Boolean = true,
+        requireVehicles: Boolean = false,
+        transform: suspend (BackupData) -> T
+    ): T {
         preferencesRepository.initialize()
         return database.useReaderConnection { reader ->
-            reader.deferredTransaction {
-                BackupData(
-                    version = BackupVersion.CURRENT,
-                    vehicles = vehicleRepository.getAllVehiclesList().map { it.toBackup() },
-                    fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
-                    settings = preferencesRepository.readInitializedSettings().toBackup(),
-                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() },
-                    attachments = attachmentDao?.getAll().orEmpty().map { it.toDomain().toBackup() }
-                )
-            }
+            reader.deferredTransaction { transform(readSnapshot(includeImages, requireVehicles)) }
         }
     }
 
-    /**
-     * Applies a trusted internal snapshot inside one Room write transaction, including empty garages.
-     */
+    /** Rollback also needs the settings of an empty garage. */
+    suspend fun exportSnapshotData(): BackupData = withSnapshot { it }
+
     /**
      * Exports a local-only snapshot including pending UPI handoff rows so rollback does not
      * silently drop them when restoring vehicles and entries.
      */
-    suspend fun exportInternalSnapshot(): InternalRestoreSnapshot {
-        preferencesRepository.initialize()
-        return database.useReaderConnection { reader ->
-            reader.deferredTransaction {
-                val data = BackupData(
-                    version = BackupVersion.CURRENT,
-                    vehicles = vehicleRepository.getAllVehiclesList().map { it.toBackup() },
-                    fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
-                    settings = preferencesRepository.readInitializedSettings().toBackup(),
-                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() },
-                    attachments = attachmentDao?.getAll().orEmpty().map { it.toDomain().toBackup() }
-                )
-                val upiOps = upiHandoffDao?.getAll().orEmpty().map {
-                    UpiHandoffOperationSnapshot(
-                        operationId = it.operationId,
-                        vehicleId = it.vehicleId,
-                        fuelEntryId = it.fuelEntryId,
-                        status = it.status,
-                        createdAtMillis = it.createdAtMillis,
-                        errorMessage = it.errorMessage
-                    )
-                }
-                InternalRestoreSnapshot(data = data, upiOperations = upiOps)
-            }
+    suspend fun exportInternalSnapshot(): InternalRestoreSnapshot = withSnapshot { data ->
+        val upiOps = upiHandoffDao?.getAll().orEmpty().map {
+            UpiHandoffOperationSnapshot(
+                operationId = it.operationId,
+                vehicleId = it.vehicleId,
+                fuelEntryId = it.fuelEntryId,
+                status = it.status,
+                createdAtMillis = it.createdAtMillis,
+                errorMessage = it.errorMessage
+            )
         }
+        InternalRestoreSnapshot(data = data, upiOperations = upiOps)
     }
 
     /**
@@ -165,6 +161,29 @@ class BackupAndRestoreManager(
         legacySourceDistance: DistanceUnit? = null,
         legacySourceFuel: FuelUnit? = null
     ): BackupData {
+        val (settings, vehicles, entries, gaps) = normalizeRestore(prepared, legacySourceDistance, legacySourceFuel)
+        return BackupData(
+            version = BackupVersion.CURRENT,
+            vehicles = vehicles.map { it.toBackup() },
+            fuelEntries = entries.map { it.toBackup() },
+            settings = settings.toBackup(),
+            refuellingGaps = gaps.map { it.toBackup() },
+            attachments = prepared.data.attachments
+        )
+    }
+
+    private data class RestoreRows(
+        val settings: AppSettings,
+        val vehicles: List<Vehicle>,
+        val entries: List<FuelEntry>,
+        val gaps: List<RefuellingGap>
+    )
+
+    private fun normalizeRestore(
+        prepared: PreparedBackupRestore,
+        legacySourceDistance: DistanceUnit?,
+        legacySourceFuel: FuelUnit?
+    ): RestoreRows {
         val backup = prepared.data
         val isLegacy = backup.version < BackupVersion.CURRENT
         val sourceDistance = if (isLegacy) legacySourceDistance else null
@@ -213,38 +232,11 @@ class BackupAndRestoreManager(
                 entity
             }
         }
-        return BackupData(
-            version = BackupVersion.CURRENT,
-            vehicles = vehicles.map { it.toBackup() },
-            fuelEntries = entries.map { it.toBackup() },
-            settings = settings.toBackup(),
-            refuellingGaps = gaps.map { it.toBackup() },
-            attachments = backup.attachments
-        )
+        return RestoreRows(settings, vehicles, entries, gaps)
     }
 
     suspend fun exportJson(includeImages: Boolean = true): String {
-        preferencesRepository.initialize()
-        val data = database.useReaderConnection { reader ->
-            reader.deferredTransaction {
-                val vehicles = vehicleRepository.getAllVehiclesList()
-                if (vehicles.isEmpty()) throw EmptyBackupDataError()
-
-                val attachments = if (includeImages) {
-                    attachmentDao?.getAll().orEmpty().map { it.toDomain().toBackup() }
-                } else {
-                    emptyList()
-                }
-                BackupData(
-                    version = BackupVersion.CURRENT,
-                    vehicles = vehicles.map { it.toBackup() },
-                    fuelEntries = fuelRepository.getAllEntriesList().map { it.toBackup() },
-                    settings = preferencesRepository.readInitializedSettings().toBackup(),
-                    refuellingGaps = refuellingGapRepository?.getAll().orEmpty().map { it.toBackup() },
-                    attachments = attachments
-                )
-            }
-        }
+        val data = withSnapshot(includeImages, requireVehicles = true) { it }
         // An export must satisfy the same data constraints as a restore.
         try {
             validateBackupPayload(data)
@@ -346,8 +338,6 @@ class BackupAndRestoreManager(
         legacySourceDistance: DistanceUnit? = null,
         legacySourceFuel: FuelUnit? = null
     ) {
-        val backup = prepared.data
-        val isLegacy = backup.version < BackupVersion.CURRENT
         if (prepared.requiresLegacyUnitConfirmation) {
             require(
                 legacySourceDistance != null &&
@@ -357,54 +347,8 @@ class BackupAndRestoreManager(
                 "Legacy backups with measurements require explicit non-ambiguous source units."
             }
         }
-        val sourceDistance = if (isLegacy) legacySourceDistance else null
-        val sourceFuel = if (isLegacy && legacySourceFuel != FuelUnit.GALLONS) legacySourceFuel else null
-
-        val rawSettings = backup.settings.toAppSettings()
-        val settings = if (isLegacy && rawSettings.fuelUnit == FuelUnit.GALLONS) {
-            rawSettings.copy(fuelUnit = sourceFuel ?: FuelUnit.US_GALLONS)
-        } else {
-            rawSettings
-        }
-        val vehicles = backup.vehicles.map { vehicle ->
-            val entity = vehicle.toEntity(settings.currency)
-            if (sourceFuel != null && entity.lastFuelPrice > 0.0) {
-                entity.copy(lastFuelPrice = UnitConverter.priceToInternal(entity.lastFuelPrice, sourceFuel))
-            } else {
-                entity
-            }
-        }
-        val entries = backup.fuelEntries.map { entry ->
-            val entity = entry.toEntity()
-            if (sourceDistance != null || sourceFuel != null) {
-                entity.copy(
-                    odometerKm = sourceDistance?.let { UnitConverter.odometerToInternal(entity.odometerKm, it) }
-                        ?: entity.odometerKm,
-                    fuelPrice = sourceFuel?.let { UnitConverter.priceToInternal(entity.fuelPrice, it) }
-                        ?: entity.fuelPrice,
-                    fuelQuantity = sourceFuel?.let { UnitConverter.quantityToInternal(entity.fuelQuantity, it) }
-                        ?: entity.fuelQuantity
-                )
-            } else {
-                entity
-            }
-        }
-        val gaps = backup.refuellingGaps.map { gap ->
-            val entity = gap.toEntity()
-            if (sourceDistance != null) {
-                entity.copy(
-                    startOdometerKm = entity.startOdometerKm?.let {
-                        UnitConverter.odometerToInternal(it, sourceDistance)
-                    },
-                    endOdometerKm = entity.endOdometerKm?.let {
-                        UnitConverter.odometerToInternal(it, sourceDistance)
-                    }
-                )
-            } else {
-                entity
-            }
-        }
-        val attachments = backup.attachments.map { it.toDomain().toEntity() }
+        val (settings, vehicles, entries, gaps) = normalizeRestore(prepared, legacySourceDistance, legacySourceFuel)
+        val attachments = prepared.data.attachments.map { it.toDomain().toEntity() }
         try {
             database.useWriterConnection<Unit> { writer ->
                 writer.immediateTransaction {
