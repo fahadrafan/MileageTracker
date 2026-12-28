@@ -52,10 +52,9 @@ interface PaymentAppLauncher {
 object UpiPaymentEligibility {
     fun isEligible(
         currency: Currency?,
-        isEditMode: Boolean,
         hasLauncher: Boolean,
         featureEnabled: Boolean = true
-    ): Boolean = !isEditMode && featureEnabled && currency == Currency.INR && hasLauncher
+    ): Boolean = featureEnabled && currency == Currency.INR && hasLauncher
 }
 
 fun generateUpiOperationId(): String {

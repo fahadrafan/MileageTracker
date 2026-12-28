@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.dialogs
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -155,7 +156,7 @@ fun GapPlacementDialog(
                 })
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+        dismissButton = { FGCancelButton(onClick = onCancel) }
     )
 }
 

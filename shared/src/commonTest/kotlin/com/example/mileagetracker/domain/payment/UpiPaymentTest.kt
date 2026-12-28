@@ -12,13 +12,12 @@ import kotlin.test.assertTrue
 
 class UpiPaymentTest {
     @Test
-    fun eligibilityRequiresAddModeEnabledInrAndLauncher() {
-        assertTrue(UpiPaymentEligibility.isEligible(Currency.INR, isEditMode = false, hasLauncher = true, featureEnabled = true))
-        assertFalse(UpiPaymentEligibility.isEligible(Currency.INR, isEditMode = false, hasLauncher = true, featureEnabled = false))
-        assertFalse(UpiPaymentEligibility.isEligible(Currency.USD, isEditMode = false, hasLauncher = true, featureEnabled = true))
-        assertFalse(UpiPaymentEligibility.isEligible(null, isEditMode = false, hasLauncher = true, featureEnabled = true))
-        assertFalse(UpiPaymentEligibility.isEligible(Currency.INR, isEditMode = true, hasLauncher = true, featureEnabled = true))
-        assertFalse(UpiPaymentEligibility.isEligible(Currency.INR, isEditMode = false, hasLauncher = false, featureEnabled = true))
+    fun eligibilityRequiresEnabledInrAndLauncher() {
+        assertTrue(UpiPaymentEligibility.isEligible(Currency.INR, hasLauncher = true, featureEnabled = true))
+        assertFalse(UpiPaymentEligibility.isEligible(Currency.INR, hasLauncher = true, featureEnabled = false))
+        assertFalse(UpiPaymentEligibility.isEligible(Currency.USD, hasLauncher = true, featureEnabled = true))
+        assertFalse(UpiPaymentEligibility.isEligible(null, hasLauncher = true, featureEnabled = true))
+        assertFalse(UpiPaymentEligibility.isEligible(Currency.INR, hasLauncher = false, featureEnabled = true))
     }
 
     @Test

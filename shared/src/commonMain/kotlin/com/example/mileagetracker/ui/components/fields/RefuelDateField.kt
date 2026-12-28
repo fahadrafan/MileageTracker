@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.components.fields
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +42,8 @@ internal fun RefuelDateField(
     onFocusLost: () -> Unit,
     onPicked: (Long) -> Unit,
     firstDay: Long? = null,
-    lastDay: Long? = null
+    lastDay: Long? = null,
+    compact: Boolean = false
 ) {
     var open by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -55,7 +57,7 @@ internal fun RefuelDateField(
         onValueChange = onValueChange,
         acceptsInput = ::acceptsDateDraft,
         label = { Text(label) },
-        placeholder = { if (focused) Text("DDMMYY or DD/MM/YYYY") },
+        placeholder = { if (focused) Text(if (compact) "DD/MM/YYYY" else "DDMMYY or DD/MM/YYYY") },
         isError = error != null,
         errorMessage = error,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -106,7 +108,7 @@ internal fun RefuelDateField(
             ) { Text("OK") }
         },
         dismissButton = {
-            TextButton(onClick = { open = false }) { Text("Cancel") }
+            FGCancelButton(onClick = { open = false })
         }
     ) {
         DatePicker(state = state)

@@ -42,11 +42,12 @@ expect fun AttachmentThumbnail(
     modifier: Modifier = Modifier
 )
 
+data class AttachmentPreview(val filePath: String, val subtitle: String)
+
 @Composable
 expect fun AttachmentPreviewDialog(
-    filePath: String,
-    title: String,
-    subtitle: String?,
+    images: List<AttachmentPreview>,
+    initialIndex: Int,
     onDismiss: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: ((Int) -> Unit)?
 )

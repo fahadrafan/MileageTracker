@@ -1,9 +1,11 @@
 package com.example.mileagetracker.ui.fuel
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import com.example.mileagetracker.domain.fuel.FuelInput
 import com.example.mileagetracker.data.preferences.AppSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -18,6 +20,9 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -36,7 +41,6 @@ import com.example.mileagetracker.data.preferences.model.FuelUnit
 import com.example.mileagetracker.domain.attachment.AttachmentPolicy
 import com.example.mileagetracker.domain.model.RefuellingGapReason
 import com.example.mileagetracker.domain.payment.PaymentAppLauncher
-import com.example.mileagetracker.domain.payment.UpiPaymentEligibility
 import com.example.mileagetracker.ui.components.fields.RefuelDateField
 import com.example.mileagetracker.ui.components.fields.FGDropdownField
 import com.example.mileagetracker.ui.components.fields.FGOutlinedTextField
@@ -51,6 +55,7 @@ import com.example.mileagetracker.ui.components.buttons.FGSecondaryButton
 import com.example.mileagetracker.ui.components.fields.FGSwitch
 import com.example.mileagetracker.ui.theme.tokens.FGSpacing
 import com.example.mileagetracker.ui.theme.FGSuccess
+import com.example.mileagetracker.utils.formatCurrency
 import com.example.mileagetracker.utils.formatDecimal
 import com.example.mileagetracker.utils.fuelUnitLabel
 
@@ -60,10 +65,14 @@ fun FuelEntryScreen(
     viewModel: FuelEntryViewModel,
     settings: AppSettings,
     vehicleId: Long,
-    isEditMode: Boolean = false,
+    onEdit: () -> Unit = {},
+    onSaved: (() -> Unit)? = null,
     paymentAppLauncher: PaymentAppLauncher? = null,
     onBack: () -> Unit
 ) {
+    val mode = viewModel.mode
+    val viewing = mode == FuelEntryMode.VIEW
+    val isEditMode = mode == FuelEntryMode.EDIT
     val distanceUnit = viewModel.distanceUnit
     val fuelUnit = viewModel.fuelUnit
     val mileageUnit = settings.mileageUnit
@@ -75,20 +84,36 @@ fun FuelEntryScreen(
     BackHandler(enabled = uiState.pickerPending, onBack = leaveEntry)
     val currency = uiState.currency
     val currencySymbol = currency?.symbol ?: "Currency"
-    val showUpiAction = UpiPaymentEligibility.isEligible(
+    val showUpiAction = mode.canOfferUpi(
         currency = currency,
-        isEditMode = isEditMode,
         hasLauncher = paymentAppLauncher != null,
         featureEnabled = settings.upiAppLaunchEnabled
     )
 
     // The Activity Result registry can deliver a pending result immediately on registration.
-    if (uiState.restoringPickerDraft) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    if (uiState.loadState == FuelEntryLoadState.UNAVAILABLE) {
+        Box(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(FGSpacing.LG),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("This fuel entry is unavailable.")
+                TextButton(onClick = leaveEntry) { Text("Back") }
+            }
+        }
+        return
+    }
+    if (uiState.restoringPickerDraft || uiState.loadState == FuelEntryLoadState.LOADING) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
         return
     }
     val attachmentStore = viewModel.attachmentStore
-    val attachmentPicker = rememberAttachmentPicker(
+    val attachmentPicker = if (viewing) null else rememberAttachmentPicker(
         attachmentStore = attachmentStore,
         onAttachmentStaged = viewModel::onAttachmentStaged,
         onError = viewModel::onAttachmentError,
@@ -100,27 +125,26 @@ fun FuelEntryScreen(
         onPickerFinished = viewModel::finishPicker,
         onRegisterCameraFileCleaner = { viewModel.onDiscardCameraFile = it }
     )
-    var previewingAttachment by remember { mutableStateOf<AttachmentItemUi?>(null) }
-
-    previewingAttachment?.let { item ->
-        val path = if (item.isStaged) {
-            attachmentStore?.stagedPath(item.fileName)
-        } else {
-            attachmentStore?.storedPath(item.fileName)
+    var previewId by remember { mutableStateOf<String?>(null) }
+    val attachments = uiState.attachments
+    val startIndex = attachments.indexOfFirst { it.id == previewId }
+    if (startIndex >= 0 && attachmentStore != null) {
+        val previews = remember(attachments, attachmentStore) {
+            attachments.map { item ->
+                val path = if (item.isStaged) attachmentStore.stagedPath(item.fileName)
+                    else attachmentStore.storedPath(item.fileName)
+                AttachmentPreview(path, formatAttachmentSizeSubtitle(item))
+            }
         }
-        if (path != null) {
-            val sizeText = formatAttachmentSizeSubtitle(item)
-            AttachmentPreviewDialog(
-                filePath = path,
-                title = "Attachment",
-                subtitle = sizeText,
-                onDismiss = { previewingAttachment = null },
-                onRemove = {
-                    viewModel.removeAttachment(item)
-                    previewingAttachment = null
-                }
-            )
-        }
+        AttachmentPreviewDialog(
+            images = previews,
+            initialIndex = startIndex,
+            onDismiss = { previewId = null },
+            onRemove = if (viewing) null else ({ index ->
+                attachments.getOrNull(index)?.let(viewModel::removeAttachment)
+                previewId = null
+            })
+        )
     }
 
     LaunchedEffect(settings.upiAppLaunchEnabled) {
@@ -129,7 +153,7 @@ fun FuelEntryScreen(
 
     LaunchedEffect(uiState.saveSuccessful) {
         if (uiState.saveSuccessful) {
-            onBack()
+            (onSaved ?: onBack)()
         }
     }
 
@@ -163,12 +187,10 @@ fun FuelEntryScreen(
             },
 
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.dismissSoftWarningDialog()
-                    }
-                ) {
-                    Text(if (removal) "Cancel" else "Edit Entry")
+                if (removal) {
+                    FGCancelButton(onClick = viewModel::dismissSoftWarningDialog)
+                } else {
+                    TextButton(onClick = viewModel::dismissSoftWarningDialog) { Text("Edit Entry") }
                 }
             }
         )
@@ -245,9 +267,7 @@ fun FuelEntryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissUpiConfirmation) {
-                    Text("Cancel")
-                }
+                FGCancelButton(onClick = viewModel::dismissUpiConfirmation)
             }
         )
     }
@@ -292,8 +312,16 @@ fun FuelEntryScreen(
     Scaffold(
         topBar = {
             FGTopBar(
-                title = if (!isEditMode) "Add Fuel" else "Edit Fuel Entry",
-                onBackClick = leaveEntry
+                title = when (mode) {
+                    FuelEntryMode.ADD -> "Add Fuel"
+                    FuelEntryMode.VIEW -> "Fuel Entry Details"
+                    FuelEntryMode.EDIT -> "Edit Fuel Entry"
+                },
+                showBack = viewing,
+                onBackClick = leaveEntry,
+                actions = {
+                    if (viewing) TextButton(onClick = onEdit) { Text("Edit") }
+                }
             )
         }
     ) { padding ->
@@ -302,220 +330,104 @@ fun FuelEntryScreen(
             contentPadding = padding
         ) {
 
-            FGSectionHeader(
-                title = "Refuel Details"
-            )
-            RefuelDateField(
-                label = "Refill Date",
-                value = uiState.refillDateText,
-                error = uiState.dateError,
-                onValueChange = viewModel::updateDateText,
-                onFocusLost = viewModel::onDateFocusLost,
-                onPicked = viewModel::setDateMillis
-            )
-
-            var isOdometerFocused by remember { mutableStateOf(false) }
-
-            FGOutlinedTextField(
-                value = uiState.odometer,
-                acceptsInput = FuelInput::odometer,
-                onValueChange = { viewModel.updateOdometer(it) },
-                isError = uiState.odometerError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                label = {
-                    Text(
-                        "Odometer Reading (${
-                            if (distanceUnit == DistanceUnit.MILES) "mi"
-                            else "km"
-                        })"
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged {
-                        isOdometerFocused = it.isFocused
-                        if (!it.isFocused) {
-                            viewModel.onOdometerFocusLost()
+            val distance = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
+            if (viewing) {
+                SavedFuelSummary(uiState, distance, fuelUnitLabel(fuelUnit))
+            } else {
+                FGSectionHeader(
+                    title = "Refuel Details"
+                )
+                val odometerLabel = "Odometer ($distance)"
+                val amountLabel = "Amount Paid ($currencySymbol)"
+                val priceLabel = "Fuel Price ($currencySymbol/${fuelUnitLabel(fuelUnit)})"
+                val quantityLabel = "Fuel Quantity (" + when (fuelUnit) {
+                    FuelUnit.LITRES -> "Litres"
+                    FuelUnit.GALLONS, FuelUnit.US_GALLONS -> "US Gallons"
+                    FuelUnit.IMPERIAL_GALLONS -> "Imperial Gallons"
+                } + ")"
+                Column(Modifier.fillMaxWidth()) {
+                    var odometerFocused by remember { mutableStateOf(false) }
+                    FieldPair(
+                        "Refill Date", uiState.refillDateText, odometerLabel, uiState.odometer,
+                        calendar = true,
+                        first = {
+                            RefuelDateField(
+                                label = "Refill Date",
+                                compact = true,
+                                value = uiState.refillDateText,
+                                error = uiState.dateError,
+                                onValueChange = viewModel::updateDateText,
+                                onFocusLost = viewModel::onDateFocusLost,
+                                onPicked = viewModel::setDateMillis
+                            )
+                        }
+                    ) {
+                        FuelValue(
+                            odometerLabel, uiState.odometer, uiState.odometerError, uiState.odometerWarning,
+                            FuelInput::odometer, viewModel::updateOdometer,
+                            Modifier.onFocusChanged {
+                                if (odometerFocused && !it.isFocused) viewModel.onOdometerFocusLost()
+                                odometerFocused = it.isFocused
+                            }
+                        )
+                    }
+                    if (uiState.lastOdometer.isNotBlank()) {
+                        val current = uiState.odometer.toDoubleOrNull()
+                        val last = uiState.lastOdometer.toDoubleOrNull()
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = FGSpacing.SM, bottom = FGSpacing.XS),
+                            verticalArrangement = Arrangement.spacedBy(FGSpacing.XS)
+                        ) {
+                            if (!odometerFocused && uiState.odometerError == null && uiState.odometerWarning == null &&
+                                current != null && last != null && current > last
+                            ) {
+                                Text(
+                                    "+${formatDecimal(current - last, 1)} $distance driven since last refuel",
+                                    color = FGSuccess, style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text(
+                                "Last Reading: ${uiState.lastOdometer} $distance",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-
-            )
-            uiState.odometerError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                }
+                FGSectionHeader(
+                    title = "Fuel Details",
+                    subtitle = "Enter any two values to calculate the third."
                 )
-            }
-
-            if (uiState.odometerError == null && uiState.odometerWarning != null) {
-                Text(
-                    text = uiState.odometerWarning!!,
-                    color = Color(0xFFD97706),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            val currentOdometer = uiState.odometer.toDoubleOrNull()
-            val lastOdometer = uiState.lastOdometer.toDoubleOrNull()
-
-            if (uiState.odometerError == null &&
-                uiState.odometerWarning == null &&
-                !isOdometerFocused &&
-                currentOdometer != null &&
-                lastOdometer != null &&
-                currentOdometer > lastOdometer
-            ) {
-                val diff = formatDecimal(currentOdometer - lastOdometer, 1)
-                val unitStr = if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-                Text(
-                    text = "+$diff $unitStr drove since last refuel",
-                    color = FGSuccess,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            if (uiState.lastOdometer.isNotBlank()) {
-                Text(
-                    text =
-                        "Last Reading: ${uiState.lastOdometer} ${
-                            if (distanceUnit == DistanceUnit.MILES) "mi" else "km"
-                        }",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            FGSectionHeader(
-                title = "Fuel Details",
-                subtitle = "Enter any two values to calculate the third."
-            )
-
-            FGOutlinedTextField(
-                value = uiState.amountPaid,
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType =
-                            KeyboardType.Decimal
-                    ),
-                acceptsInput = FuelInput::amount,
-                onValueChange = { viewModel.updateAmountPaid(it) },
-                isError = uiState.amountPaidError != null,
-                label = { Text("Amount Paid ($currencySymbol)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            uiState.amountPaidError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (uiState.amountPaidError == null && uiState.amountPaidWarning != null) {
-                Text(
-                    text = uiState.amountPaidWarning!!,
-                    color = Color(0xFFD97706),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            FGOutlinedTextField(
-                value = uiState.fuelPrice,
-                acceptsInput = FuelInput::price,
-                onValueChange = { viewModel.updateFuelPrice(it) },
-                isError = uiState.fuelPriceError != null,
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType =
-                            KeyboardType.Decimal
-                    ),
-                label = {
-                    Text(
-                        "Fuel Price ($currencySymbol/${
-                            fuelUnitLabel(fuelUnit)
-                        })"
+                FieldPair(amountLabel, uiState.amountPaid, priceLabel, uiState.fuelPrice, first = {
+                    FuelValue(
+                        amountLabel, uiState.amountPaid, uiState.amountPaidError,
+                        uiState.amountPaidWarning, FuelInput::amount, viewModel::updateAmountPaid
                     )
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            uiState.fuelPriceError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (uiState.fuelPriceError == null && uiState.fuelPriceWarning != null) {
-                Text(
-                    text = uiState.fuelPriceWarning!!,
-                    color = Color(0xFFD97706),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            FGOutlinedTextField(
-                value = uiState.fuelQuantity,
-                acceptsInput = FuelInput::quantity,
-                onValueChange = { viewModel.updateLitres(it) },
-                isError = uiState.fuelQuantityError != null,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal
-                ),
-                label = {
-                    Text(
-                        "Fuel Quantity (${
-                            when (fuelUnit) {
-                                FuelUnit.LITRES -> "Litres"
-                                FuelUnit.GALLONS, FuelUnit.US_GALLONS -> "Gallons"
-                                FuelUnit.IMPERIAL_GALLONS -> "Imperial Gallons"
-                            }
-                        })"
+                }) {
+                    FuelValue(
+                        priceLabel, uiState.fuelPrice, uiState.fuelPriceError,
+                        uiState.fuelPriceWarning, FuelInput::price, viewModel::updateFuelPrice
                     )
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            uiState.fuelQuantityError?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                }
+                FuelValue(
+                    quantityLabel, uiState.fuelQuantity, uiState.fuelQuantityError,
+                    uiState.fuelQuantityWarning, FuelInput::quantity, viewModel::updateLitres
                 )
-            }
-            if (uiState.fuelQuantityError == null && uiState.fuelQuantityWarning != null) {
-                Text(
-                    text = uiState.fuelQuantityWarning!!,
-                    color = Color(0xFFD97706),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            Row(
-                modifier = Modifier.clickable {
-                    viewModel.updateFullTank(!uiState.fullTank)
-                },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                FGSwitch(
-                    checked = uiState.fullTank,
-                    onCheckedChange = {
-                        viewModel.updateFullTank(it)
-                    }
-                )
-
-                Spacer(modifier = Modifier.width(FGSpacing.MD))
-
-                Text(
-                    text = "Full Tank",
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                Row(
+                    modifier = Modifier.clickable { viewModel.updateFullTank(!uiState.fullTank) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FGSwitch(checked = uiState.fullTank, onCheckedChange = viewModel::updateFullTank)
+                    Spacer(Modifier.width(FGSpacing.MD))
+                    Text("Full Tank", style = MaterialTheme.typography.bodyLarge)
+                }
             }
 
             var reasonExpanded by remember { mutableStateOf(false) }
             val actionsRequester = remember { BringIntoViewRequester() }
+            if (viewing && !uiState.hasRefuellingGap && uiState.attachments.isEmpty()) return@FGScreen
             AdditionalInputsSection(
+                modifier = if (viewing) Modifier.bringIntoViewRequester(actionsRequester) else Modifier,
                 expanded = uiState.isAdditionalInputsExpanded,
                 onToggle = viewModel::toggleAdditionalInputs,
                 onExpanded = { actionsRequester.bringIntoView() },
@@ -524,26 +436,35 @@ fun FuelEntryScreen(
                     uiState.gapNotes.isNotBlank() ||
                     uiState.attachments.isNotEmpty()
             ) {
-                if (attachmentPicker.isSupported || uiState.attachments.isNotEmpty()) {
+                if (attachmentPicker?.isSupported == true || uiState.attachments.isNotEmpty()) {
                     ReceiptAttachmentsSection(
                         attachments = uiState.attachments,
                         pendingCount = uiState.pendingAttachmentCount,
                         errorMessage = uiState.attachmentError,
                         attachmentStore = attachmentStore,
-                        canAddMore = attachmentPicker.isSupported && !uiState.isSaving &&
+                        canAddMore = attachmentPicker?.isSupported == true && !uiState.isSaving &&
                             !uiState.isProcessingAttachments &&
                             uiState.attachments.size < AttachmentPolicy.MAX_PER_ENTRY,
-                        onCameraClick = attachmentPicker::launchCamera,
+                        onCameraClick = { attachmentPicker?.launchCamera() },
                         onGalleryClick = {
                             val remaining = AttachmentPolicy.MAX_PER_ENTRY - uiState.attachments.size
-                            attachmentPicker.launchGallery(remaining)
+                            attachmentPicker?.launchGallery(remaining)
                         },
-                        onPreviewClick = { previewingAttachment = it },
-                        onRemoveClick = viewModel::removeAttachment
+                        onPreviewClick = { previewId = it.id },
+                        onRemoveClick = if (viewing) null else viewModel::removeAttachment
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
+                    if (!viewing || uiState.hasRefuellingGap) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = FGSpacing.XS))
+                    }
                 }
 
+                if (viewing) {
+                    if (uiState.hasRefuellingGap) {
+                        SavedValue("Refuelling Gap", uiState.gapReason?.label() ?: "Yes", narrative = true)
+                        if (uiState.gapNotes.isNotBlank()) SavedValue("Notes", uiState.gapNotes, narrative = true)
+                    }
+                    return@AdditionalInputsSection
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -611,6 +532,7 @@ fun FuelEntryScreen(
                 }
             }
 
+            if (viewing) return@FGScreen
             val actionsEnabled = !uiState.isSaving && !uiState.isProcessingAttachments
             val actionsModifier = Modifier.fillMaxWidth().bringIntoViewRequester(actionsRequester)
             if (showUpiAction) {
@@ -648,13 +570,11 @@ fun FuelEntryScreen(
                         )
                     }
 
-                    TextButton(
+                    FGCancelButton(
                         onClick = leaveEntry,
                         enabled = !uiState.isSaving,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Cancel")
-                    }
+                    )
                 }
             } else {
                 Row(
@@ -663,6 +583,7 @@ fun FuelEntryScreen(
                 ) {
                     FGSecondaryButton(
                         text = if (isEditMode) "Discard" else "Cancel",
+                        contentColor = MaterialTheme.colorScheme.error,
                         enabled = !uiState.isSaving,
                         onClick = leaveEntry,
                         modifier = Modifier.weight(1f)
@@ -699,7 +620,7 @@ private fun ReceiptAttachmentsSection(
     onCameraClick: () -> Unit,
     onGalleryClick: () -> Unit,
     onPreviewClick: (AttachmentItemUi) -> Unit,
-    onRemoveClick: (AttachmentItemUi) -> Unit
+    onRemoveClick: ((AttachmentItemUi) -> Unit)?
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -707,17 +628,18 @@ private fun ReceiptAttachmentsSection(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Attachments (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
+                text = if (onRemoveClick == null) "Attachments (${attachments.size})"
+                    else "Attachments (${attachments.size}/${AttachmentPolicy.MAX_PER_ENTRY})",
                 style = MaterialTheme.typography.bodyLarge
             )
-            Text(
+            if (onRemoveClick != null) Text(
                 text = "Add up to ${AttachmentPolicy.MAX_PER_ENTRY} images (receipts, odometer, etc.).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        Row(
+        if (onRemoveClick != null) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(FGSpacing.SM)
         ) {
@@ -775,7 +697,7 @@ private fun ReceiptAttachmentsSection(
                                     .clickable { onPreviewClick(item) }
                             )
                         }
-                        Box(
+                        if (onRemoveClick != null) Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(3.dp)
@@ -847,4 +769,148 @@ private fun formatBytes(bytes: Long): String {
     if (kb < 1024.0) return "${formatDecimal(kb, 0)} KB"
     val mb = kb / 1024.0
     return "${formatDecimal(mb, 2)} MiB"
+}
+
+// These strings are already in the selected units. Only change the decimal separator for display.
+internal fun formatSavedReading(input: String, unit: String): String {
+    val value = input.toDoubleOrNull()?.let { formatDecimal(it, 2) } ?: input
+    return "$value $unit"
+}
+
+@Composable
+private fun SavedFuelSummary(state: FuelEntryUiState, distance: String, volume: String) {
+    val amount = state.amountPaid.toDoubleOrNull()?.let { formatCurrency(it, state.currency) } ?: state.amountPaid
+    val price = state.fuelPrice.toDoubleOrNull()?.let { formatCurrency(it, state.currency) } ?: state.fuelPrice
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(FGSpacing.LG),
+            verticalArrangement = Arrangement.spacedBy(FGSpacing.LG)
+        ) {
+            Text("Refuel Details", style = MaterialTheme.typography.titleMedium)
+            SavedPair("Refill Date", state.refillDateText, "Odometer", formatSavedReading(state.odometer, distance))
+            HorizontalDivider()
+            Text("Fuel Details", style = MaterialTheme.typography.titleMedium)
+            SavedPair("Amount Paid", amount, "Fuel Price", "$price/$volume")
+            SavedPair("Fuel Quantity", formatSavedReading(state.fuelQuantity, volume), "Full Tank", if (state.fullTank) "Yes" else "No")
+        }
+    }
+}
+
+@Composable
+private fun SavedPair(firstLabel: String, first: String, secondLabel: String, second: String) {
+    val measure = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val valueStyle = MaterialTheme.typography.titleLarge
+    val widest = maxOf(
+        measure.measure(firstLabel, labelStyle).size.width,
+        measure.measure(secondLabel, labelStyle).size.width,
+        measure.measure(first, valueStyle).size.width,
+        measure.measure(second, valueStyle).size.width
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (widest * 2 + with(androidx.compose.ui.platform.LocalDensity.current) { FGSpacing.MD.roundToPx() } <= constraints.maxWidth) {
+            Row(horizontalArrangement = Arrangement.spacedBy(FGSpacing.MD)) {
+                SavedValue(firstLabel, first, Modifier.weight(1f))
+                SavedValue(secondLabel, second, Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(FGSpacing.MD)) {
+                SavedValue(firstLabel, first)
+                SavedValue(secondLabel, second)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedValue(label: String, value: String, modifier: Modifier = Modifier, narrative: Boolean = false) {
+    Column(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(FGSpacing.XS)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = if (narrative) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun FuelValue(
+    label: String,
+    value: String,
+    error: String?,
+    warning: String?,
+    accepts: (String) -> Boolean,
+    update: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(Modifier.fillMaxWidth()) {
+        FGOutlinedTextField(
+            value = value,
+            acceptsInput = accepts,
+            onValueChange = update,
+            isError = error != null,
+            errorMessage = error,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            label = { Text(label) },
+            modifier = modifier.fillMaxWidth()
+        )
+        if (error == null && warning != null) {
+            Text(warning, color = Color(0xFFD97706), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// Keep both editors composed when width, font scale or the entered text changes.
+@Composable
+private fun FieldPair(
+    firstLabel: String, firstValue: String,
+    secondLabel: String, secondValue: String,
+    calendar: Boolean = false,
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit
+) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodyLarge
+    fun width(text: String) = measurer.measure(text, style, softWrap = false).size.width
+    val floatingStyle = MaterialTheme.typography.bodySmall
+    fun labelWidth(label: String, value: String) =
+        if (value.isEmpty()) width(label) else measurer.measure(label, floatingStyle, softWrap = false).size.width
+    val firstWidth = maxOf(labelWidth(firstLabel, firstValue), width(firstValue))
+    val secondWidth = maxOf(labelWidth(secondLabel, secondValue), width(secondValue))
+    val numericDateWidth = if (calendar) width("00/00/0000") else 0
+    val slashDraftWidth = if (calendar) width("00/00") else 0
+    Layout(content = {
+        Column { first() }
+        Column { second() }
+    }) { children, constraints ->
+        val gap = FGSpacing.SM.roundToPx()
+        val available = constraints.maxWidth - gap
+        val padding = 32.dp.roundToPx()
+        // The slash button only appears for short drafts, never alongside a full date.
+        val firstMin = padding + if (calendar) {
+            maxOf(maxOf(firstWidth, numericDateWidth) + 40.dp.roundToPx(),
+                slashDraftWidth + 88.dp.roundToPx())
+        } else firstWidth
+        val secondMin = padding + secondWidth
+        val split = fieldPairSplit(available, firstMin, secondMin, calendar)
+        val stacked = split == null
+        val left = children[0].measure(Constraints.fixedWidth(split ?: constraints.maxWidth))
+        val right = children[1].measure(Constraints.fixedWidth(
+            if (split == null) constraints.maxWidth else available - split
+        ))
+        val height = if (stacked) left.height + gap + right.height else maxOf(left.height, right.height)
+        layout(constraints.maxWidth, height) {
+            left.placeRelative(0, 0)
+            if (stacked) right.placeRelative(0, left.height + gap)
+            else right.placeRelative(left.width + gap, 0)
+        }
+    }
+}
+
+// Only the date/odometer pair can trade space. Keep amount and price equally wide.
+internal fun fieldPairSplit(available: Int, firstMin: Int, secondMin: Int, flexible: Boolean): Int? {
+    if (firstMin + secondMin > available) return null
+    val half = available / 2
+    return if (flexible) half.coerceIn(firstMin, available - secondMin)
+    else half.takeIf { it >= firstMin && available - it >= secondMin }
 }

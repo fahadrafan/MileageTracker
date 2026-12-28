@@ -30,6 +30,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +45,7 @@ import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.ui.dashboard.DashboardScreen
 import com.example.mileagetracker.ui.dashboard.DashboardViewModel
 import com.example.mileagetracker.ui.fuel.FuelEntryScreen
+import com.example.mileagetracker.ui.fuel.FuelEntryMode
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import com.example.mileagetracker.ui.fuel.UpiAppPickerDialog
 import com.example.mileagetracker.ui.fuel.rememberPaymentAppLauncher
@@ -61,6 +63,8 @@ import kotlinx.serialization.Serializable
 @Serializable private data object Settings
 @Serializable private data class Dashboard(val vehicleId: Long)
 @Serializable private data class AddFuel(val vehicleId: Long, val initialOdometer: String? = null)
+private const val UPDATED_ENTRY = "updatedFuelEntry"
+@Serializable private data class ViewFuel(val vehicleId: Long, val entryId: Long)
 @Serializable private data class EditFuel(val vehicleId: Long, val entryId: Long)
 @Serializable private data class History(val vehicleId: Long)
 
@@ -377,6 +381,11 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
             }
 
             DashboardScreen(
+                onViewEntry = { id ->
+                    if (navController.currentBackStackEntry == backStackEntry) {
+                        navController.navigate(ViewFuel(vehicleId, id))
+                    }
+                },
                 settings = settings.value,
                 viewModel = viewModel,
                 onAddFuelClick = { initialOdometer ->
@@ -426,10 +435,54 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 settings = settings.value,
                 viewModel = viewModel,
                 vehicleId = vehicleId,
-                isEditMode = false,
                 paymentAppLauncher = paymentAppLauncher,
                 onBack = {
-                    navController.popBackStack()
+                    if (navController.currentBackStackEntry == backStackEntry) navController.popBackStack()
+                }
+            )
+        }
+
+        composable<ViewFuel> { backStackEntry ->
+            val (vehicleId, entryId) = backStackEntry.toRoute<ViewFuel>()
+
+            val viewModel = viewModel {
+                FuelEntryViewModel(
+                    container.fuelRepository,
+                    container.vehicleRepository,
+                    container.refuellingGapMutationService,
+                    container.refuellingGapRepository,
+                    attachmentDao = container.fuelEntryAttachmentDao,
+                    attachmentStore = container.attachmentStore,
+                    mode = FuelEntryMode.VIEW
+                ).apply {
+                    // A recreated destination always reads storage, including any pending update.
+                    backStackEntry.savedStateHandle.set<Long?>(UPDATED_ENTRY, null)
+                    distanceUnit = settings.value.distanceUnit
+                    fuelUnit = settings.value.fuelUnit
+                    mileageUnit = settings.value.mileageUnit
+                    loadEntry(vehicleId, entryId)
+                }
+            }
+
+            val handle = backStackEntry.savedStateHandle
+            val updated by handle.getStateFlow<Long?>(UPDATED_ENTRY, null).collectAsStateWithLifecycle()
+            LaunchedEffect(viewModel, updated) {
+                if (updated == entryId) {
+                    viewModel.loadEntry(vehicleId, entryId)
+                }
+                if (updated != null) handle.set<Long?>(UPDATED_ENTRY, null)
+            }
+            FuelEntryScreen(
+                settings = settings.value,
+                viewModel = viewModel,
+                vehicleId = vehicleId,
+                onEdit = {
+                    if (navController.currentBackStackEntry == backStackEntry) {
+                        navController.navigate(EditFuel(vehicleId, entryId))
+                    }
+                },
+                onBack = {
+                    if (navController.currentBackStackEntry == backStackEntry) navController.popBackStack()
                 }
             )
         }
@@ -445,12 +498,13 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                     container.refuellingGapRepository,
                     attachmentDao = container.fuelEntryAttachmentDao,
                     attachmentStore = container.attachmentStore,
+                    mode = FuelEntryMode.EDIT,
                     pickerState = backStackEntry.savedStateHandle
                 ).apply {
                     distanceUnit = settings.value.distanceUnit
                     fuelUnit = settings.value.fuelUnit
                     mileageUnit = settings.value.mileageUnit
-                    loadEntryForEdit(entryId)
+                    loadEntry(vehicleId, entryId)
                 }
             }
 
@@ -458,9 +512,17 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 settings = settings.value,
                 viewModel = viewModel,
                 vehicleId = vehicleId,
-                isEditMode = true,
+                onSaved = {
+                    if (navController.currentBackStackEntry == backStackEntry) {
+                        val previous = navController.previousBackStackEntry
+                        if (previous?.destination?.hasRoute<ViewFuel>() == true) {
+                            previous.savedStateHandle[UPDATED_ENTRY] = entryId
+                        }
+                        navController.popBackStack()
+                    }
+                },
                 onBack = {
-                    navController.popBackStack()
+                    if (navController.currentBackStackEntry == backStackEntry) navController.popBackStack()
                 }
             )
         }
@@ -478,13 +540,18 @@ internal fun AppNavigation(container: AppContainer, settings: State<AppSettings>
                 )
             }
             HistoryScreen(
+                onViewEntry = { id ->
+                    if (navController.currentBackStackEntry == backStackEntry) {
+                        navController.navigate(ViewFuel(vehicleId, id))
+                    }
+                },
                 settings = settings.value,
                 viewModel = historyViewModel,
                 onBack = {
                     navController.popBackStack()
                 },
                 onEditEntry = { entry ->
-                    navController.navigate(
+                    if (navController.currentBackStackEntry == backStackEntry) navController.navigate(
                         EditFuel(
                             vehicleId = vehicleId,
                             entryId = entry.id

@@ -33,9 +33,8 @@ actual fun AttachmentThumbnail(
 
 @Composable
 actual fun AttachmentPreviewDialog(
-    filePath: String,
-    title: String,
-    subtitle: String?,
+    images: List<AttachmentPreview>,
+    initialIndex: Int,
     onDismiss: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: ((Int) -> Unit)?
 ) = Unit

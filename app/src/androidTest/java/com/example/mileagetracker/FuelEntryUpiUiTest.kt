@@ -1,6 +1,17 @@
 package com.example.mileagetracker
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
+import com.example.mileagetracker.data.entity.FuelEntry
+import com.example.mileagetracker.shared.ui.FuelGarageApp
+import com.example.mileagetracker.utils.formatCurrency
+import com.example.mileagetracker.ui.fuel.FuelEntryMode
+import com.example.mileagetracker.ui.fuel.FuelEntryLoadState
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -22,6 +33,7 @@ import com.example.mileagetracker.domain.payment.UpiAppLaunchRequest
 import com.example.mileagetracker.domain.payment.UpiLaunchResult
 import com.example.mileagetracker.ui.fuel.FuelEntryScreen
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -61,13 +73,14 @@ class FuelEntryUpiUiTest {
         database.close()
     }
 
-    private fun createViewModel(currency: Currency?): FuelEntryViewModel =
+    private fun createViewModel(currency: Currency?, mode: FuelEntryMode = FuelEntryMode.ADD): FuelEntryViewModel =
         FuelEntryViewModel(
             fuelRepository = container.fuelRepository,
             vehicleRepository = container.vehicleRepository,
             gapMutationService = container.refuellingGapMutationService,
             refuellingGapRepository = container.refuellingGapRepository,
-            upiHandoffDao = container.upiHandoffDao
+            upiHandoffDao = container.upiHandoffDao,
+            mode = mode
         ).apply {
             if (currency != null) setCurrency(currency)
         }
@@ -90,7 +103,6 @@ class FuelEntryUpiUiTest {
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = true),
                 vehicleId = 1L,
-                isEditMode = false,
                 paymentAppLauncher = fakeLauncher,
                 onBack = {}
             )
@@ -128,7 +140,6 @@ class FuelEntryUpiUiTest {
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = false),
                 vehicleId = 1L,
-                isEditMode = false,
                 paymentAppLauncher = fakeLauncher,
                 onBack = {}
             )
@@ -148,7 +159,6 @@ class FuelEntryUpiUiTest {
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = true),
                 vehicleId = 1L,
-                isEditMode = false,
                 paymentAppLauncher = fakeLauncher,
                 onBack = {}
             )
@@ -166,7 +176,6 @@ class FuelEntryUpiUiTest {
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = true),
                 vehicleId = 1L,
-                isEditMode = false,
                 paymentAppLauncher = fakeLauncher,
                 onBack = {}
             )
@@ -176,15 +185,97 @@ class FuelEntryUpiUiTest {
         compose.onNodeWithText("Save & UPI ↗").assertDoesNotExist()
     }
 
+    private fun seedEntry() = runBlocking {
+        database.vehicleDao().insert(
+            Vehicle(id = 1L, name = "Test Car", type = VehicleType.CAR, currency = Currency.INR)
+        )
+        database.fuelEntryDao().insert(
+            FuelEntry(
+                vehicleId = 1L, dateMillis = 1700000000000L, odometerKm = 1000.0,
+                amountPaid = 500.0, fuelPrice = 100.0, fuelQuantity = 5.0, fullTank = false
+            )
+        )
+    }
+
+    private fun awaitText(text: String) {
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun recentFillAndHistoryOpenReadOnlyDetailsAndRefreshAfterUpdate() {
+        seedEntry()
+        compose.setContent { FuelGarageApp(container) }
+        awaitText("Test Car")
+        compose.onNodeWithText("Test Car").performClick()
+        awaitText("Current Mileage")
+        val entry = SemanticsMatcher("View fuel entry") {
+            it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "View fuel entry"
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodes(hasText("Test Car")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(entry)
+        compose.onNode(entry).performClick()
+        awaitText("Fuel Entry Details")
+        compose.onNodeWithText(formatCurrency(500.0, Currency.INR)).assertExists()
+        compose.onNodeWithText("${formatCurrency(100.0, Currency.INR)}/L").assertExists()
+        compose.onNodeWithText(String.format(Locale.getDefault(), "%.2f L", 5.0)).assertExists()
+        compose.onNodeWithText(String.format(Locale.getDefault(), "%.2f km", 1000.0)).assertExists()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Select Date").assertDoesNotExist()
+        listOf("Save", "Update", "Additional inputs", "Camera", "Gallery", "Save & UPI ↗").forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+        compose.onNodeWithText("Edit").performClick()
+        awaitText("Edit Fuel Entry")
+        compose.onNodeWithText("Full Tank").performScrollTo().performClick()
+        compose.onNodeWithText("Update").performScrollTo().performClick()
+        awaitText("Yes")
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitText("View All")
+        compose.onNodeWithText("View All").performScrollTo().performClick()
+        awaitText("Entry #1")
+        compose.onNode(entry).performClick()
+        awaitText("Fuel Entry Details")
+        compose.onNodeWithText("Edit").performClick()
+        awaitText("Edit Fuel Entry")
+        compose.onNodeWithText("Full Tank").performScrollTo().performClick()
+        compose.onNodeWithText("Discard").performScrollTo().performClick()
+        awaitText("Yes")
+    }
+
+    @Test
+    fun unavailableEntryOnlyOffersBack() {
+        val model = createViewModel(null, FuelEntryMode.VIEW)
+        var backCount = 0
+        compose.setContent {
+            FuelEntryScreen(
+                viewModel = model,
+                settings = AppSettings(),
+                vehicleId = 1L,
+                onBack = { backCount++ }
+            )
+        }
+        compose.runOnIdle { model.loadEntry(1L, 99L) }
+        awaitText("This fuel entry is unavailable.")
+        compose.onNodeWithText("Edit").assertDoesNotExist()
+        compose.onNodeWithText("Update").assertDoesNotExist()
+        compose.onNodeWithText("Back").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, backCount) }
+    }
+
     @Test
     fun inrEditModeHidesUpiAction() {
-        val model = createViewModel(Currency.INR)
+        val id = seedEntry()
+        val model = createViewModel(Currency.INR, FuelEntryMode.EDIT)
+        compose.runOnIdle { model.loadEntry(1L, id) }
+        compose.waitUntil(5000) { model.uiState.value.loadState == FuelEntryLoadState.READY }
         compose.setContent {
             FuelEntryScreen(
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = true),
                 vehicleId = 1L,
-                isEditMode = true,
                 paymentAppLauncher = fakeLauncher,
                 onBack = {}
             )
@@ -217,7 +308,6 @@ class FuelEntryUpiUiTest {
                 viewModel = model,
                 settings = AppSettings(upiAppLaunchEnabled = true),
                 vehicleId = 1L,
-                isEditMode = false,
                 paymentAppLauncher = launcher,
                 onBack = {}
             )

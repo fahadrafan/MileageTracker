@@ -10,6 +10,19 @@ class ReceiptTransformTest {
     private val center = Offset(200f, 300f)
 
     @Test
+    fun doubleTapZoomsAtTapThenResetsFromAnyLocation() {
+        val zoomed = ReceiptTransform().doubleTap(viewport, viewport, Offset(100f, 150f))
+        assertEquals(ReceiptTransform(2f, Offset(100f, 150f)), zoomed)
+        assertEquals(ReceiptTransform(), zoomed.doubleTap(viewport, viewport, center))
+    }
+
+    @Test
+    fun doubleTapResetsPartialPinchAndPan() {
+        val pinched = ReceiptTransform().applyGesture(viewport, viewport, center, Offset(12f, 15f), 1.3f)
+        assertEquals(ReceiptTransform(), pinched.doubleTap(viewport, viewport, Offset.Zero))
+    }
+
+    @Test
     fun pinchKeepsTheSelectedTextUnderTheFingers() {
         val zoomed = ReceiptTransform().applyGesture(viewport, viewport, Offset(100f, 150f), Offset.Zero, 2f)
         assertEquals(ReceiptTransform(2f, Offset(100f, 150f)), zoomed)

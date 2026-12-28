@@ -5,6 +5,7 @@ import com.example.mileagetracker.data.entity.Vehicle
 import com.example.mileagetracker.di.AppContainer
 import com.example.mileagetracker.domain.model.RefuellingGap
 import com.example.mileagetracker.domain.model.VehicleType
+import com.example.mileagetracker.ui.fuel.FuelEntryMode
 import com.example.mileagetracker.ui.fuel.FuelEntryViewModel
 import com.example.mileagetracker.ui.fuel.FuelEntryWarningKind
 import com.example.mileagetracker.utils.formatLocalDate
@@ -64,7 +65,7 @@ class FuelEntrySaveWarningTest {
                 val container = AppContainer(database)
                 val model = FuelEntryViewModel(
                     container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService,
-                    container.refuellingGapRepository
+                    container.refuellingGapRepository, mode = FuelEntryMode.EDIT
                 )
                 val vehicle = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
                 val fuel = database.fuelEntryDao()
@@ -75,7 +76,7 @@ class FuelEntrySaveWarningTest {
                 container.refuellingGapMutationService.add(
                     RefuellingGap(vehicleId = vehicle, rightFuelEntryId = id, associatedFuelEntryId = id)
                 )
-                withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
+                withContext(Dispatchers.Main) { model.loadEntry(vehicle, id) }
                 withTimeout(5000) { model.uiState.first { it.hasRefuellingGap } }
                 withContext(Dispatchers.Main) {
                     model.updateHasRefuellingGap(false)
@@ -114,7 +115,7 @@ class FuelEntrySaveWarningTest {
                 val container = AppContainer(database)
                 val model = FuelEntryViewModel(
                     container.fuelRepository, container.vehicleRepository, container.refuellingGapMutationService,
-                    container.refuellingGapRepository
+                    container.refuellingGapRepository, mode = FuelEntryMode.EDIT
                 )
                 val vehicleId = database.vehicleDao().insert(Vehicle(name = "Car", type = VehicleType.CAR))
                 val fuel = database.fuelEntryDao()
@@ -122,7 +123,7 @@ class FuelEntrySaveWarningTest {
                     vehicleId = vehicleId, dateMillis = 1700000000000L, odometerKm = 2000.0,
                     amountPaid = 1000.0, fuelPrice = 100.0, fuelQuantity = 10.0, fullTank = false
                 ))
-                withContext(Dispatchers.Main) { model.loadEntryForEdit(id) }
+                withContext(Dispatchers.Main) { model.loadEntry(vehicleId, id) }
                 withTimeout(5000) { model.uiState.first { it.odometer.toDoubleOrNull() == 2000.0 } }
                 // History changed after the editor opened. The transaction must see the new gap.
                 container.refuellingGapMutationService.add(

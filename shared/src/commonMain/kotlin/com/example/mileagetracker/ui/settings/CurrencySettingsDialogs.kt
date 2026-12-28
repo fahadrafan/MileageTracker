@@ -1,5 +1,6 @@
 package com.example.mileagetracker.ui.settings
 
+import com.example.mileagetracker.ui.components.buttons.FGCancelButton
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.example.mileagetracker.data.preferences.model.Currency
@@ -49,11 +50,11 @@ internal fun CurrencySettingsDialogs(
                 ) { Text("Change default") }
             },
             dismissButton = {
-                TextButton(
+                FGCancelButton(
                     onClick = {
                         pendingCurrency = null
                     }
-                ) { Text("Cancel") }
+                )
             }
         )
     }
